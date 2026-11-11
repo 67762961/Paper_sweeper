@@ -11,7 +11,7 @@
 
 ## 功能概览
 
-完整运行（GUI「完整运行」或 `main.Full_operation()`）会按下列顺序依次尝试各任务，任务层会检查时间窗与冷却，未到条件会自动跳过。
+完整运行（GUI「完整运行」或 `app.main.Full_operation()`）会按下列顺序依次尝试各任务，任务层会检查时间窗与冷却，未到条件会自动跳过。
 
 | 模块 | 内容 | 典型门禁 |
 | ---- | ---- | ---- |
@@ -53,7 +53,7 @@ pip install -r requirements.txt
 
 1. **`config/Setting.yml`** —— 启动命令与任务参数（示例结构见下）。
 2. **`state/Last_times.yml`** —— 可为空；首次运行会按账号/任务自动初始化。
-3. **`runtime.py`（项目根目录）** —— 运行期停止标志模块，**已被 `.gitignore` 忽略、不在版本库中**；由 `ui/window.py` 与 `Lib.py` 在运行时 `import runtime`。最小内容：
+3. **`runtime.py`（项目根目录）** —— 运行期停止标志模块，**已被 `.gitignore` 忽略、不在版本库中**；由 `ui/window.py` 与 `libs/Lib.py` 在运行时 `import runtime`。最小内容：
 
    ```python
    stop_thread = False
@@ -162,21 +162,21 @@ python GUI.py
 ### 方式二：代码入口
 
 ```python
-from main import Full_operation, Single_operation
+from app.main import Full_operation, Single_operation
 
 Full_operation()                  # 完整运行：控制台 + logs/ 文件
 Single_operation("fengmo")        # 只跑「逢魔之时」，日志写 logs/<年-月>/<日期>/single_fengmo_*.log
 ```
 
 `Single_operation` 的 key 与左侧任务行一一对应：`signin` / `jiejieyangcheng` / `digui` /
-`thirty` / `jiejiefight` / `shouliezhan` / `fengmo`（完整列表见 `main.TASK_REGISTRY`）。
+`thirty` / `jiejiefight` / `shouliezhan` / `fengmo`（完整列表见 `app.main.TASK_REGISTRY`）。
 `Full_operation` / `Single_operation` 都会遵守冷却与时间窗；其中 `Full_operation` 还会读取
 `state/Gui_state.yml` 的任务开关，跳过被关闭的任务。
 
 脚本里也可以主动中断（等价于 GUI 的「中断运行」）：
 
 ```python
-from main import Full_operation, request_stop
+from app.main import Full_operation, request_stop
 import threading
 
 threading.Timer(30, request_stop).start()   # 30 秒后中断
@@ -188,7 +188,7 @@ result = Full_operation()                   # 被中断时 result["stopped"] 为
 在项目根目录的交互式 Python 中直接调用某一 `MainTask_*`，例如：
 
 ```python
-from Task_SignIn import MainTask_Signin
+from app.Task_SignIn import MainTask_Signin
 MainTask_Signin()
 ```
 
@@ -244,7 +244,7 @@ pip install -r requirements-dev.txt        # 改代码：pytest / 静态检查 /
 
 - `requirements.txt` —— 运行期依赖，**只列代码真正 import 的包**（精确版本，便于复现）
 - `requirements-dev.txt` —— 测试、静态检查、打包工具
-- `pyproject.toml` —— 工具配置（pytest 路径、ruff 规则）与项目元信息；本项目**不是**要 `pip install` 的库，源码直接放在根目录运行
+- `pyproject.toml` —— 工具配置（pytest 路径、ruff 规则）与项目元信息；本项目**不是**要 `pip install` 的库，源码直接从仓库根导入 `app/` 与 `libs/` 运行
 
 ### 自检三件套
 
@@ -252,7 +252,7 @@ pip install -r requirements-dev.txt        # 改代码：pytest / 静态检查 /
 
 ```powershell
 # 1. 语法检查（秒级）
-python -m compileall -q Lib.py main.py GUI.py build_exe.py paths.py Task_*.py ui tools tests
+python -m compileall -q libs app GUI.py build_exe.py paths.py ui tools tests
 
 # 2. 单元测试（秒级，不碰游戏窗口）
 python -m pytest
@@ -319,7 +319,7 @@ python tools/check_pics.py
 # -*- coding: utf-8 -*-
 """一句话说明这个文件在测什么。"""
 
-import main
+from app import main
 
 
 def test_注册表有七个任务():
@@ -354,7 +354,7 @@ tests/test_我的功能.py::test_注册表有七个任务 PASSED   [100%]
 ```python
 import os
 
-import Lib
+from libs import Lib
 
 
 def test_写进去能读出来(tmp_path, monkeypatch):
@@ -371,7 +371,7 @@ def test_写进去能读出来(tmp_path, monkeypatch):
 项目里还封装了一个更省事的夹具 `tmp_config_dir`（在 `tests/conftest.py`），它把上面两步都做了：
 
 ```python
-import main
+from app import main
 
 
 def test_默认全开(tmp_config_dir):
@@ -386,7 +386,7 @@ def test_默认全开(tmp_config_dir):
 
 ```python
 import pytest
-import main
+from app import main
 
 
 @pytest.mark.parametrize(
@@ -399,7 +399,7 @@ import main
     ],
 )
 def test_解析时间(raw, expected_hour):
-    moment = main._parse_time(raw)
+    moment = app.main._parse_time(raw)
     if expected_hour is None:
         assert moment is None
     else:
@@ -413,7 +413,7 @@ def test_解析时间(raw, expected_hour):
 有些函数不好直接测结果（比如它只负责把数据交给别的函数）。这时可以**临时替换掉被调用的函数**，看它收到了什么。
 
 ```python
-import main
+from app import main
 import paths
 
 
@@ -443,7 +443,7 @@ def test_开关写进了配置文件(tmp_path, monkeypatch):
 
 ```python
 import pytest
-import Lib
+from libs import Lib
 
 
 def test_请求中断后检查点抛异常():
@@ -479,7 +479,7 @@ python -m pytest --lf                         # 只重跑上次失败的
 
 举个例子，想确认「寮三十今日判定只看寮三十」这条规则有没有被测住：
 
-1. 打开 `main.py`，找到 `("寮三十",)`
+1. 打开 `app/app.main.py`，找到 `("寮三十",)`
 2. 改成 `("寮三十", "真蛇")` —— 模拟手滑
 3. 跑 `python -m pytest tests/test_task_registry.py`
 4. **必须看到失败**。如果还是全绿，说明测试没接上线，得补用例
@@ -491,7 +491,7 @@ python -m pytest --lf                         # 只重跑上次失败的
 
 | 现象 | 原因 | 解决 |
 |---|---|---|
-| `ModuleNotFoundError: No module named 'main'` | 测试跑在别的目录 | 在项目根目录跑；或确认 `tests/conftest.py` 存在（它负责把根目录加进 `sys.path`） |
+| `ModuleNotFoundError: No module named 'app'` | 测试跑在别的目录 | 在项目根目录跑；或确认 `tests/conftest.py` 存在（它负责把根目录加进 `sys.path`） |
 | 测试改了你的真实 `config/` 或 `state/` | 忘了 `monkeypatch.chdir(tmp_path)` | 所有碰相对路径的用例都要加这个参数 |
 | 用例之间互相影响 | 上一个用例留下了状态 | 每个用例自己准备数据、自己清理；别依赖执行顺序 |
 | 中文函数名报编码错误 | 文件不是 UTF-8 | 文件头加 `# -*- coding: utf-8 -*-`，保存为 UTF-8 无 BOM |
@@ -571,17 +571,19 @@ Paper_sweeper/
 ├── GUI.py                 # 图形界面入口（环境变量 / 日志 / 异常钩子）
 ├── GUI.spec               # PyInstaller 打包配置
 ├── build_exe.py           # 一键打包脚本（调用 GUI.spec，产物输出到根目录）
-├── main.py                # 任务注册表、完整/单任务运行编排、任务开关与日志 Tee
-├── Lib.py                 # 识别、点击、界面状态机、配置、编队
 ├── paths.py               # 配置/状态文件路径常量 + 旧布局迁移
 ├── ui/                    # 界面层（theme → icons → widgets → panels → window）
-├── Task_SignIn.py         # 登录收菜
-├── Task_Jiejieyangcheng.py# 结界养成
-├── Task_Digui.py          # 地域鬼王
-├── Task_Thirty.py         # 寮三十与真蛇
-├── Task_JiejieFight.py    # 结界突破
-├── Task_Shouliezhan.py    # 狩猎战 / 阴界
-├── Task_Fengmo.py         # 逢魔之时
+├── app/                   # 应用编排层（任务注册表与 7 个 Task 模块）
+│   ├── app.main.py            # 任务注册表、完整/单任务运行编排、任务开关与日志 Tee
+│   ├── Task_SignIn.py     # 登录收菜
+│   ├── Task_Jiejieyangcheng.py # 结界养成
+│   ├── Task_Digui.py      # 地域鬼王
+│   ├── Task_Thirty.py     # 寮三十与真蛇
+│   ├── Task_JiejieFight.py# 结界突破
+│   ├── Task_Shouliezhan.py# 狩猎战 / 阴界
+│   └── Task_Fengmo.py     # 逢魔之时
+├── libs/                  # 自动化底层库（迁移期先只有 Lib.py，后续按 L1–L4 拆）
+│   └── Lib.py             # 识别、点击、界面状态机、配置、编队
 ├── pic/                   # 界面模板图（目录英文、文件名中文，详见 pic/README.md）
 ├── tools/                 # 开发辅助脚本（不参与打包）
 │   ├── check_pics.py      # 模板图引用检查

@@ -1,7 +1,7 @@
 # 项目架构与任务地图
 
 > 本文档描述 Paper Sweeper（阴阳师纸人扫地工）当前版本的整体架构、任务编排、公共库职责与配置/日志机制。
-> 修改任务流程、界面导航或 `Lib.py` 公共函数前，请先阅读本文档，确保变更不破坏 `GUI.py → main.py → Task_*` 的调用链。
+> 修改任务流程、界面导航或 `libs/Lib.py` 公共函数前，请先阅读本文档，确保变更不破坏 `GUI.py → app/main.py → app/Task_*` 的调用链。
 
 ## 1. 项目概述
 
@@ -20,12 +20,12 @@
 ```mermaid
 flowchart LR
     GUI["GUI.py\nPyQt6 界面\n左侧 7 张任务卡片 + 右侧控制台"] --> WT["WorkerThread\nQThread"]
-    WT -->|完整运行| FO["main.Full_operation\n按 TASK_REGISTRY 顺序编排"]
-    WT -->|单击卡片| SO["main.Single_operation\n只跑指定任务"]
+    WT -->|完整运行| FO["app.main.Full_operation\n按 TASK_REGISTRY 顺序编排"]
+    WT -->|单击卡片| SO["app.main.Single_operation\n只跑指定任务"]
     WT -->|中断运行| STOP["Lib.request_stop\n置位停止请求"]
     STOP -.检查点抛 TaskStopped.-> FO
     STOP -.检查点抛 TaskStopped.-> SO
-    REG["main.TASK_REGISTRY\n任务注册表（唯一事实源）"] --> GUI
+    REG["app.main.TASK_REGISTRY\n任务注册表（唯一事实源）"] --> GUI
     REG --> FO
     REG --> SO
     TM["dev/test_main.py\n开发调试入口（不入库）"] --> FO
@@ -37,7 +37,7 @@ flowchart LR
     FO --> T6["MainTask_Shouliezhan"]
     FO --> T7["MainTask_Fengmo"]
     SO --> T1 & T2 & T3 & T4 & T5 & T6 & T7
-    T1 & T2 & T3 & T4 & T5 & T6 & T7 --> LIB["Lib.py\n识别/点击/界面/配置\nrun_accounts_task 统一流程"]
+    T1 & T2 & T3 & T4 & T5 & T6 & T7 --> LIB["libs/Lib.py\n识别/点击/界面/配置\nrun_accounts_task 统一流程"]
     LIB --> CFG["config/Setting.yml\nstate/Last_times.yml"]
     LIB --> PIC["pic/**\n模板图片"]
     FO --> LOG["logs/<YYYY-MM>/<YYYY-MM-DD>/console_output_*.log"]
@@ -69,15 +69,18 @@ flowchart LR
 │   ├── widgets.py                 整跑开关、任务行
 │   ├── panels.py                  左侧任务列表、右侧日志控制台
 │   └── window.py                  主窗口与任务线程
-├── main.py                        任务注册表 + 完整/单任务运行编排 + Tee 日志
-├── Lib.py                         公共自动化库（识别/点击/界面/配置/编队）
-├── Task_SignIn.py                 登录收菜：邮件/签到/福袋/纸人/礼包/友情点
-├── Task_Jiejieyangcheng.py        结界养成：工资/寄养/结界卡/育成/食盒酒壶
-├── Task_Digui.py                  地域鬼王
-├── Task_Thirty.py                 寮三十（御魂协作）与真蛇
-├── Task_JiejieFight.py            结界突破
-├── Task_Shouliezhan.py            狩猎战（麒麟）与阴界之门
-├── Task_Fengmo.py                 逢魔之时
+├── paths.py                       配置/状态文件路径常量 + 旧布局迁移
+├── app/                           应用编排层（任务注册表与 7 个 Task 模块）
+│   ├── main.py                        任务注册表 + 完整/单任务运行编排 + Tee 日志
+│   ├── Task_SignIn.py             登录收菜：邮件/签到/福袋/纸人/礼包/友情点
+│   ├── Task_Jiejieyangcheng.py    结界养成：工资/寄养/结界卡/育成/食盒酒壶
+│   ├── Task_Digui.py              地域鬼王
+│   ├── Task_Thirty.py             寮三十（御魂协作）与真蛇
+│   ├── Task_JiejieFight.py        结界突破
+│   ├── Task_Shouliezhan.py        狩猎战（麒麟）与阴界之门
+│   └── Task_Fengmo.py             逢魔之时
+├── libs/                          自动化底层库（迁移期先只有 Lib.py，后续按 L1–L4 拆）
+│   └── Lib.py                     公共自动化库（识别/点击/界面/配置/编队）
 ├── dev/                            本地调试脚本（已忽略，不参与交付）
 │   ├── test.py                     单点验证模板 / 界面动作
 │   ├── test_main.py                单独跑某个 MainTask_* 入口
@@ -123,12 +126,12 @@ flowchart LR
 ```
 GUI.py 点击「完整运行」/ 单击左侧某张任务卡片
         ↓
-config.stop_thread = False
+runtime.stop_thread = False
         ↓
 WorkerThread(task_key).run()        # task_key=None 表示完整运行
         ↓
-task_key is None → main.Full_operation(console_signal)
-否则            → main.Single_operation(task_key, console_signal)
+task_key is None → app.main.Full_operation(console_signal)
+否则            → app.main.Single_operation(task_key, console_signal)
         ↓
 Tee 重定向 stdout → 控制台 + logs/<YYYY-MM>/<YYYY-MM-DD>/<日志前缀>_*.log + GUI 信号
         ↓
@@ -144,7 +147,7 @@ Tee 重定向 stdout → 控制台 + logs/<YYYY-MM>/<YYYY-MM-DD>/<日志前缀>_
 流程结束，恢复 stdout；GUI 对比运行前后的完成时间并刷新行内时间与今日状态
 ```
 
-`Full_operation` 与 `Single_operation` 都通过 `main._log_stream` 统一安装/恢复日志流，区别只在日志文件名前缀（`console_output_` / `single_<key>_`）。
+`Full_operation` 与 `Single_operation` 都通过 `app.main._log_stream` 统一安装/恢复日志流，区别只在日志文件名前缀（`console_output_` / `single_<key>_`）。
 
 `Full_operation` 在开始时读取 `state/Gui_state.yml` 的任务开关，关闭的任务打印 `SKIP- ----- 任务 <标题> 已在左侧关闭 跳过` 后跳过。
 
@@ -181,8 +184,8 @@ Tee 重定向 stdout → 控制台 + logs/<YYYY-MM>/<YYYY-MM-DD>/<日志前缀>_
 
 主体职责：
 
-- 左侧 7 行任务（由 `main.TASK_REGISTRY` 驱动，与完整运行同顺序），右侧控制台与「关闭模拟器 + 中断运行 + 完整运行」按钮组；
-- `WorkerThread` 持有 `task_key`：`None` 时调用 `main.Full_operation`，否则调用 `main.Single_operation`；返回值里的 `stopped` 会带进 `task_finished` 的 payload；
+- 左侧 7 行任务（由 `app.main.TASK_REGISTRY` 驱动，与完整运行同顺序），右侧控制台与「关闭模拟器 + 中断运行 + 完整运行」按钮组；
+- `WorkerThread` 持有 `task_key`：`None` 时调用 `app.main.Full_operation`，否则调用 `app.main.Single_operation`；返回值里的 `stopped` 会带进 `task_finished` 的 payload；
 - 运行期间所有行的交互控件与「完整运行」「关闭模拟器」按钮一起禁用（`MainWindow.busy` 互斥），仅「中断运行」可用，并显示不确定进度条；
 - 点「中断运行」→ `request_stop()` + 按钮变「中断中…」→ 线程在检查点退出 → `on_job_finished` 按 `stopped` 走「已中断」收尾（不报错、不统计完成数），界面回到待机；
 - 点「关闭模拟器」→ `Lib.close_emulators()` 关闭受控模拟器窗口（详见 §5.6），控制台输出 `closed/missing/stuck` 摘要并用 `InfoBar` 提示；
@@ -229,13 +232,13 @@ Tee 重定向 stdout → 控制台 + logs/<YYYY-MM>/<YYYY-MM-DD>/<日志前缀>_
 
 「关闭模拟器」按钮位于「中断运行」左侧，为危险色轮廓按钮，**仅空闲时可点**（运行中禁用）——正在抢占键鼠时关窗口会让任务在半途失去目标，后续每一步都必然失败。它不复用 `Find_windows`（那个函数找不到窗口会去启动游戏），改用只读枚举，详见 §5.6。
 
-注意：`ui/window.py` 与 `Lib.py` 会在运行时 `import runtime`（`GUI.py` 本身不直接引入）。该文件属于运行期本地模块，**已被 `.gitignore` 忽略、不在版本库中**；本地运行前需在项目根目录自备，至少包含：
+注意：`ui/window.py` 与 `libs/Lib.py` 会在运行时 `import runtime`（`GUI.py` 本身不直接引入）。该文件属于运行期本地模块，**已被 `.gitignore` 忽略、不在版本库中**；本地运行前需在项目根目录自备，至少包含：
 
 ```python
 stop_thread = False
 ```
 
-### 5.2 `main.py`
+### 5.2 `app/main.py`
 
 调用形式：
 
@@ -260,7 +263,7 @@ Single_operation(task_key, console_signal=None)  # 单任务运行
 
 中断相关名称从 `main` 重新导出（`TaskStopped` / `request_stop` / `reset_stop` / `stop_requested` / `check_stop`），GUI 层只依赖 `main`。
 
-`main.py` 同时定义 `Tee`：按行缓冲，保证 GUI 控制台按完整行更新；`files` 会过滤空流，写入/冲刷失败不中断任务。
+`app/main.py` 同时定义 `Tee`：按行缓冲，保证 GUI 控制台按完整行更新；`files` 会过滤空流，写入/冲刷失败不中断任务。
 
 辅助函数：
 
@@ -282,13 +285,13 @@ Single_operation(task_key, console_signal=None)  # 单任务运行
 
 | 顺序 | 注册表 key | 行标题 | 入口 | 模块 | 今日判定键（`today_keys`） | 说明 |
 | ---- | ---- | ---- | ---- | ---- | ---- | ---- |
-| 1 | `signin` | 登录收菜 | `MainTask_Signin()` | `Task_SignIn.py` | 邮件领取 / 每日一签 / 福袋纸人 / 免费礼包 / 送友情点（全部） | 邮件、每日一签、福袋、纸人、免费礼包、友情点 |
-| 2 | `jiejieyangcheng` | 结界养成 | `MainTask_Jiejieyangcheng()` | `Task_Jiejieyangcheng.py` | 结界养成 | 寮界面：工资/体力、寄养、结界卡、白达摩育成、食盒酒壶；放置顺序与寄养优先级**按账号**读 `Setting.yml`（§5.9） |
-| 3 | `digui` | 地域鬼王 | `MainTask_Digui()` | `Task_Digui.py` | 地域鬼王 | 经探索→六道进入地鬼，时间窗 12:00–23:50，当日冷却 |
-| 4 | `thirty` | 寮三十 / 真蛇 | `FullTask_Thirty()` | `Task_Thirty.py` | 寮三十（真蛇为周更，不参与今日判定） | 寮三十协作刷本 + 非周末真蛇（周冷却） |
-| 5 | `jiejiefight` | 结界突破 | `MainTask_JiejieFight()` | `Task_JiejieFight.py` | 结界突破 | 结界突破，时间窗 7:00–23:00，1 小时冷却 |
-| 6 | `shouliezhan` | 狩猎战 / 阴界 | `MainTask_Shouliezhan()` | `Task_Shouliezhan.py` | 狩猎战 | 周四–周日阴界之门；其余日麒麟狩猎战（当日冷却） |
-| 7 | `fengmo` | 逢魔之时 | `MainTask_Fengmo()` | `Task_Fengmo.py` | 逢魔之时 | 逢魔之时，时间窗 17:00–21:50，当日冷却 |
+| 1 | `signin` | 登录收菜 | `MainTask_Signin()` | `app/Task_SignIn.py` | 邮件领取 / 每日一签 / 福袋纸人 / 免费礼包 / 送友情点（全部） | 邮件、每日一签、福袋、纸人、免费礼包、友情点 |
+| 2 | `jiejieyangcheng` | 结界养成 | `MainTask_Jiejieyangcheng()` | `app/Task_Jiejieyangcheng.py` | 结界养成 | 寮界面：工资/体力、寄养、结界卡、白达摩育成、食盒酒壶；放置顺序与寄养优先级**按账号**读 `Setting.yml`（§5.9） |
+| 3 | `digui` | 地域鬼王 | `MainTask_Digui()` | `app/Task_Digui.py` | 地域鬼王 | 经探索→六道进入地鬼，时间窗 12:00–23:50，当日冷却 |
+| 4 | `thirty` | 寮三十 / 真蛇 | `FullTask_Thirty()` | `app/Task_Thirty.py` | 寮三十（真蛇为周更，不参与今日判定） | 寮三十协作刷本 + 非周末真蛇（周冷却） |
+| 5 | `jiejiefight` | 结界突破 | `MainTask_JiejieFight()` | `app/Task_JiejieFight.py` | 结界突破 | 结界突破，时间窗 7:00–23:00，1 小时冷却 |
+| 6 | `shouliezhan` | 狩猎战 / 阴界 | `MainTask_Shouliezhan()` | `app/Task_Shouliezhan.py` | 狩猎战 | 周四–周日阴界之门；其余日麒麟狩猎战（当日冷却） |
+| 7 | `fengmo` | 逢魔之时 | `MainTask_Fengmo()` | `app/Task_Fengmo.py` | 逢魔之时 | 逢魔之时，时间窗 17:00–21:50，当日冷却 |
 
 `today_keys` 为空表示与 `lasttime_keys` 相同（`TaskEntry.check_keys` 负责回落）。
 
@@ -298,7 +301,7 @@ Single_operation(task_key, console_signal=None)  # 单任务运行
 - `Work_*` / 无前缀业务函数：在单窗口上执行具体点击流程，返回 `1` 成功 / `0` 失败；
 - 复杂界面用状态机字符串推进，异常统一 `Itface_Host` 回庭院后退出。
 
-### 5.4 `Lib.py` 公共库
+### 5.4 `libs/Lib.py` 公共库
 
 | 类别 | 函数 | 职责 |
 | ---- | ---- | ---- |
@@ -350,13 +353,13 @@ def MainTask_Fengmo():
 
 GUI 的「中断运行」走**协作式中断**，不用 `QThread.terminate()`（会留下键鼠、焦点和半写配置文件的状态）：
 
-1. `MainWindow.interrupt_job()` 调 `Lib.request_stop()`，同时置 `config.stop_thread = True`；
+1. `MainWindow.interrupt_job()` 调 `Lib.request_stop()`，同时置 `runtime.stop_thread = True`；
 2. `Lib` 在公共原语的固定检查点调 `check_stop()`，已请求则抛 `TaskStopped`；
-3. 异常一路上抛（**任务层禁止捕获 `TaskStopped`**），由 `main.Full_operation` / `main.Single_operation` 统一收尾；
+3. 异常一路上抛（**任务层禁止捕获 `TaskStopped`**），由 `app.main.Full_operation` / `app.main.Single_operation` 统一收尾；
 4. 收尾打印 `QUIT-` 与「完整运行被中断 / 单任务运行被中断」结束行，返回值带 `stopped=True`；
 5. `WorkerThread` 把 `stopped` 带进 `task_finished` payload，GUI 按「已中断」复位到待机。
 
-检查点分布（`Lib.py` 内，因此 8 个 `Task_*.py` 无需改动）：
+检查点分布（`libs/Lib.py` 内，因此 8 个 `Task_*.py` 无需改动）：
 
 | 位置 | 作用 |
 | ---- | ---- |
@@ -366,7 +369,7 @@ GUI 的「中断运行」走**协作式中断**，不用 `QThread.terminate()`�
 | `Itface_Host` 状态机循环 / `Itface_Quit` / `Itface_scroll` / `Itface_guild` / `Itface_explore` / `Team_Preset` | 界面跳转循环每轮检查 |
 | `Log_in` | 25 s 启动等待与 100 轮适龄提示循环改走切片睡眠 |
 
-约定：**`Lib.py` 内除 `_sleep_with_stop` 外不应再出现裸 `time.sleep`**；长等待一律走 `_sleep_with_stop`，否则会卡住中断响应。
+约定：**`libs/Lib.py` 内除 `_sleep_with_stop` 外不应再出现裸 `time.sleep`**；长等待一律走 `_sleep_with_stop`，否则会卡住中断响应。
 
 中断**不做**断点续跑：下次「完整运行」就是新的一轮，已完成任务靠 `Last_times.yml` 冷却/时间窗自动跳过，被中断的任务会重跑。中断也不处理游戏内状态（不拉回庭院）。
 
@@ -432,7 +435,7 @@ GUI「关闭模拟器」按钮走 `Lib.close_emulators()`，与任务流程**完
 
 **触发条件（严格）**：`task_key is None` **且** `payload["ok"]` **且** `not payload["stopped"]`。即只有「完整运行 + 成功 + 未中断」才触发；**单跑、中断、异常一律不触发**。全部任务被冷却 SKIP 也算成功完成，**仍会触发**——语义是「完整运行这一轮走完了」，而不是「至少干成了一件事」。
 
-**执行时机**：`QThread.finished` → `on_thread_finished()`，**不是** `task_finished`。因为 `task_finished` 在 `WorkerThread.run()` 内部就发出，此时 `main._log_stream` 的 `finally` 还没执行，日志文件未关；在那个时点睡眠会把最后几行日志截掉。
+**执行时机**：`QThread.finished` → `on_thread_finished()`，**不是** `task_finished`。因为 `task_finished` 在 `WorkerThread.run()` 内部就发出，此时 `app.main._log_stream` 的 `finally` 还没执行，日志文件未关；在那个时点睡眠会把最后几行日志截掉。
 
 **执行顺序**：
 
@@ -695,7 +698,7 @@ TaskRow.config_button（ui/widgets.py）
 
 **旧布局迁移**：PR7 之前上述三个状态文件都在 `config/` 下。`paths.ensure_state_dir()`
 会在首次读取时把它们搬到 `state/`（规则：目标不存在且源存在才搬，两边都有时不覆盖）。
-触发点覆盖所有读取入口：`Lib.check_lasttime`、`main.read_completions` /
+触发点覆盖所有读取入口：`Lib.check_lasttime`、`app.main.read_completions` /
 `read_task_switches` / `set_task_switch`、`ui/prefs.load_prefs` / `save_prefs`。
 
 删除 `state/` 目录即恢复初始状态（所有任务视为从未完成、开关全部开启、界面偏好回默认）。
@@ -800,7 +803,7 @@ TaskRow.config_button（ui/widgets.py）
 
 - 用途：运行期开关，目前只有 `runtime.stop_thread`（中断请求的兼容通道）。
 - 状态：**被 `.gitignore` 忽略，不在版本库中**；属于运行时必需的本地模块。
-- 引用方：`ui/window.py`（GUI 中断入口置位）与 `Lib.py`（`stop_requested()` 消费）；`GUI.py` 本身不直接导入。
+- 引用方：`ui/window.py`（GUI 中断入口置位）与 `libs/Lib.py`（`stop_requested()` 消费）；`GUI.py` 本身不直接导入。
 - 最小内容：`stop_thread = False`。
 - 中断语义：`stop_thread = True` 会被 `Lib.stop_requested()` 消费，与 `Lib.request_stop()` 等价；GUI 的「中断运行」与「运行中关闭窗口」两条路径都会置位。
 - 生成方式：可手写，也可执行 `python build_exe.py` 时由脚本自动生成（已存在则不改动）。
@@ -942,8 +945,8 @@ MAIN- ===== 完整运行被中断 已完成 2 项 ==============================
 | 方式 | 命令/入口 | 说明 |
 | ---- | ---- | ---- |
 | GUI | `python GUI.py` | 单击左侧卡片跑单个任务；「完整运行」按注册表顺序跑全套；运行中点「中断运行」立即停止并回待机 |
-| 脚本 | 调用 `main.Full_operation()` | 无 GUI，输出到控制台与日志 |
-| 脚本 | 调用 `main.Single_operation("<key>")` | 单个任务，日志写到 `logs/<YYYY-MM>/<YYYY-MM-DD>/single_<key>_*.log` |
+| 脚本 | 调用 `app.main.Full_operation()` | 无 GUI，输出到控制台与日志 |
+| 脚本 | 调用 `app.main.Single_operation("<key>")` | 单个任务，日志写到 `logs/<YYYY-MM>/<YYYY-MM-DD>/single_<key>_*.log` |
 | 调试 | `dev/test.py` / `dev/test_main.py` | 单点验证模板/任务，已 gitignore（见 `dev/README.md`） |
 | 调试 | 设置弹窗选「调试截图」档位 | 见下方「调试截图」（`dev/` 脚本可显式传 `Lib.begin_shots(path, mode="all")`） |
 | 检查 | `python tools/check_pics.py` | 模板图引用检查（见 §8.3） |
@@ -967,7 +970,7 @@ MAIN- ===== 完整运行被中断 已完成 2 项 ==============================
 而且不给任何提示——用户没法知道某个 Shell 会话里还留着一个环境变量。现在界面显示什么就执行什么；
 `dev/` 脚本要临时开截图，传 `mode` 参数即可。
 
-**开了截图，这次的 `.log` 直接放进截图目录**（`main._log_stream` 负责起停）：一次排查的
+**开了截图，这次的 `.log` 直接放进截图目录**（`app.main._log_stream` 负责起停）：一次排查的
 日志、图片、索引全在一个文件夹里，日期目录下不再散着一堆 `.log`。清理日志时整月删除即可连带带走：
 
 ```
@@ -1083,7 +1086,7 @@ python tools/check_pics.py --quiet    # 只输出错误（适合接 CI / pre-com
 
 1. 新增任务时，必须同时更新：
    - `Task_*.py` 业务模块；
-   - `main.TASK_REGISTRY`（key / 行标题 / 说明 / 入口 / `lasttime_keys` / `today_keys`），左侧行列表与完整运行顺序都由它驱动；
+   - `app.main.TASK_REGISTRY`（key / 行标题 / 说明 / 入口 / `lasttime_keys` / `today_keys`），左侧行列表与完整运行顺序都由它驱动；
    - `Last_times.yml` 任务键与冷却策略；
    - `ARCHITECTURE.md` / `README.md` 中的功能与目录说明。
 2. 新增模板图必须放进对应 `pic/<业务>/`，路径使用 `./pic/...` 相对当前工作目录。
@@ -1097,7 +1100,7 @@ python tools/check_pics.py --quiet    # 只输出错误（适合接 CI / pre-com
    - 弹窗类给一个 `SAVED_MESSAGE` 类属性，否则保存后控制台仍会报上一个任务的文案；
    - 涉及写 `Setting.yml` 时按 §5.8 的「三个坑」自己读写，不要直接复用 `Lib.read_config` / `Lib.write_config`。
 7. `config/`、`logs/`、`.dsh-scratch/`、`GUI.exe`、`dev/` 下的调试脚本默认不入库；需要跟踪的新源码与文档请在 `.gitignore` 中显式排除忽略。根目录只允许放源码、子目录与工程配置（见 `AGENTS.md` 的「根目录白名单」）。
-7. 修改 `Lib.py` 公共匹配/点击/界面函数前，确认所有 `Task_*` 调用方语义不变，尤其是返回值 `1/0` 与 `Range/Matchs` 约定。
+7. 修改 `libs/Lib.py` 公共匹配/点击/界面函数前，确认所有 `Task_*` 调用方语义不变，尤其是返回值 `1/0` 与 `Range/Matchs` 约定。
 8. 新增界面依赖（如 Fluent 组件库）时，必须同步 `requirements.txt` 与 `GUI.spec` 的 `hiddenimports`，并用 `python build_exe.py` 验证打包产物可启动。
 9. 本项目通过公开 UI 自动化交互，不修改游戏文件；文档与注释避免暗示注入、外挂或协议破解能力。
 10. GUI 行内图标（✓ / ! / ▶ / 齿轮）统一用 `QPainter` 矢量绘制，不依赖字体字形，也不往 `pic/` 塞 UI 素材。
