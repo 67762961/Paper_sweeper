@@ -16,7 +16,7 @@ import os
 import pytest
 import ruamel.yaml
 
-import Lib
+from libs import Lib
 import paths
 
 SAMPLE = """启动项:

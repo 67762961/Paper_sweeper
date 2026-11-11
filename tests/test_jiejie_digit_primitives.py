@@ -10,7 +10,7 @@
 import numpy as np
 import pytest
 
-import Lib
+from libs import Lib
 
 
 # ---------------------------------------------------------------- 造字工具

@@ -18,8 +18,8 @@ import os
 
 import pytest
 
-import Lib
-import main
+from libs import Lib
+from app import main
 import paths
 from ui import prefs
 

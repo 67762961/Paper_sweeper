@@ -1,5 +1,5 @@
 from datetime import datetime, time
-from Lib import Find_windows, Find_in_windows_Matchs, Find_Click_windows, Itface_daily, read_config, write_config, check_lasttime, Esc_print, Sleep_print, Team_Preset, Itface_Host, Scroll_print, run_accounts_task, ready_daily
+from libs.Lib import Find_windows, Find_in_windows_Matchs, Find_Click_windows, Itface_daily, read_config, write_config, check_lasttime, Esc_print, Sleep_print, Team_Preset, Itface_Host, Scroll_print, run_accounts_task, ready_daily
 
 
 def MainTask_Shouliezhan():

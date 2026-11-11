@@ -49,11 +49,11 @@ dev = [
 testpaths = ["tests"]
 python_files = ["test_*.py"]
 addopts = "-q --strict-markers"
-# 项目源码在仓库根，测试通过 conftest.py 把它加进 sys.path
+# 项目源码在仓库根下的 app/ 与 libs/ 包中，测试通过 conftest.py 把仓库根加进 sys.path
 norecursedirs = [".venv", "build", "dist", ".dsh-scratch", "pic", "config", "logs"]
 
 [tool.setuptools]
-# 本仓库不是要 pip install 的库：源码直接放在根目录运行。
+# 本仓库不是要 pip install 的库：源码直接从仓库根导入 app/ 与 libs/ 运行。
 # 这里只声明 pyproject 用于工具配置（pytest / 静态检查 / 打包元信息）。
 packages = []
 
@@ -68,4 +68,4 @@ ignore = ["E501"]
 
 [tool.ruff.lint.per-file-ignores]
 # 任务模块里保留历史注释与调试代码，不强制清理
-"Task_*.py" = ["F401"]
+"app/Task_*.py" = ["F401"]

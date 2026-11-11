@@ -10,9 +10,9 @@ import collections
 
 PROJ = r"D:\WORKS\Python\Paper_sweeper"
 PIC = os.path.join(PROJ, "pic")
-FILES = ["Lib.py", "Task_SignIn.py", "Task_Fengmo.py", "Task_Digui.py",
-         "Task_Jiejieyangcheng.py", "Task_JiejieFight.py",
-         "Task_Shouliezhan.py", "Task_Thirty.py"]
+FILES = ["libs/Lib.py", "app/Task_SignIn.py", "app/Task_Fengmo.py", "app/Task_Digui.py",
+         "app/Task_Jiejieyangcheng.py", "app/Task_JiejieFight.py",
+         "app/Task_Shouliezhan.py", "app/Task_Thirty.py"]
 
 # 目录说明
 DIR_DESC = {
@@ -138,7 +138,8 @@ def collect_refs():
     refs = collections.defaultdict(set)
     for f in FILES:
         src = open(os.path.join(PROJ, f), encoding="utf-8").read()
-        mod = os.path.splitext(f)[0]
+        # 只取文件名：FILES 是包内相对路径（libs/Lib.py），索引里只显示模块名
+        mod = os.path.splitext(os.path.basename(f))[0]
         for m in re.finditer(r'"(\./pic/[^"]+)"', src):
             refs[m.group(1)].add(mod)
     return refs

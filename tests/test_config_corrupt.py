@@ -13,8 +13,8 @@ import os
 
 import pytest
 
-import Lib
-import main
+from libs import Lib
+from app import main
 
 
 # --------------------------------------------------------- read_config 容错

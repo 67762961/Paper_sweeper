@@ -16,8 +16,8 @@ from qfluentwidgets import (
 )
 
 import runtime
-import Lib
-from main import (
+from libs import Lib
+from app.main import (
     Full_operation,
     Single_operation,
     TASK_REGISTRY,

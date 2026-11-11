@@ -18,7 +18,7 @@ from qfluentwidgets import (
     SubtitleLabel,
 )
 
-import Lib
+from libs import Lib
 
 from . import jiejie_settings as js
 from . import theme

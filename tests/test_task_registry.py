@@ -12,7 +12,7 @@
 
 import pytest
 
-import main
+from app import main
 
 
 def test_registry_not_empty():

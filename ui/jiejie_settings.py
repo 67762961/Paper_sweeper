@@ -30,7 +30,7 @@ import ruamel.yaml
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 from ruamel.yaml.scalarstring import DoubleQuotedScalarString
 
-import Lib
+from libs import Lib
 import paths
 
 SECTION = Lib.JIEJIE_SECTION

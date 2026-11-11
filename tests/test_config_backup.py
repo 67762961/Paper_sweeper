@@ -13,7 +13,7 @@ import os
 
 import pytest
 
-import Lib
+from libs import Lib
 
 GOOD_CONTENT = (
     "master:\n"
@@ -119,7 +119,7 @@ def test_backup_failure_still_returns_initial_value(tmp_config_dir, monkeypatch,
 def test_no_bare_except_remains():
     """check_lasttime 里不允许再出现裸 except（会吞掉 KeyboardInterrupt 等）"""
     source = open(Lib.__file__, encoding="utf-8").read()
-    assert "except:" not in source, "Lib.py 中仍有裸 except"
+    assert "except:" not in source, "libs/Lib.py 中仍有裸 except"
 
 
 def test_config_can_be_reused_after_reset(tmp_config_dir, tmp_state_dir):

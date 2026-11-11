@@ -17,7 +17,7 @@ import cv2
 import numpy as np
 import pytest
 
-import Lib
+from libs import Lib
 
 
 # ---------------------------------------------------------------- 拼图工具

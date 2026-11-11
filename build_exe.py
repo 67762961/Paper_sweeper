@@ -44,11 +44,11 @@ SCRATCH_DIR = os.path.join(PROJECT_ROOT, ".dsh-scratch", "build-tmp", "pyinstall
 WORK_PATH = os.path.join(SCRATCH_DIR, "work")
 DIST_PATH = os.path.join(SCRATCH_DIR, "dist")
 
-# 缺少 runtime.py 时自动生成的最小内容（ui/window.py 与 Lib.py 只依赖 stop_thread）
+# 缺少 runtime.py 时自动生成的最小内容（ui/window.py 与 libs/Lib.py 只依赖 stop_thread）
 DEFAULT_RUNTIME_PY = '''# -*- coding: utf-8 -*-
 """项目级运行时开关（由 build_exe.py 自动生成的最小内容）。
 
-ui/window.py 与 Lib.py 通过 runtime.stop_thread 控制任务线程，后续需要额外开关时在此文件追加。
+ui/window.py 与 libs/Lib.py 通过 runtime.stop_thread 控制任务线程，后续需要额外开关时在此文件追加。
 """
 
 stop_thread = False

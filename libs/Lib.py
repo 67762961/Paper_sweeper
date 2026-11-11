@@ -19,12 +19,12 @@ import threading
 import yaml
 
 # ---- 中断机制（GUI「中断运行」按钮）----
-# 任务层不允许捕获 TaskStopped，让它一路抛到 main.py 统一收尾。
+# 任务层不允许捕获 TaskStopped，让它一路抛到 app/main.py 统一收尾。
 # 检查点放在本文件的公共原语里，因此所有 Task_*.py 无需改动。
 
 
 class TaskStopped(Exception):
-    """任务被用户中断：由 check_stop() 抛出，只允许在 main.py 收尾"""
+    """任务被用户中断：由 check_stop() 抛出，只允许在 app/main.py 收尾"""
 
 
 _stop_event = threading.Event()

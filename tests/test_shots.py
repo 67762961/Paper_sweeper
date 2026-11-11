@@ -18,7 +18,7 @@ import cv2
 import numpy as np
 import pytest
 
-import Lib
+from libs import Lib
 
 # 真正的偏好读取函数：autouse 夹具会把它换成「永远没有配置」的替身，
 # 需要验真实读盘逻辑的用例从这里取回原件（模块导入时抓一次，之后不受 setattr 影响）。
@@ -336,7 +336,7 @@ def test_成功一次就清零失败计数(tmp_path, monkeypatch):
 
 
 def test_TaskStopped不被吃掉(tmp_path, monkeypatch):
-    """中断必须一路抛到 main.py，不能被兜底 except 吞掉"""
+    """中断必须一路抛到 app/main.py，不能被兜底 except 吞掉"""
     _start(tmp_path, "all")
 
     def boom(*a, **k):

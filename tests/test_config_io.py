@@ -5,7 +5,7 @@
 这些路径在真机上很难手工复现，但一旦出错会让 GUI 启动即崩或任务全部被跳过。
 
 1. state/gui.json        界面偏好（ui/prefs.py）
-2. state/Gui_state.yml   任务开关（main.py）
+2. state/Gui_state.yml   任务开关（app/main.py）
 3. state/Last_times.yml  任务完成时间（Lib.check_lasttime / main.read_completions）
 4. config/Setting.yml     静态配置（Lib.read_config / write_config）
 """
@@ -14,8 +14,8 @@ import json
 
 import pytest
 
-import Lib
-import main
+from libs import Lib
+from app import main
 from ui import prefs
 
 

@@ -16,8 +16,8 @@
 import numpy as np
 import pytest
 
-import Lib
-import Task_Jiejieyangcheng as Task
+from libs import Lib
+from app import Task_Jiejieyangcheng as Task
 
 
 # ---------------------------------------------------------------- 假环境

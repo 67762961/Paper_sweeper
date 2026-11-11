@@ -12,7 +12,7 @@ import os
 
 import pytest
 
-import Lib
+from libs import Lib
 import paths
 
 
@@ -183,7 +183,7 @@ def test_find_mumu_manager_显式指定但文件不存在时回落推导(tmp_pat
 
 def test_没有硬编码MuMu安装路径():
     """回归保护：源码里不允许出现写死的 MuMu 安装路径"""
-    source = open("Lib.py", "r", encoding="utf-8").read()
+    source = open(Lib.__file__, encoding="utf-8").read()
 
     assert "MuMuPlayer/nx_main" not in source
     assert "MuMuPlayer\\nx_main" not in source

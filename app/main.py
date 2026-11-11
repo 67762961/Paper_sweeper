@@ -8,8 +8,8 @@ from typing import Callable
 import paths
 from PyQt6.QtCore import QObject, pyqtSignal
 # 中断相关的 request_stop / reset_stop / stop_requested 在此重新导出，
-# 供 GUI 层只依赖 main 而不必直接 import Lib
-from Lib import (
+# 供 GUI 层只依赖 app.main 而不必直接 import libs.Lib
+from libs.Lib import (
     Find_windows,
     TaskStopped,
     begin_shots,
@@ -22,13 +22,13 @@ from Lib import (
     request_stop,
     write_config,
 )
-from Task_SignIn import MainTask_Signin
-from Task_Fengmo import MainTask_Fengmo
-from Task_Digui import MainTask_Digui
-from Task_Jiejieyangcheng import MainTask_Jiejieyangcheng
-from Task_Thirty import FullTask_Thirty
-from Task_JiejieFight import MainTask_JiejieFight
-from Task_Shouliezhan import MainTask_Shouliezhan
+from app.Task_SignIn import MainTask_Signin
+from app.Task_Fengmo import MainTask_Fengmo
+from app.Task_Digui import MainTask_Digui
+from app.Task_Jiejieyangcheng import MainTask_Jiejieyangcheng
+from app.Task_Thirty import FullTask_Thirty
+from app.Task_JiejieFight import MainTask_JiejieFight
+from app.Task_Shouliezhan import MainTask_Shouliezhan
 
 
 # 创建了一个 Tee 类，用于同时将输出写入文件和控制台
