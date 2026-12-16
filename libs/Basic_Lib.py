@@ -1,6 +1,6 @@
 """基础层（L1）：停止控制、图像读写、模板匹配、指纹与数字识别、截图落盘、配置读写、电源动作。
 
-由原 libs/Lib.py 按层拆出；只依赖标准库与第三方库，不依赖其它业务层。
+由原单文件 Lib.py 按层拆出；只依赖标准库与第三方库，不依赖其它业务层。
 """
 
 import win32gui
@@ -76,7 +76,7 @@ def _sleep_with_stop(seconds):
 def sleep_quietly(seconds):
     """可中断的静默等待
 
-    扫描循环里每点一次都要等面板刷新，用 Sleep_print 会把真正的信息淹没掉，
+    扫描循环里每点一次都要等面板刷新，用 wait_and_dismiss 会把真正的信息淹没掉，
     所以这里只等不打日志。
     """
     _sleep_with_stop(seconds)
@@ -466,7 +466,7 @@ def _draw_boxes(img, left_up, right_down, search_range=None, is_window_match=Fal
     # 用红框标定匹配区域
     cv2.rectangle(Img_display, left_up, right_down, (0, 0, 255), 2)
 
-    # 计算点击区域（与Click函数中的计算一致）
+    # 计算点击区域（与click函数中的计算一致）
     Width = right_down[0] - left_up[0]
     Height = right_down[1] - left_up[1]
     click_Left_up = (int(left_up[0] + Width / 4), int(left_up[1] + Height / 4))
@@ -585,7 +585,7 @@ def find_match_in_window(hwnd, model_path, threshold, show_flag):
 
 # ---- 一帧多用：截一次图，在同一帧上做多次识别 ----
 # 寄养列表扫描里原来的写法是「每识别一次就重新截一次窗口」，
-# 一屏要截 5 次（定位列表 1 次 + 两次 Find_Click_windows 内部各 2 次），
+# 一屏要截 5 次（定位列表 1 次 + 两次 find_and_click_window 内部各 2 次），
 # 而模板匹配本身只要几十毫秒，截图才是大头。下面三个原语把它拆开。
 
 _TEMPLATE_CACHE = {}  # 路径 -> (mtime_ns, size, 模板图像)
@@ -606,7 +606,7 @@ def _read_template_cached(model_path):
         stat = os.stat(model_path)
         stamp = (stat.st_mtime_ns, stat.st_size)
     except OSError:
-        # 文件不存在时不做缓存，交给 Img_read_ch 统一报错
+        # 文件不存在时不做缓存，交给 read_image 统一报错
         stamp = None
 
     if stamp is not None:
@@ -626,7 +626,7 @@ def _read_template_cached(model_path):
 def screenshot_window(hwnd):
     """截取窗口当前画面，返回 cv2 BGR 图像
 
-    与 Find_in_windows_Matchs 的区别：这里只截图，不做匹配、不点击。
+    与 find_match_in_window 的区别：这里只截图，不做匹配、不点击。
     调用方可以拿同一帧去做多次识别，避免「识别几次就截几次」。
     """
     check_stop()
@@ -639,9 +639,9 @@ def screenshot_window(hwnd):
 def match_models_in_image(img, models, threshold):
     """在一张已经截好的图上依次试多个模板
 
-    :param Img:       cv2 BGR 图像（调用方自己截，可用 Screenshot_window）
+    :param Img:       cv2 BGR 图像（调用方自己截，可用 screenshot_window）
     :param models:    [(名字, 模板路径), ...]
-    :param Threshold: 匹配阈值，语义与 Match_model 一致
+    :param Threshold: 匹配阈值，语义与 match_model 一致
                       （TM_SQDIFF_NORMED，得分越小越像，超过阈值判失败）
     :return:          [(名字, [左上, 右下], 得分 float), ...]，
                       只含命中项，按得分升序（最像的在前）
@@ -691,16 +691,16 @@ def match_models_in_image(img, models, threshold):
 def match_models_in_image_all(img, model_path, threshold, max_matches=10):
     """在同一帧上找出**所有**匹配位置（蒙版法重复匹配）
 
-    Match_models_in_image 对每张模板只返回最像的那一个位置，
+    match_models_in_image 对每张模板只返回最像的那一个位置，
     而寄养列表一屏有 4 行，同一档的卡可能同时出现好几个。
     这里在匹配成功后把该区域涂黑再找下一个，就能在同一帧上拿全。
 
-    与 Find_multiple_in_windows_Matchs 的区别：那个每次循环都重新截一次窗口，
+    与 find_multiple_matches_in_window 的区别：那个每次循环都重新截一次窗口，
     这个只在一张已经截好的图上重复匹配，不额外截图。
 
     :param Img:         cv2 BGR 图像
     :param Model_path:  模板路径
-    :param Threshold:   匹配阈值，语义与 Match_model 一致
+    :param Threshold:   匹配阈值，语义与 match_model 一致
     :param max_matches: 最多返回几个
     :return:            [[左上, 右下], ...]，按从上到下排序
     """
@@ -749,7 +749,7 @@ def match_models_in_image_all(img, model_path, threshold, max_matches=10):
 def match_models_rows(img, models, threshold, max_matches=8, origin_offset=None):
     """在一帧上找多个不同模板，并按「行」裁决：一行只出一个类型
 
-    与 Match_models_in_image_all 的区别是**行内竞争**。那个原语是
+    与 match_models_in_image_all 的区别是**行内竞争**。那个原语是
     每张模板各自独立搜索，涂黑只在同一张模板自己的循环里生效，
     所以同一张卡可能被两张模板各报一次（四张结界卡共用金色托盘与
     橙色星点，一张斗鱼卡在太鼓模板上换个滑窗位置也可能过阈值）。
@@ -879,7 +879,7 @@ def image_fingerprint(img, size=(32, 18)):
     这替代了原来的 寄养列表末尾.png：那张图配 TM_SQDIFF_NORMED + 0.001
     等于要求逐像素相等，实拍图永远达不到，末尾判定形同虚设。
 
-    注意：指纹本身是「缩略灰度」，比较时请用 Fingerprint_diff / Fingerprint_same，
+    注意：指纹本身是「缩略灰度」，比较时请用 fingerprint_diff / fingerprint_same，
     不要直接比字节串——同一画面带一点噪声时字节未必全等。
 
     :param Img:  cv2 BGR 图像
@@ -1144,7 +1144,7 @@ def find_match_in_window_range(hwnd, search_range, model_path, threshold, show_f
     Screenshot = pyautogui.screenshot(region=(left, top, right - left, bottom - top))
     Img = cv2.cvtColor(np.array(Screenshot), cv2.COLOR_RGB2BGR)
 
-    # 调用Match_model函数，传入搜索区域
+    # 调用match_model函数，传入搜索区域
     return1, return2 = match_model(Img, model_path, threshold, show_flag, search_range=search_range, is_window_match=True)
 
     # 如果匹配成功，返回窗口坐标
@@ -1159,7 +1159,7 @@ def find_match_in_window_range(hwnd, search_range, model_path, threshold, show_f
 def find_multiple_matches_in_window(hwnd, model_path, threshold, show_flag, max_matches=10):
     """
     窗口内截图并找到多个与模板匹配的图片区域
-    通过重复调用Match_model实现 每次找到后蒙版盖住再找下一个
+    通过重复调用match_model实现 每次找到后蒙版盖住再找下一个
     """
     check_stop()
     # 获取窗口位置和大小
@@ -1181,7 +1181,7 @@ def find_multiple_matches_in_window(hwnd, model_path, threshold, show_flag, max_
     # 循环查找多个匹配
     for i in range(max_matches):
         check_stop()
-        # 调用现有的Match_model函数
+        # 调用现有的match_model函数
         return1, return2 = match_model(Img_working, model_path, threshold, False, None, True)
 
         # match_model 直接返回 float 得分
@@ -1213,7 +1213,7 @@ def find_multiple_matches_in_window(hwnd, model_path, threshold, show_flag, max_
             # 用红框标定匹配区域
             cv2.rectangle(Img_display, Left_up, Right_down, (0, 0, 255), 2)
 
-            # 计算点击区域（与Click函数中的计算一致）
+            # 计算点击区域（与click函数中的计算一致）
             Width = Right_down[0] - Left_up[0]
             Height = Right_down[1] - Left_up[1]
             click_Left_up = (int(Left_up[0] + Width / 4), int(Left_up[1] + Height / 4))

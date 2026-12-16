@@ -16,7 +16,7 @@ pic/
 ├── fengmo/            # 逢魔之时（13 张）
 ├── hunt/              # 狩猎战：麒麟、阴界之门（9 张）
 ├── thirty/            # 寮三十：御魂协作刷本与真蛇（51 张）
-├── team/              # 编队：预设编组与编队（部分由 Team_Preset 动态拼接）（16 张）
+├── team/              # 编队：预设编组与编队（部分由 team_preset 动态拼接）（16 张）
 ```
 
 ## `common/`（8 张）
@@ -25,14 +25,14 @@ pic/
 
 | 图片 | 用途 | 引用模块 |
 | ---- | ---- | ---- |
-| `一键返回庭院.png` | 一键返回庭院 | `Lib` |
-| `关闭.png` | 关闭按钮（×） | `Lib`、`Task_JiejieFight`、`Task_SignIn` |
-| `拒绝协作.png` | 拒绝协作邀请 | `Lib` |
-| `确定.png` | 确认按钮 | `Lib`、`Task_JiejieFight`、`Task_Shouliezhan`、`Task_SignIn`、`Task_Thirty` |
+| `一键返回庭院.png` | 一键返回庭院 | `Step_Lib` |
+| `关闭.png` | 关闭按钮（×） | `Step_Lib`、`Task_JiejieFight`、`Task_SignIn` |
+| `拒绝协作.png` | 拒绝协作邀请 | `Device_Lib`、`Step_Lib` |
+| `确定.png` | 确认按钮 | `Step_Lib`、`Task_JiejieFight`、`Task_Shouliezhan`、`Task_SignIn`、`Task_Thirty` |
 | `获得奖励.png` | 奖励获得弹窗 | `Task_Fengmo`、`Task_Jiejieyangcheng`、`Task_SignIn` |
-| `退出标志1.png` | 界面退出标志 | `Lib` |
-| `退出标志2.png` | 界面退出标志 | `Lib`、`Task_Jiejieyangcheng` |
-| `适龄提示标.png` | 适龄提示 | `Lib` |
+| `退出标志1.png` | 界面退出标志 | `Step_Lib` |
+| `退出标志2.png` | 界面退出标志 | `Step_Lib`、`Task_Jiejieyangcheng` |
+| `适龄提示标.png` | 适龄提示 | `Step_Lib` |
 
 ## `courtyard/`（15 张）
 
@@ -40,21 +40,21 @@ pic/
 
 | 图片 | 用途 | 引用模块 |
 | ---- | ---- | ---- |
-| `主界面.png` | 庭院主界面 | `Lib` |
+| `主界面.png` | 庭院主界面 | `Step_Lib` |
 | `前往.png` | 前往按钮 | `Task_Fengmo` |
-| `前往六道.png` | 前往按钮 | `Lib` |
-| `取消退出.png` | 取消退出 | `Lib` |
-| `宴会入口.png` | 庭院功能入口 | `Lib` |
-| `式神录.png` | 式神录入口 | `Lib` |
-| `御神.png` | 御神入口 | `Lib` |
-| `斗技入口.png` | 庭院功能入口 | `Lib` |
-| `狭间暗域入口.png` | 庭院功能入口 | `Lib` |
-| `百鬼弈入口.png` | 庭院功能入口 | `Lib` |
-| `退出游戏.png` | 退出游戏确认 | `Lib` |
-| `逢魔入口.png` | 庭院功能入口 | `Lib` |
-| `道馆入口.png` | 庭院功能入口 | `Lib` |
-| `阴阳术.png` | 阴阳术入口 | `Lib` |
-| `麒麟入口.png` | 庭院功能入口 | `Lib` |
+| `前往六道.png` | 前往按钮 | `Step_Lib` |
+| `取消退出.png` | 取消退出 | `Step_Lib` |
+| `宴会入口.png` | 庭院功能入口 | `Step_Lib` |
+| `式神录.png` | 式神录入口 | `Step_Lib` |
+| `御神.png` | 御神入口 | `Step_Lib` |
+| `斗技入口.png` | 庭院功能入口 | `Step_Lib` |
+| `狭间暗域入口.png` | 庭院功能入口 | `Step_Lib` |
+| `百鬼弈入口.png` | 庭院功能入口 | `Step_Lib` |
+| `退出游戏.png` | 退出游戏确认 | `Step_Lib` |
+| `逢魔入口.png` | 庭院功能入口 | `Step_Lib` |
+| `道馆入口.png` | 庭院功能入口 | `Step_Lib` |
+| `阴阳术.png` | 阴阳术入口 | `Step_Lib` |
+| `麒麟入口.png` | 庭院功能入口 | `Step_Lib` |
 
 ## `signin/`（24 张）
 
@@ -93,16 +93,16 @@ pic/
 
 | 图片 | 用途 | 引用模块 |
 | ---- | ---- | ---- |
-| `五星太鼓.png` | 太鼓结界卡 | `Lib` |
-| `五星斗鱼.png` | 斗鱼结界卡 | `Lib` |
+| `五星太鼓.png` | 太鼓结界卡 | `Task_Lib` |
+| `五星斗鱼.png` | 斗鱼结界卡 | `Task_Lib` |
 | `体力工资.png` | 体力工资 | `Task_Jiejieyangcheng` |
 | `体力食盒.png` | 体力食盒 | `Task_Jiejieyangcheng` |
 | `全部.png` | 全部列表 | `Task_Jiejieyangcheng` |
-| `六星太鼓.png` | 太鼓结界卡 | `Lib` |
-| `六星斗鱼.png` | 斗鱼结界卡 | `Lib` |
+| `六星太鼓.png` | 太鼓结界卡 | `Task_Lib` |
+| `六星斗鱼.png` | 斗鱼结界卡 | `Task_Lib` |
 | `关闭弹窗.png` | 关闭按钮（×） | `Task_Jiejieyangcheng` |
 | `取出.png` | 取出按钮 | `Task_Jiejieyangcheng` |
-| `太鼓列表.png` | 太鼓列表 | `Lib` |
+| `太鼓列表.png` | 太鼓列表 | `Task_Lib` |
 | `奉为达摩.png` | 达摩素材 | `Task_Jiejieyangcheng` |
 | `好友.png` | 好友界面 | `Task_Jiejieyangcheng` |
 | `寄养入口.png` | 庭院功能入口 | `Task_Jiejieyangcheng` |
@@ -111,18 +111,18 @@ pic/
 | `寄养经验.png` | 寄养 | `Task_Jiejieyangcheng` |
 | `式神育成.png` | 式神育成 | `Task_Jiejieyangcheng` |
 | `提取.png` | 提取按钮 | `Task_Jiejieyangcheng` |
-| `收益数字0.png` |  | `Lib` |
-| `收益数字1.png` |  | `Lib` |
-| `收益数字2.png` |  | `Lib` |
-| `收益数字3.png` |  | `Lib` |
-| `收益数字4.png` |  | `Lib` |
-| `收益数字5.png` |  | `Lib` |
-| `收益数字6.png` |  | `Lib` |
-| `收益数字7.png` |  | `Lib` |
-| `收益数字8.png` |  | `Lib` |
-| `收益数字9.png` |  | `Lib` |
+| `收益数字0.png` |  | `Basic_Lib` |
+| `收益数字1.png` |  | `Basic_Lib` |
+| `收益数字2.png` |  | `Basic_Lib` |
+| `收益数字3.png` |  | `Basic_Lib` |
+| `收益数字4.png` |  | `Basic_Lib` |
+| `收益数字5.png` |  | `Basic_Lib` |
+| `收益数字6.png` |  | `Basic_Lib` |
+| `收益数字7.png` |  | `Basic_Lib` |
+| `收益数字8.png` |  | `Basic_Lib` |
+| `收益数字9.png` |  | `Basic_Lib` |
 | `放入式神.png` | 放入式神 | `Task_Jiejieyangcheng` |
-| `斗鱼列表.png` | 斗鱼列表 | `Lib` |
+| `斗鱼列表.png` | 斗鱼列表 | `Task_Lib` |
 | `星级降序.png` | 星级降序 | `Task_Jiejieyangcheng` |
 | `有寄养位.png` | 寄养 | `Task_Jiejieyangcheng` |
 | `满级达摩.png` | 达摩素材 | `Task_Jiejieyangcheng` |
@@ -142,7 +142,7 @@ pic/
 | `进入结界.png` | 进入结界 | `Task_Jiejieyangcheng` |
 | `邀请.png` | 邀请 | `Task_Jiejieyangcheng` |
 | `金币工资.png` | 金币工资 | `Task_Jiejieyangcheng` |
-| `阴阳寮.png` | 阴阳寮 | `Lib` |
+| `阴阳寮.png` | 阴阳寮 | `Step_Lib` |
 | `领取.png` | 领取按钮 | `Task_Jiejieyangcheng` |
 | `首张结界卡.png` | 结界卡 | `Task_Jiejieyangcheng` |
 
@@ -170,7 +170,7 @@ pic/
 | ---- | ---- | ---- |
 | `今日挑战.png` | 今日挑战 | `Task_Digui` |
 | `准备.png` | 准备按钮 | `Task_Digui`、`Task_Shouliezhan` |
-| `地鬼图标.png` | 地域鬼王入口 | `Lib`、`Task_Digui` |
+| `地鬼图标.png` | 地域鬼王入口 | `Step_Lib`、`Task_Digui` |
 | `战斗奖励.png` | 战斗奖励 | `Task_Digui`、`Task_Thirty` |
 | `挑战.png` | 挑战按钮 | `Task_Digui` |
 | `最新.png` | 最新排序 | `Task_Digui` |
@@ -214,7 +214,7 @@ pic/
 | `攻打阴界之门.png` |  | `Task_Shouliezhan` |
 | `组队界面挑战图标.png` | 挑战按钮 | `Task_Shouliezhan` |
 | `胜利太鼓.png` | 太鼓结界卡 | `Task_Shouliezhan` |
-| `阴界之门入口.png` | 庭院功能入口 | `Lib` |
+| `阴界之门入口.png` | 庭院功能入口 | `Step_Lib` |
 | `阴界之门图标.png` |  | `Task_Shouliezhan` |
 | `麒麟图标.png` |  | `Task_Shouliezhan` |
 | `麒麟挑战.png` | 挑战按钮 | `Task_Shouliezhan` |
@@ -279,13 +279,13 @@ pic/
 
 ## `team/`（16 张）
 
-编队：预设编组与编队（部分由 Team_Preset 动态拼接）
+编队：预设编组与编队（部分由 team_preset 动态拼接）
 
 | 图片 | 用途 | 引用模块 |
 | ---- | ---- | ---- |
 | `出战.png` | 出战按钮 | `Task_Digui` |
 | `副本编组.png` | 预设编组 | （动态拼接） |
-| `应用御魂预设.png` | 应用御魂预设 | `Lib` |
+| `应用御魂预设.png` | 应用御魂预设 | `Step_Lib` |
 | `日常编组.png` | 日常分类 | （动态拼接） |
 | `日常编组按钮.png` | 日常分类 | `Task_Digui` |
 | `日轮编队.png` | 预设编队 | （动态拼接） |
@@ -294,7 +294,7 @@ pic/
 | `结界队出战.png` | 出战按钮 | `Task_Digui` |
 | `预设登陆.png` | 预设入口 | `Task_Digui` |
 | `预设登陆1.png` | 预设入口 | `Task_Digui` |
-| `预设选项.png` | 预设选项 | `Lib` |
+| `预设选项.png` | 预设选项 | `Step_Lib` |
 | `魂海编队.png` | 预设编队 | （动态拼接） |
 | `魂王编队.png` | 预设编队 | （动态拼接） |
 | `魂虚编队.png` | 预设编队 | （动态拼接） |
@@ -308,6 +308,6 @@ pic/
 
 - **新增图片**：放进对应业务目录，文件名用中文；在代码里引用后运行 `python tools/check_pics.py`。
 - **改名/移动**：用 `git mv` 保留历史，同步修改代码引用，再跑 `check_pics.py`。
-- **动态拼接**：`team/` 目录下的编队图由 `Lib.Team_Preset()` 用 f-string 拼接，
+- **动态拼接**：`team/` 目录下的编队图由 `Step_Lib.team_preset()` 用 f-string 拼接，
   路径形如 `./pic/team/{Preset_name}.png`，`check_pics.py` 会跳过该目录的死图判定。
-- **中文文件名**：读取走 `Lib.Img_read_ch()`（`np.frombuffer` + `cv2.imdecode`），支持任意编码路径。
+- **中文文件名**：读取走 `Basic_Lib.read_image()`（`np.frombuffer` + `cv2.imdecode`），支持任意编码路径。

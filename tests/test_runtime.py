@@ -13,7 +13,7 @@ PR7 把项目级开关模块从 `config.py` 改名为 `runtime.py`。原因是�
 
 本文件守住三件事：
 1. runtime.py 能被导入且提供 stop_thread；
-2. Lib.stop_requested() 会消费 runtime.stop_thread；
+2. Basic_Lib.stop_requested() 会消费 runtime.stop_thread；
 3. 代码里不再出现 `import config`（避免阴影问题复现）。
 """
 

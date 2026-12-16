@@ -5,7 +5,7 @@
 关机才返回（本机实测约 4 秒）。放在主线程里界面会完全冻住，连倒计时弹窗的
 100ms 淡出动画都停在中间帧，表现为「半透明虚影 + 卡一下」。
 
-这里的用例不碰真实模拟器：把 `Lib.close_emulators` 换成「故意睡一会儿」的假实现，
+这里的用例不碰真实模拟器：把 `Device_Lib.close_emulators` 换成「故意睡一会儿」的假实现，
 验证主线程在等待期间仍然能处理事件。
 """
 
@@ -100,7 +100,7 @@ def test_信号名不与QThread自带finished冲突():
 def test_主线程在关闭期间仍能处理事件(closer):
     """核心回归：关闭模拟器时主线程不能被占死
 
-    如果实现是同步的（直接调 Lib.close_emulators），这 0.4 秒里
+    如果实现是同步的（直接调 Device_Lib.close_emulators），这 0.4 秒里
     主线程什么都做不了，tick 计数会是 0。
     """
     thread = closer()

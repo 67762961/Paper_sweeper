@@ -18,7 +18,7 @@ import cv2
 import numpy as np
 import pytest
 
-from libs import Lib, Basic_Lib
+from libs import Basic_Lib
 
 # 真正的偏好读取函数：autouse 夹具会把它换成「永远没有配置」的替身，
 # 需要验真实读盘逻辑的用例从这里取回原件（模块导入时抓一次，之后不受 setattr 影响）。
@@ -455,7 +455,7 @@ def test_渲染失败不影响收尾(tmp_path, capsys, monkeypatch):
 
 def test_目录建不出来时自关(tmp_path, monkeypatch):
     """建目录失败不能让整场运行挂掉，只需关掉截图继续跑"""
-    monkeypatch.setattr(Lib.os, "makedirs", lambda *a, **k: (_ for _ in ()).throw(OSError("没权限")))
+    monkeypatch.setattr(Basic_Lib.os, "makedirs", lambda *a, **k: (_ for _ in ()).throw(OSError("没权限")))
     Basic_Lib.begin_shots(_log_path(tmp_path), mode="all")
     assert Basic_Lib._SHOT_MODE == "off"
 

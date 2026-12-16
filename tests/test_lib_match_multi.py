@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""一帧多用原语：Screenshot_window / Match_models_in_image / 画面指纹。
+"""一帧多用原语：screenshot_window / match_models_in_image / 画面指纹。
 
 这三个原语是为了把「识别几次就截几次图」拆成「截一次、用多次」，
 所以测试的重点不是「模板匹配准不准」（那是 cv2 的事），而是：
@@ -37,7 +37,7 @@ def _crop(scene, x, y, w, h):
 
 
 def _write_template(tmp_path, name, patch):
-    """把模板写到临时目录。项目里 Img_read_ch 走 imdecode，能读中文路径"""
+    """把模板写到临时目录。项目里 read_image 走 imdecode，能读中文路径"""
     path = tmp_path / name
     ok, buf = cv2.imencode(".png", patch)
     assert ok
@@ -58,7 +58,7 @@ def _reset_template_cache():
     Basic_Lib.clear_template_cache()
 
 
-# ---------------------------------------------------- Match_models_in_image
+# ---------------------------------------------------- match_models_in_image
 
 
 def test_multi_match_finds_each_template(tmp_path, scene):
@@ -75,7 +75,7 @@ def test_multi_match_finds_each_template(tmp_path, scene):
 
 
 def test_multi_match_matches_single_match(tmp_path, scene):
-    """拆开之后的结果必须和原来的 Match_model 逐字段一致"""
+    """拆开之后的结果必须和原来的 match_model 逐字段一致"""
     path = _write_template(tmp_path, "a.png", _crop(scene, 40, 50, 50, 40))
 
     alone, alone_score = Basic_Lib.match_model(scene, path, 0.05, 0)
@@ -104,7 +104,7 @@ def test_multi_match_sorted_by_score(tmp_path, scene):
 
 
 def test_multi_match_threshold_is_inclusive_like_match_model(tmp_path, scene):
-    """阈值语义与 Match_model 一致：得分大于阈值才算失败"""
+    """阈值语义与 match_model 一致：得分大于阈值才算失败"""
     path = _write_template(tmp_path, "a.png", _crop(scene, 40, 50, 50, 40))
 
     # 阈值 0 时，只有逐像素完全相同的才可能通过（合成图里正是这种情况）
@@ -133,7 +133,7 @@ def test_multi_match_skips_template_larger_than_image(tmp_path):
 def test_multi_match_raises_on_missing_template(scene, tmp_path):
     """模板文件不存在时明确报错，而不是静默当成未命中
 
-    Img_read_ch 用 open() 读文件，文件不存在时抛的是 FileNotFoundError；
+    read_image 用 open() 读文件，文件不存在时抛的是 FileNotFoundError；
     它对「解不出来」返回 None，那一路才由这里补成 ValueError。
     """
     missing = str(tmp_path / "nope.png")
@@ -203,7 +203,7 @@ def test_clear_template_cache_forces_reread(tmp_path, scene, monkeypatch):
     assert calls == [path]
 
 
-# ------------------------------------------------- Match_models_in_image_all
+# ------------------------------------------------- match_models_in_image_all
 
 
 def _make_list_scene(rows):
@@ -219,7 +219,7 @@ def _make_list_scene(rows):
 
 
 def test_multi_all_finds_every_row(tmp_path):
-    """一屏四行同款卡面时，必须四行全都找出来（Match_models_in_image 只给一行）"""
+    """一屏四行同款卡面时，必须四行全都找出来（match_models_in_image 只给一行）"""
     scene, patch = _make_list_scene([20, 120, 220, 320])
     path = _write_template(tmp_path, "card.png", patch)
 
@@ -278,7 +278,7 @@ def test_multi_all_does_not_modify_input(tmp_path):
     assert np.array_equal(scene, before), "调用方的图必须原样"
 
 
-# ------------------------------------------------------------ Match_models_rows
+# ------------------------------------------------------------ match_models_rows
 
 
 def _make_card_patch(seed, color):
@@ -343,7 +343,7 @@ def test_rows_sorted_top_to_bottom(tmp_path):
 
 
 def test_rows_returns_named_boxes(tmp_path):
-    """返回值的形状要能直接喂给 Move_to_range / Click"""
+    """返回值的形状要能直接喂给 move_to_range / click"""
     scene, path_a, _path_b, _near = _make_two_card_scene(tmp_path)
 
     rows = Basic_Lib.match_models_rows(scene, [("真A", path_a)], 0.05)

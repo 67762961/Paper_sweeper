@@ -13,7 +13,7 @@ import os
 
 import pytest
 
-from libs import Lib, Basic_Lib, Task_Lib
+from libs import Basic_Lib, Task_Lib
 
 GOOD_CONTENT = (
     "master:\n"

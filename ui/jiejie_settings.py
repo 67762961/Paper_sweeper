@@ -14,11 +14,11 @@
 **为什么单独一层**：弹窗继承 ``MessageBoxBase``，没有 parent 会崩
 （``parent.width()`` AttributeError），没法在无 GUI 环境里直接测。
 
-**为什么复用 ``Lib`` 的枚举与归一化**：任务层运行时读的是 ``Lib.load_jiejie_settings``，
+**为什么复用 ``Task_Lib`` 的枚举与归一化**：任务层运行时读的是 ``Task_Lib.load_jiejie_settings``，
 弹窗必须与它用同一套规则，否则会出现「界面能选出来、程序却当非法值回落」的错位。
 任务层不能 import ``ui/``（``ui`` → ``main`` → 任务模块会成环），但反向是安全的。
 
-**为什么不复用 ``Lib.read_config`` / ``Lib.write_config``**：与
+**为什么不复用 ``Basic_Lib.read_config`` / ``Basic_Lib.write_config``**：与
 ``ui/thirty_settings.py`` 同一组原因——前者没设 ``preserve_quotes``（引号在**读**的
 时候就丢了），后者没设 ``width``（``启动项`` 里的长命令会被折成两行），
 而列表要保住 ``[...]`` 单行写法必须**原地切片**。详见 ARCHITECTURE.md §5.8。

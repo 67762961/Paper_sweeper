@@ -276,10 +276,10 @@ def test_脏配置能读出四条可用路径(tmp_config_dir):
 
 
 # ------------------------------------------------------------ 界面读写层（ui/jiejie_settings.py）
-# 与 Lib 层分开断言：Lib 保证「任务层拿到的东西是对的」，这里保证
+# 与 Task_Lib 层分开断言：Task_Lib 保证「任务层拿到的东西是对的」，这里保证
 # 「弹窗读到的与任务层一致」且「写回不伤及配置里的其它段」。
 
-from ui import jiejie_settings as js  # noqa: E402  （放这里是为了让上面 Lib 部分先跑）
+from ui import jiejie_settings as js  # noqa: E402  （放这里是为了让上面 Task_Lib 部分先跑）
 
 UI_SAMPLE = """# 用户手写的说明，不能被抹掉
 启动项:
@@ -482,7 +482,7 @@ def test_新建段的账号名带引号(tmp_config_dir):
 
 
 def test_引号与注释保持(tmp_config_dir):
-    """Lib.read_config 不带 preserve_quotes，引号会丢；本模块必须自己保住"""
+    """Basic_Lib.read_config 不带 preserve_quotes，引号会丢；本模块必须自己保住"""
     _write_setting(UI_SAMPLE)
 
     js.save_jiejie_settings({"master": {"card": "太鼓", "priority": js.DEFAULT_PRIORITY}})
@@ -495,7 +495,7 @@ def test_引号与注释保持(tmp_config_dir):
 
 
 def test_长命令不被折行(tmp_config_dir):
-    """Lib.write_config 不设 width（默认 80），会把启动命令折成两行"""
+    """Basic_Lib.write_config 不设 width（默认 80），会把启动命令折成两行"""
     _write_setting(UI_SAMPLE)
 
     js.save_jiejie_settings({"master": {"card": "太鼓", "priority": js.DEFAULT_PRIORITY}})

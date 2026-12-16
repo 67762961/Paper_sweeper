@@ -97,7 +97,7 @@ class FakeList:
         """本屏每一行只报一次，类型由行内比分数决出
 
         真机上四张模板共用托盘与星点，逐张模板各找各的会把同一行报两次；
-        Match_models_rows 的职责就是聚行后在行内裁决。这里模拟它的结果：
+        match_models_rows 的职责就是聚行后在行内裁决。这里模拟它的结果：
         每行只出一条，类型是该行的真实类型。
         """
         card_names = {name for name, _pic in Models}
@@ -154,7 +154,7 @@ class FakeList:
         return self.mouse
 
     def click(self, Hwnd, Loc, Wait):
-        # 真机的 Lib.Click 内部会先 Move_to_range 再点，所以点过一行之后
+        # 真机的 Basic_Lib.click 内部会先 move_to_range 再点，所以点过一行之后
         # 鼠标一定落在列表上——这里必须照做，否则滚轮永远滚不动。
         self.move(Hwnd, Loc)
         spot = (self.screen_index, Loc[0][1] // 40)
@@ -376,7 +376,7 @@ def test_outranked_ignores_tiers_behind(fake):
 def test_no_list_lookup_when_card_was_clicked(fake):
     """本屏点过卡，鼠标就在列表里，不必再找一次列表位置
 
-    点卡时 Move_to_range 已经把鼠标落在列表的某一行上，
+    点卡时 move_to_range 已经把鼠标落在列表的某一行上，
     再匹配一次「寄养列表」纯属浪费——一屏一次，全表扫下来是可观的开销。
     """
     env = fake(screens=[[_card("六星太鼓", 67)], [_card("六星太鼓", 59)]])
@@ -390,7 +390,7 @@ def test_no_list_lookup_when_card_was_clicked(fake):
 def test_list_lookup_when_nothing_clicked(fake):
     """整屏一张卡都没点，鼠标位置不可信，必须先把鼠标放回列表
 
-    这是真机上暴露过的 bug：只有「找到卡」时才 Move_to_range，
+    这是真机上暴露过的 bug：只有「找到卡」时才 move_to_range，
     某屏一张卡都没匹配上时鼠标还停在页签上，滚轮滚不动列表，
     两帧相同就被误判成「列表到头」，扫描提前结束。
     """
@@ -1011,7 +1011,7 @@ def test_row_type_rejects_far_row(monkeypatch):
 
 
 def _stub_find_click(monkeypatch, found):
-    """替掉 Find_Click_windows，记录点了哪些模板"""
+    """替掉 find_and_click_window，记录点了哪些模板"""
     calls = []
 
     def fake_click(Hwnd, Model_path, Threshold, message_F, message_C):

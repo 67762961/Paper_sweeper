@@ -39,7 +39,7 @@ def MainTask_Jiejieyangcheng():
     )
 
 
-# 寄养列表每次滚动的档位（Scroll_print 的单位是「滚轮格」，一屏约 4 行）。
+# 寄养列表每次滚动的档位（scroll_wheel 的单位是「滚轮格」，一屏约 4 行）。
 # 取 6 而不是 3：3 格时相邻两屏有较大重叠，同一行会被反复匹配、重复点开，
 # 既慢又浪费。6 格能保证每行都完整经过一次视窗，重叠又比 5 格少。
 JIEJIE_SCROLL_STEP = 6
@@ -355,7 +355,7 @@ def Jiejieka(Hwnd, card_order=("太鼓", "斗鱼")):
             print("        INFO-", Matchs, "结界卡已经耗尽")
 
             # 按配置的顺序逐张尝试：前一张没库存就换下一张，
-            # 顺序由 Lib.jiejie_card_order 决定，这里不再写死太鼓在前。
+            # 顺序由 Task_Lib.jiejie_card_order 决定，这里不再写死太鼓在前。
             placed = 0
             sorted_once = False
             for card in card_order:
@@ -621,7 +621,7 @@ def Jiyang_row_type(Img, row, priority_cards):
     """在原来那一行原地重新判一次卡面类型
 
     只裁这一行附近（外扩 `JIEJIE_RECHECK_MARGIN` 像素），四张模板一起送进
-    `Match_models_rows` 做行内裁决，与扫描时用的是同一把尺子。
+    `match_models_rows` 做行内裁决，与扫描时用的是同一把尺子。
     裁得窄有两个好处：一是快，二是不会把右侧详情面板里那张放大卡面
     也当成列表里的一行。
 
@@ -666,7 +666,7 @@ def Jiyang_click_row(Hwnd, row):
     上一张卡上，于是 `Jiyang_read_panel` 读到的是上一张卡的收益。
     第二次点击时重绘已经结束，一定点得中。
 
-    `Click` 内部自己会 `Move_to_range`，这里不必再移一次鼠标。
+    `click` 内部自己会 `move_to_range`，这里不必再移一次鼠标。
 
     扫描与回滚（`Jiyang_goto`）共用这一个原语：两条路径都会落空，
     而回滚落空的后果更重——它返回 True 之后紧接着就是点「进入结界」，
@@ -704,7 +704,7 @@ def Jiyang_scan_list(Hwnd, priority_cards):
         # 复核发现这一屏的卡面在点开时还在变，就把这一屏重新识别一遍。
         # 正常情况下这里只会跑一轮。
         while True:
-            # 本屏四档一起找：同一帧上把四张模板一起送进 Match_models_rows，
+            # 本屏四档一起找：同一帧上把四张模板一起送进 match_models_rows，
             # 由它按行聚类、在行内比分数裁决类型。
             #
             # 为什么不能逐张模板各找各的：四张结界卡共用同一个金色托盘与同一排橙色星点，

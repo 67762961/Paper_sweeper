@@ -2,7 +2,7 @@
 """pytest 公共夹具与路径设置。
 
 项目源码放在仓库根下的 app/ 与 libs/ 包中（不是可安装的包），因此这里把根目录加入 sys.path，
-让 tests/ 下的用例可以 `from app import main` / `from libs import Lib`。
+让 tests/ 下的用例可以 `from app import main` / `from libs import Basic_Lib` 等。
 """
 
 import os

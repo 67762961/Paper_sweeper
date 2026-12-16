@@ -64,7 +64,7 @@ def test_iter_source_files_skips_scratch(project_root):
 
 
 def test_collect_references_finds_known_template(project_root):
-    """真实仓库里 Lib.py 引用了大量模板图，静态引用不应为空"""
+    """真实仓库里 libs/ 下的代码引用了大量模板图，静态引用不应为空"""
     static, dynamic = check_pics.collect_references()
     assert static, "没收集到任何静态引用，说明扫描逻辑坏了"
     refs = {ref for ref, _, _ in static}

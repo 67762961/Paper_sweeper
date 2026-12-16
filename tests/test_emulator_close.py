@@ -12,7 +12,7 @@ import os
 
 import pytest
 
-from libs import Lib, Basic_Lib, Device_Lib, Step_Lib
+from libs import Basic_Lib, Device_Lib, Step_Lib
 import paths
 
 
@@ -234,7 +234,7 @@ def test_run_manager_errcode非0视为失败(monkeypatch):
         returncode = 0
         stdout = b'{"errcode": 1, "errmsg": "boom"}'
 
-    monkeypatch.setattr(Lib.subprocess, "run", lambda *a, **k: FakeCompleted())
+    monkeypatch.setattr(Device_Lib.subprocess, "run", lambda *a, **k: FakeCompleted())
 
     assert Device_Lib._run_manager("MuMuManager.exe", ["control", "-v", "0", "shutdown"]) is False
 
@@ -244,7 +244,7 @@ def test_run_manager_errcode为0视为成功(monkeypatch):
         returncode = 0
         stdout = b'{"errcode": 0, "errmsg": ""}'
 
-    monkeypatch.setattr(Lib.subprocess, "run", lambda *a, **k: FakeCompleted())
+    monkeypatch.setattr(Device_Lib.subprocess, "run", lambda *a, **k: FakeCompleted())
 
     assert Device_Lib._run_manager("MuMuManager.exe", ["control", "-v", "0", "shutdown"]) is True
 
@@ -253,7 +253,7 @@ def test_run_manager_进程起不来时返回False(monkeypatch):
     def boom(*args, **kwargs):
         raise OSError("找不到文件")
 
-    monkeypatch.setattr(Lib.subprocess, "run", boom)
+    monkeypatch.setattr(Device_Lib.subprocess, "run", boom)
 
     assert Device_Lib._run_manager("不存在的.exe", ["control"]) is False
 
@@ -298,7 +298,7 @@ def test_close_emulators_窗口被关掉后记为closed(monkeypatch, tmp_config_
 
     monkeypatch.setattr(Device_Lib, "find_window", fake_find)
     monkeypatch.setattr(Device_Lib, "find_mumu_manager", lambda *a, **k: None)
-    monkeypatch.setattr(Lib.win32gui, "PostMessage", lambda *a: None)
+    monkeypatch.setattr(Device_Lib.win32gui, "PostMessage", lambda *a: None)
 
     result = Device_Lib.close_emulators(wait_seconds=0)
 
@@ -310,7 +310,7 @@ def test_close_emulators_窗口仍在时记为stuck(monkeypatch, tmp_config_dir)
     Basic_Lib.write_config(paths.SETTING, {"启动项": {"master": {"启动命令": "a.exe -v 0"}}})
     monkeypatch.setattr(Device_Lib, "find_window", lambda account: 1234)
     monkeypatch.setattr(Device_Lib, "find_mumu_manager", lambda *a, **k: None)
-    monkeypatch.setattr(Lib.win32gui, "PostMessage", lambda *a: None)
+    monkeypatch.setattr(Device_Lib.win32gui, "PostMessage", lambda *a: None)
 
     result = Device_Lib.close_emulators(wait_seconds=0)
 
@@ -330,7 +330,7 @@ def test_close_emulators_找不到MuMuManager时仍然发WM_CLOSE(monkeypatch, t
 
     monkeypatch.setattr(Device_Lib, "find_window", fake_find)
     monkeypatch.setattr(Device_Lib, "find_mumu_manager", lambda *a, **k: None)
-    monkeypatch.setattr(Lib.win32gui, "PostMessage", lambda hwnd, msg, w, l: posted.append(hwnd))
+    monkeypatch.setattr(Device_Lib.win32gui, "PostMessage", lambda hwnd, msg, w, l: posted.append(hwnd))
 
     result = Device_Lib.close_emulators(wait_seconds=0)
 
@@ -339,12 +339,12 @@ def test_close_emulators_找不到MuMuManager时仍然发WM_CLOSE(monkeypatch, t
 
 
 def test_close_emulators_有关闭模拟器能力时不会去启动游戏(monkeypatch, tmp_config_dir):
-    """回归保护：关闭流程绝不能走到 Find_windows（它会启动游戏）"""
+    """回归保护：关闭流程绝不能走到 ensure_window（它会启动游戏）"""
     Basic_Lib.write_config(paths.SETTING, {"启动项": {"master": {"启动命令": "a.exe -v 0"}}})
     monkeypatch.setattr(Device_Lib, "find_window", lambda account: None)
 
     def forbidden(*args, **kwargs):
-        pytest.fail("关闭模拟器时不该调用 Find_windows / Log_in")
+        pytest.fail("关闭模拟器时不该调用 ensure_window / log_in")
 
     monkeypatch.setattr(Step_Lib, "ensure_window", forbidden)
     monkeypatch.setattr(Step_Lib, "log_in", forbidden)
@@ -408,7 +408,7 @@ def fake_power(monkeypatch):
         user32 = FakeUser32()
         kernel32 = FakeKernel32()
 
-    monkeypatch.setattr(Lib.ctypes, "windll", FakeWindll())
+    monkeypatch.setattr(Basic_Lib.ctypes, "windll", FakeWindll())
     monkeypatch.setattr(Basic_Lib, "_enable_shutdown_privilege", lambda: True)
     return rec
 
@@ -486,7 +486,7 @@ def test_power_action_调用抛异常时返回False(monkeypatch):
         user32 = type("U", (), {"ExitWindowsEx": staticmethod(boom)})()
         kernel32 = type("K", (), {"GetLastError": staticmethod(lambda: 0)})()
 
-    monkeypatch.setattr(Lib.ctypes, "windll", FakeWindll())
+    monkeypatch.setattr(Basic_Lib.ctypes, "windll", FakeWindll())
     monkeypatch.setattr(Basic_Lib, "_enable_shutdown_privilege", lambda: True)
 
     assert Basic_Lib.power_action("sleep") is False

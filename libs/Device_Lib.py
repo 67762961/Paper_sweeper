@@ -36,8 +36,8 @@ def wait_and_dismiss(seconds):
 
 # ---- 系统动作（GUI「关闭模拟器」按钮）----
 # 与任务流程完全解耦：这些函数不在任务线程里跑，也不依赖中断机制。
-# 关键约束：**只读枚举窗口，绝不调用 Find_windows**——那个函数找不到窗口时会去
-# 启动游戏（Log_in），"关闭"场景一旦复用它就变成"先启动再关闭"，还会卡 25 秒以上。
+# 关键约束：**只读枚举窗口，绝不调用 ensure_window**——那个函数找不到窗口时会去
+# 启动游戏（log_in），"关闭"场景一旦复用它就变成"先启动再关闭"，还会卡 25 秒以上。
 
 
 def find_window(title):
@@ -278,7 +278,7 @@ def jiejie_read_yield(img, box=None):
     面板上有两行数字：上面是「式神经验 +NNNNN」，下面是「勾玉/体力 +NN」。
     这里只读**下面那一行**，因为寄养优先级只看勾玉 / 体力。
 
-    :param Img: cv2 BGR 图像（通常来自 Screenshot_window）
+    :param Img: cv2 BGR 图像（通常来自 screenshot_window）
     :param Box: 数字区粗定位 (x, y, w, h)；None 表示按窗口右下区域自动取
     :return:    收益值；认不出返回 None（调用方必须把 None 当作「没有数据」）
     """

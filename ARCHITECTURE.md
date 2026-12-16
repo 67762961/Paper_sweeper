@@ -1,7 +1,7 @@
 # 项目架构与任务地图
 
 > 本文档描述 Paper Sweeper（阴阳师纸人扫地工）当前版本的整体架构、任务编排、公共库职责与配置/日志机制。
-> 修改任务流程、界面导航或 `libs/Lib.py` 公共函数前，请先阅读本文档，确保变更不破坏 `GUI.py → app/main.py → app/Task_*` 的调用链。
+> 修改任务流程、界面导航或 `libs/` 各层公共函数前，请先阅读本文档，确保变更不破坏 `GUI.py → app/main.py → app/Task_*` 的调用链。
 
 ## 1. 项目概述
 
@@ -22,7 +22,7 @@ flowchart LR
     GUI["GUI.py\nPyQt6 界面\n左侧 7 张任务卡片 + 右侧控制台"] --> WT["WorkerThread\nQThread"]
     WT -->|完整运行| FO["app.main.Full_operation\n按 TASK_REGISTRY 顺序编排"]
     WT -->|单击卡片| SO["app.main.Single_operation\n只跑指定任务"]
-    WT -->|中断运行| STOP["Lib.request_stop\n置位停止请求"]
+    WT -->|中断运行| STOP["Basic_Lib.request_stop\n置位停止请求"]
     STOP -.检查点抛 TaskStopped.-> FO
     STOP -.检查点抛 TaskStopped.-> SO
     REG["app.main.TASK_REGISTRY\n任务注册表（唯一事实源）"] --> GUI
@@ -37,7 +37,7 @@ flowchart LR
     FO --> T6["MainTask_Shouliezhan"]
     FO --> T7["MainTask_Fengmo"]
     SO --> T1 & T2 & T3 & T4 & T5 & T6 & T7
-    T1 & T2 & T3 & T4 & T5 & T6 & T7 --> LIB["libs/Lib.py\n识别/点击/界面/配置\nrun_accounts_task 统一流程"]
+    T1 & T2 & T3 & T4 & T5 & T6 & T7 --> LIB["libs/ 四层\nBasic / Device / Step / Task\nrun_accounts_task 统一流程"]
     LIB --> CFG["config/Setting.yml\nstate/Last_times.yml"]
     LIB --> PIC["pic/**\n模板图片"]
     FO --> LOG["logs/<YYYY-MM>/<YYYY-MM-DD>/console_output_*.log"]
@@ -79,8 +79,12 @@ flowchart LR
 │   ├── Task_JiejieFight.py        结界突破
 │   ├── Task_Shouliezhan.py        狩猎战（麒麟）与阴界之门
 │   └── Task_Fengmo.py             逢魔之时
-├── libs/                          自动化底层库（迁移期先只有 Lib.py，后续按 L1–L4 拆）
-│   └── Lib.py                     公共自动化库（识别/点击/界面/配置/编队）
+├── libs/                          自动化底层库（四层，只允许上层 import 下层）
+│   ├── __init__.py                包说明
+│   ├── Basic_Lib.py               L1 基础原语（识别/点击/配置/电源/中断/调试截图）
+│   ├── Device_Lib.py              L2 设备与窗口（等待/窗口/模拟器开关/收益读数）
+│   ├── Step_Lib.py                L3 界面步骤（登录/庭院复位/各入口/队伍预设）
+│   └── Task_Lib.py                L4 任务编排（冷却/时间窗/账号/结界养成设置）
 ├── dev/                            本地调试脚本（已忽略，不参与交付）
 │   ├── test.py                     单点验证模板 / 界面动作
 │   ├── test_main.py                单独跑某个 MainTask_* 入口
@@ -105,7 +109,7 @@ flowchart LR
 │   ├── fengmo/                    逢魔之时
 │   ├── hunt/                      狩猎战（麒麟/阴界之门）
 │   ├── thirty/                    寮三十与真蛇
-│   └── team/                      编队预设（部分由 Team_Preset 动态拼接）
+│   └── team/                      编队预设（部分由 team_preset 动态拼接）
 ├── tools/                         开发辅助脚本（不参与打包）
 │   ├── check_pics.py              模板图引用检查
 │   └── gen_pic_readme.py          生成 pic/README.md 索引
@@ -140,7 +144,7 @@ Tee 重定向 stdout → 控制台 + logs/<YYYY-MM>/<YYYY-MM-DD>/<日志前缀>_
 每个任务：
   1) read_config(Last_times.yml) 遍历账号（master/slaves）
   2) check_lasttime 判断冷却 / 时间窗 / 星期
-  3) Find_windows(Account) 获取句柄，必要时 Log_in 启动
+  3) ensure_window(Account) 获取句柄，必要时 log_in 启动
   4) 状态机 + 模板匹配执行业务
   5) 成功则 write_config 更新 Last_times.yml
         ↓
@@ -174,7 +178,7 @@ Tee 重定向 stdout → 控制台 + logs/<YYYY-MM>/<YYYY-MM-DD>/<日志前缀>_
 | `ui/after_run_dialog.py` | 完整运行设置弹窗：只有「关闭模拟器」「让电脑睡眠」两个开关（按钮区齿轮进入） |
 | `ui/thirty_settings.py` | 寮三十配置的**纯逻辑**读写：常量、7 项归一化、非法值回落、账号校验、YAML 保真写回。不依赖 Qt，可被 pytest 直接测 |
 | `ui/thirty_dialog.py` | 「寮三十设置」弹窗：主副账号（单向约束，副账号自动跟随）+ 一周七天横排的副本/次数下拉（`thirty` 行齿轮进入） |
-| `ui/jiejie_settings.py` | 结界养成配置的**纯逻辑**读写：按账号读 `优先结界卡` / `寄养优先级`、校验、YAML 保真写回；枚举与归一化复用 `Lib.JIEJIE_*`。不依赖 Qt |
+| `ui/jiejie_settings.py` | 结界养成配置的**纯逻辑**读写：按账号读 `优先结界卡` / `寄养优先级`、校验、YAML 保真写回；枚举与归一化复用 `Task_Lib.JIEJIE_*`。不依赖 Qt |
 | `ui/jiejie_dialog.py` | 「结界养成设置」弹窗：每个账号一张卡片（1 个放置下拉 + 横排一行的四个优先级下拉，单向互斥）（`jiejieyangcheng` 行齿轮进入） |
 | `ui/window.py` | `WorkerThread`、`MainWindow`（Fluent 外壳 + 组装 + 线程调度 + 中断入口 + 完成动作触发 + `InfoBar` 结果提示） |
 
@@ -188,7 +192,7 @@ Tee 重定向 stdout → 控制台 + logs/<YYYY-MM>/<YYYY-MM-DD>/<日志前缀>_
 - `WorkerThread` 持有 `task_key`：`None` 时调用 `app.main.Full_operation`，否则调用 `app.main.Single_operation`；返回值里的 `stopped` 会带进 `task_finished` 的 payload；
 - 运行期间所有行的交互控件与「完整运行」「关闭模拟器」按钮一起禁用（`MainWindow.busy` 互斥），仅「中断运行」可用，并显示不确定进度条；
 - 点「中断运行」→ `request_stop()` + 按钮变「中断中…」→ 线程在检查点退出 → `on_job_finished` 按 `stopped` 走「已中断」收尾（不报错、不统计完成数），界面回到待机；
-- 点「关闭模拟器」→ `Lib.close_emulators()` 关闭受控模拟器窗口（详见 §5.6），控制台输出 `closed/missing/stuck` 摘要并用 `InfoBar` 提示；
+- 点「关闭模拟器」→ `Device_Lib.close_emulators()` 关闭受控模拟器窗口（详见 §5.6），控制台输出 `closed/missing/stuck` 摘要并用 `InfoBar` 提示；
 - 结束后刷新行内「上次运行」时间与今日状态图标，并用 `InfoBar` 提示本次结果；
 - 顶栏右侧提供深浅色主题快捷切换按钮，右侧日志区提供「清空 / 自动滚动 / 设置」工具条；
 - 设置弹窗可调整主题（浅色 / 深色 / 跟随系统）、日志自动滚动与字号、调试截图档位，并提供「打开日志目录」入口；
@@ -230,9 +234,9 @@ Tee 重定向 stdout → 控制台 + logs/<YYYY-MM>/<YYYY-MM-DD>/<日志前缀>_
 
 「中断运行」按钮位于「完整运行」左侧，为次要色轮廓按钮，**仅运行中可点**；点击后按钮变「中断中…」并禁用，防止连点。中断不处理游戏内状态（不拉回庭院、不做收尾操作），任务停在哪就是哪。
 
-「关闭模拟器」按钮位于「中断运行」左侧，为危险色轮廓按钮，**仅空闲时可点**（运行中禁用）——正在抢占键鼠时关窗口会让任务在半途失去目标，后续每一步都必然失败。它不复用 `Find_windows`（那个函数找不到窗口会去启动游戏），改用只读枚举，详见 §5.6。
+「关闭模拟器」按钮位于「中断运行」左侧，为危险色轮廓按钮，**仅空闲时可点**（运行中禁用）——正在抢占键鼠时关窗口会让任务在半途失去目标，后续每一步都必然失败。它不复用 `ensure_window`（那个函数找不到窗口会去启动游戏），改用只读枚举，详见 §5.6。
 
-注意：`ui/window.py` 与 `libs/Lib.py` 会在运行时 `import runtime`（`GUI.py` 本身不直接引入）。该文件属于运行期本地模块，**已被 `.gitignore` 忽略、不在版本库中**；本地运行前需在项目根目录自备，至少包含：
+注意：`ui/window.py` 与 `libs/Basic_Lib.py` 会在运行时 `import runtime`（`GUI.py` 本身不直接引入）。该文件属于运行期本地模块，**已被 `.gitignore` 忽略、不在版本库中**；本地运行前需在项目根目录自备，至少包含：
 
 ```python
 stop_thread = False
@@ -299,35 +303,70 @@ Single_operation(task_key, console_signal=None)  # 单任务运行
 
 - `MainTask_*`：读配置 → 判冷却 → 遍历账号 → 调用业务函数 → 写回时间；
 - `Work_*` / 无前缀业务函数：在单窗口上执行具体点击流程，返回 `1` 成功 / `0` 失败；
-- 复杂界面用状态机字符串推进，异常统一 `Itface_Host` 回庭院后退出。
+- 复杂界面用状态机字符串推进，异常统一 `itface_host` 回庭院后退出。
 
-### 5.4 `libs/Lib.py` 公共库
+### 5.4 `libs/` 四层公共库
+
+原单文件 `libs/Lib.py` 已按依赖方向拆成四层，**只允许上层 import 下层、下层不得反向 import**；**不设 `Lib.py` 门面、不做 re-export**（`from libs.Basic_Lib import X` 拿到的就是函数本体，模块属性赋值回不到真身）。调用方按职责直接 import 对应层。
+
+| 层 | 模块 | 职责 | 允许依赖 |
+| ---- | ---- | ---- | ---- |
+| L1 | `libs/Basic_Lib.py` | 像素/模板匹配/截图、窗口句柄与键鼠、配置读写、电源动作、中断原语 | 标准库 + 第三方 |
+| L2 | `libs/Device_Lib.py` | 模拟器窗口、等待与弹窗、启动/关闭模拟器、结界收益读数 | L1 |
+| L3 | `libs/Step_Lib.py` | 界面状态机（庭院复位/退出/卷轴/阴阳寮/日常/探索）、登录、队伍预设 | L1 / L2 |
+| L4 | `libs/Task_Lib.py` | 时间窗、冷却、账号与任务模板、结界养成设置 | L1 |
+
+#### L1 `libs/Basic_Lib.py` —— 基础原语
 
 | 类别 | 函数 | 职责 |
 | ---- | ---- | ---- |
-| 窗口 | `Find_windows` | 按标题子串枚举可见窗口；找不到则 `Log_in` 启动后再找 |
-| 登录 | `Log_in` | 按 `Setting.yml.启动项` 拉起 MuMu，处理适龄提示 |
-| 识别 | `Img_read_ch` / `Match_model` | 中文路径读图；`TM_SQDIFF_NORMED` 模板匹配，阈值越小越严 |
-| 识别 | `Find_in_windows_Matchs` / `Find_in_windows_Range` / `Find_multiple_in_windows_Matchs` | 窗口截图匹配 / 区域匹配 / 多目标匹配（匹配后涂黑避免重复） |
-| 识别 | `Find_in_screen_Matchs` / `Find_Click_screen` | 全屏匹配与点击（协作拒绝等） |
-| 操作 | `Move_to_range` / `Click` / `Find_Click_windows` | 识别框内随机落点点击；「找到则点」组合 API |
-| 等待 | `Sleep_print` / `Sleep_print_long` / `Scroll_print` / `Esc_print` | 带日志的等待/滚轮/Esc；长等待附带拒绝协作 |
-| 界面 | `Itface_Host` | 庭院复位状态机：协作→弹窗→退出标志→Esc，上限约 30 轮 |
-| 界面 | `Itface_Quit` / `Itface_scroll` / `Itface_guild` / `Itface_daily` / `Itface_explore` | 退出界面、卷轴、阴阳寮、日常外显入口、探索/六道 |
-| 编队 | `Team_Preset` | 式神录→预设编组→队伍→应用御魂预设 |
-| 配置 | `read_config` / `write_config` / `check_lasttime` | YAML 读写；`Last_times.yml` 时间读取与缺失初始化 |
-| 编排 | `run_accounts_task` | **单账号任务固定流程**：分隔线 → 时间窗 → 遍历账号 → 取上次时间 → 准入判断 → 执行业务 → 写回时间。参数 `(name, ready, work, window=None, write_back=True)`；`ready=None` 表示硬跑（不读上次时间、不判断冷却与时间窗） |
-| 编排 | `run_shared_task` | **双账号协作任务固定流程**：两账号一起判定（任一未完成即执行），业务只执行一次，成功后主副账号双写。参数 `(name, pair, work, window=None)` |
-| 编排 | `ready_daily` / `ready_weekly` / `ready_after(hours)` | 准入策略：当日冷却 / 周冷却 / 距上次满 N 小时 |
-| 编排 | `skip_text` | 按准入策略生成 SKIP 日志文案 |
-| 编排 | `write_task_time` / `write_task_time_pair` | 写回单个账号 / 双账号的完成时间 |
-| 中断 | `TaskStopped` / `request_stop` / `reset_stop` / `stop_requested` / `check_stop` / `_sleep_with_stop` | 中断信号与检查点：`check_stop` 在已请求时抛 `TaskStopped`；`_sleep_with_stop` 按 0.2s 切片睡眠 |
-| 系统动作 | `find_windows_silent` | **只读**枚举可见窗口，找不到返回 `None`。与 `Find_windows` 的唯一区别是**不启动游戏**，关闭模拟器只能用这个 |
+| 中断 | `TaskStopped` / `request_stop` / `reset_stop` / `stop_requested` / `check_stop` / `_sleep_with_stop` / `sleep_quietly` | 中断信号与检查点：`check_stop` 在已请求时抛 `TaskStopped`；`_sleep_with_stop` 按 0.2s 切片睡眠 |
+| 配置 | `read_config` / `write_config` | YAML 读写；`Last_times.yml` 时间读取在 L4 `check_lasttime` |
+| 电源 | `power_action` / `POWER_ACTIONS` | `logoff` / `sleep` / `shutdown` 三种动作，共用 `_enable_shutdown_privilege()` |
+| 识别 | `read_image` / `write_image` / `match_model` / `screenshot_window` / `clear_template_cache` | 中文路径读写图；`TM_SQDIFF_NORMED` 模板匹配（阈值越小越严）；模板缓存 |
+| 识别 | `find_match_in_window` / `find_match_in_window_range` / `find_multiple_matches_in_window` | 窗口截图匹配 / 区域匹配 / 多目标匹配（匹配后涂黑避免重复） |
+| 识别 | `match_models_in_image` / `match_models_in_image_all` / `match_models_rows` | 多模板匹配；`match_models_rows` 按行聚峰、行内比分数取最像的一张 |
+| 识别 | `find_match_in_screen` / `find_and_click_screen` | 全屏匹配与点击（协作拒绝等） |
+| 操作 | `move_to_range` / `click` / `find_and_click_window` / `scroll_wheel` | 识别框内随机落点点击；「找到则点」组合 API；滚轮 |
+| 指纹 | `image_fingerprint` / `fingerprint_diff` / `fingerprint_same` | 画面指纹与差异比较（结界收益扫描判断界面是否变化） |
+| 结界数字 | `JIEJIE_DIGIT_*`（含 10 张数字模板 `JIEJIE_DIGIT_PICS`）/ `clear_digit_cache` | 结界收益数字模板与字形原语；`JIEJIE_DIGIT_PICS` 必须写 10 个字面量，`tools/check_pics.py` 才能校验这 10 张图 |
+| 调试截图 | `shot_enabled` / `begin_shots` / `end_shots` | 调试截图会话开关与收尾：明细进 `index.tsv`，收尾渲染 `index.md` |
+
+#### L2 `libs/Device_Lib.py` —— 设备与窗口
+
+| 类别 | 函数 | 职责 |
+| ---- | ---- | ---- |
+| 等待 | `wait_and_dismiss` / `_long_wait_and_dismiss` | 带日志的等待；长等待附带拒绝协作 |
+| 窗口 | `find_window` | **只读**枚举可见窗口，找不到返回 `None`。**不启动游戏**，关闭模拟器只能用这个（会启动游戏的是 L3 `ensure_window`） |
 | 系统动作 | `controlled_accounts` / `_launch_commands` | 受控账号 = `Setting.yml.启动项` 的 key；同时取出各账号的启动命令 |
 | 系统动作 | `parse_instance_number` | 从启动命令解析 `-v N` 的实例号，解析失败返回 `None` |
 | 系统动作 | `find_mumu_manager` | 定位 `MuMuManager.exe`：`模拟器.MuMuManager` 显式指定 → 从启动命令推导目录后探测「同目录 / 上一级 / `shell/`」→ 都没有返回 `None`。**不写死任何安装路径** |
 | 系统动作 | `shutdown_via_manager` / `_run_manager` | 按实例号关机；两种 `control` 子命令顺序都试（`control -v N shutdown` / `control shutdown -v N`），解析 JSON 的 `errcode` 判断成功 |
 | 系统动作 | `close_emulators` | 关闭受控模拟器：MuMuManager 关机 → 等待 → 复查 → 仍在的逐个 `WM_CLOSE`。返回 `{"closed", "missing", "stuck"}` 三分类 |
+| 结界收益 | `jiejie_read_yield` / `JIEJIE_YIELD_BOX_X` / `JIEJIE_YIELD_BOX_Y` | 从收益框截图读数字；任一字认不出返回 `None`（不猜） |
+
+#### L3 `libs/Step_Lib.py` —— 界面步骤
+
+| 类别 | 函数 | 职责 |
+| ---- | ---- | ---- |
+| 登录 | `log_in` | 按 `Setting.yml.启动项` 拉起 MuMu，处理适龄提示 |
+| 窗口 | `ensure_window` | 按标题子串枚举可见窗口；找不到则 `log_in` 启动后再找（**会启动游戏**） |
+| 界面 | `itface_host` | 庭院复位状态机：协作→弹窗→退出标志→Esc，上限约 30 轮 |
+| 界面 | `itface_quit` / `itface_scroll` / `itface_guild` / `itface_daily` / `itface_explore` | 退出界面、卷轴、阴阳寮、日常外显入口、探索/六道 |
+| 按键 | `press_esc` | 发送 Esc |
+| 编队 | `team_preset` | 式神录→预设编组→队伍→应用御魂预设 |
+
+#### L4 `libs/Task_Lib.py` —— 任务编排与业务设置
+
+| 类别 | 函数 | 职责 |
+| ---- | ---- | ---- |
+| 冷却 | `check_lasttime` | `Last_times.yml` 时间读取与缺失初始化 |
+| 冷却 | `ready_daily` / `ready_weekly` / `ready_after(hours)` / `skip_text` | 准入策略：当日冷却 / 周冷却 / 距上次满 N 小时；按策略生成 SKIP 日志文案 |
+| 编排 | `run_accounts_task` | **单账号任务固定流程**：分隔线 → 时间窗 → 遍历账号 → 取上次时间 → 准入判断 → 执行业务 → 写回时间。参数 `(name, ready, work, window=None, write_back=True)`；`ready=None` 表示硬跑（不读上次时间、不判断冷却与时间窗） |
+| 编排 | `run_shared_task` | **双账号协作任务固定流程**：两账号一起判定（任一未完成即执行），业务只执行一次，成功后主副账号双写。参数 `(name, pair, work, window=None)` |
+| 编排 | `write_task_time` / `write_task_time_pair` / `TASK_LINE_WIDTH` | 写回单个账号 / 双账号的完成时间；分隔线统一 84 字符 |
+| 账号 | `read_accounts` | 读取 `Last_times.yml` 的账号列表（保持文件顺序） |
+| 结界养成 | `load_jiejie_settings` / `normalize_jiejie_card` / `normalize_jiejie_priority` / `jiejie_card_order` / `jiejie_priority_cards` / `jiejie_yield_cap` / `jiejie_card_type` / `JIEJIE_*` | 按账号读配置、校验与归一化、页签顺序与寄养顺序、收益封顶表 |
 
 #### 任务入口编写约定（PR2 起）
 
@@ -337,7 +376,7 @@ Single_operation(task_key, console_signal=None)  # 单任务运行
 def MainTask_Fengmo():
     run_accounts_task(
         "逢魔之时", ready_daily,
-        work=lambda Account: Task_Fengmo(Find_windows(Account), Account),
+        work=lambda Account: Task_Fengmo(ensure_window(Account), Account),
         window=(time(17, 0), time(21, 50)),
     )
 ```
@@ -347,43 +386,43 @@ def MainTask_Fengmo():
 - 需要「硬跑」（跳过冷却与时间窗）时传 `ready=None`
 - 不写回时间的任务（如纸人奖励）传 `write_back=False`
 - 双账号协作任务用 `run_shared_task`
-- 分隔线统一为 84 字符（`Lib.TASK_LINE_WIDTH`）
+- 分隔线统一为 84 字符（`Task_Lib.TASK_LINE_WIDTH`）
 
 ### 5.5 中断机制（协作式）
 
 GUI 的「中断运行」走**协作式中断**，不用 `QThread.terminate()`（会留下键鼠、焦点和半写配置文件的状态）：
 
-1. `MainWindow.interrupt_job()` 调 `Lib.request_stop()`，同时置 `runtime.stop_thread = True`；
-2. `Lib` 在公共原语的固定检查点调 `check_stop()`，已请求则抛 `TaskStopped`；
+1. `MainWindow.interrupt_job()` 调 `Basic_Lib.request_stop()`，同时置 `runtime.stop_thread = True`；
+2. `Basic_Lib` 在公共原语的固定检查点调 `check_stop()`，已请求则抛 `TaskStopped`；
 3. 异常一路上抛（**任务层禁止捕获 `TaskStopped`**），由 `app.main.Full_operation` / `app.main.Single_operation` 统一收尾；
 4. 收尾打印 `QUIT-` 与「完整运行被中断 / 单任务运行被中断」结束行，返回值带 `stopped=True`；
 5. `WorkerThread` 把 `stopped` 带进 `task_finished` payload，GUI 按「已中断」复位到待机。
 
-检查点分布（`libs/Lib.py` 内，因此 8 个 `Task_*.py` 无需改动）：
+检查点分布（`libs/Basic_Lib.py` 与 `libs/Step_Lib.py` 内，因此 8 个 `Task_*.py` 无需改动）：
 
 | 位置 | 作用 |
 | ---- | ---- |
 | `_sleep_with_stop` | 所有等待/点击后延时的睡眠改走它，最长每 0.2 s 一次检查，暂停响应上限约 0.2 s |
-| `Match_model` / `Find_in_windows_Matchs` / `Find_in_windows_Range` / `Find_multiple_in_windows_Matchs` / `Find_in_screen_Matchs` / `Find_Click_windows` | 截图匹配前后检查，避免大图匹配期间不可中断 |
-| `Move_to_range`（点击前）/ `Click` | 中断后不再多移动或多点一下 |
-| `Itface_Host` 状态机循环 / `Itface_Quit` / `Itface_scroll` / `Itface_guild` / `Itface_explore` / `Team_Preset` | 界面跳转循环每轮检查 |
-| `Log_in` | 25 s 启动等待与 100 轮适龄提示循环改走切片睡眠 |
+| `match_model` / `find_match_in_window` / `find_match_in_window_range` / `find_multiple_matches_in_window` / `find_match_in_screen` / `find_and_click_window` | 截图匹配前后检查，避免大图匹配期间不可中断 |
+| `move_to_range`（点击前）/ `click` | 中断后不再多移动或多点一下 |
+| `itface_host` 状态机循环 / `itface_quit` / `itface_scroll` / `itface_guild` / `itface_explore` / `team_preset` | 界面跳转循环每轮检查 |
+| `log_in` | 25 s 启动等待与 100 轮适龄提示循环改走切片睡眠 |
 
-约定：**`libs/Lib.py` 内除 `_sleep_with_stop` 外不应再出现裸 `time.sleep`**；长等待一律走 `_sleep_with_stop`，否则会卡住中断响应。
+约定：**`libs/` 各层内除 `_sleep_with_stop` 外不应再出现裸 `time.sleep`**；长等待一律走 `_sleep_with_stop`，否则会卡住中断响应。
 
 中断**不做**断点续跑：下次「完整运行」就是新的一轮，已完成任务靠 `Last_times.yml` 冷却/时间窗自动跳过，被中断的任务会重跑。中断也不处理游戏内状态（不拉回庭院）。
 
-模板匹配阈值约定：`Match_model` 使用 `cv2.TM_SQDIFF_NORMED`，**数值越小越相似**；`min_val > Threshold` 视为未命中。任务代码中的阈值多在 `0.01～0.07`。
+模板匹配阈值约定：`match_model` 使用 `cv2.TM_SQDIFF_NORMED`，**数值越小越相似**；`min_val > Threshold` 视为未命中。任务代码中的阈值多在 `0.01～0.07`。
 
-点击坐标约定：匹配框 `[(Left_up), (Right_down)]` 的中心 1/4～3/4 区域内随机点；全局坐标特例见 `Itface_scroll`（卷轴约 `((1780, 970), (1910, 1120))`）。
+点击坐标约定：匹配框 `[(Left_up), (Right_down)]` 的中心 1/4～3/4 区域内随机点；全局坐标特例见 `itface_scroll`（卷轴约 `((1780, 970), (1910, 1120))`）。
 
 ### 5.6 关闭模拟器（破坏性动作）
 
-GUI「关闭模拟器」按钮走 `Lib.close_emulators()`，与任务流程**完全解耦**：不在任务线程里跑、不依赖中断机制、不参与 `Full_operation` 编排。
+GUI「关闭模拟器」按钮走 `Device_Lib.close_emulators()`，与任务流程**完全解耦**：不在任务线程里跑、不依赖中断机制、不参与 `Full_operation` 编排。
 
 **受控范围**：只关 `config/Setting.yml` 里 `启动项` 登记账号（当前 `master` / `slaves`）对应标题的窗口。用户手动开的、标题不匹配任何账号的窗口**一律不碰**。这条边界是「受程序掌握」的唯一判定依据。
 
-**为什么必须另写枚举**：`Find_windows` 找不到窗口时会调 `Log_in` 启动游戏再递归重找。关闭场景一旦复用它，"关一个本来没开的模拟器" 就变成 "先启动、等 25 秒、再关闭"。因此新增 `find_windows_silent`——同样的标题子串匹配，但**只读**，找不到返回 `None`。
+**为什么必须另写枚举**：`ensure_window` 找不到窗口时会调 `log_in` 启动游戏再递归重找。关闭场景一旦复用它，"关一个本来没开的模拟器" 就变成 "先启动、等 25 秒、再关闭"。因此新增 `find_window`——同样的标题子串匹配，但**只读**，找不到返回 `None`。
 
 **关闭手段（两级降级）**：
 
@@ -451,7 +490,7 @@ QThread.finished → on_thread_finished → _run_after_actions()
         ↓ 确认/倒计时归零 → processEvents() 让弹窗淡出动画走完
               ↓ 关模拟器（CloseEmulatorThread 后台跑，silent=True 不弹 InfoBar）
               ↓ 后台完成回调 → QTimer 3 秒
-              ↓ 电源动作（Lib.power_action：logoff / sleep / shutdown）
+              ↓ 电源动作（Basic_Lib.power_action：logoff / sleep / shutdown）
 ```
 
 3 秒间隔是给 MuMu 回收虚拟机的时间：它持有系统唤醒请求时系统睡不下去，所以顺序必须是**先关模拟器再睡眠**。关模拟器失败**不阻断**电源动作——用户要的是「跑完就睡」，失败只写日志。
@@ -467,7 +506,7 @@ QThread.finished → on_thread_finished → _run_after_actions()
 
 > 信号名用 `close_finished` 而不是 `finished`：`QThread` 自己已有同名信号，重名会覆盖基类的线程结束通知，导致线程对象无法正确释放。
 
-**电源动作实现**：三种动作统一走 `Lib.power_action(action)`，共用 `_enable_shutdown_privilege()`：
+**电源动作实现**：三种动作统一走 `Basic_Lib.power_action(action)`，共用 `_enable_shutdown_privilege()`：
 
 - `logoff` → `user32.ExitWindowsEx(EWX_LOGOFF, 0)`；
 - `sleep` → `powrprof.SetSuspendState(False, False, False)`，第一个参数 `False` 表示**睡眠（S3）而非休眠（S4）**；
@@ -475,7 +514,7 @@ QThread.finished → on_thread_finished → _run_after_actions()
 
 - **不加 `EWX_FORCE` / `EWX_FORCEIFHUNG`**：强制标志会杀掉所有未保存的工作（包括用户开着的文档）。此时模拟器已关，正常不会有阻拦者；万一有程序阻拦，系统会弹确认框让用户自己决定；
 - **不用** `rundll32 powrprof.dll,SetSuspendState 0,1,0`：第二个参数为 1 时，开了休眠的机器会变成休眠而不是睡眠，且返回值不可检测；
-- 调用前必须 `Lib._enable_shutdown_privilege()` 启用 `SeShutdownPrivilege`，否则静默失败（返回 0 无异常）；
+- 调用前必须 `Basic_Lib._enable_shutdown_privilege()` 启用 `SeShutdownPrivilege`，否则静默失败（返回 0 无异常）；
 - **坑**：`GetCurrentProcess` / `OpenProcessToken` 必须显式声明 `restype` / `argtypes`，否则伪句柄 `-1` 被截断成 `0xFFFFFFFF`，`OpenProcessToken` 报错误 6（无效句柄）；
 - `AdjustTokenPrivileges` 成功但未授予权限时只置 `ERROR_NOT_ALL_ASSIGNED`，必须单独检查；
 - 动作失败时用 `InfoBar.error` 明确提示（按动作名区分「注销失败」/「睡眠失败」/「关机失败」），不静默什么都不发生。
@@ -502,7 +541,7 @@ TaskRow.config_button（ui/widgets.py）
 | ---- | ---- | ---- |
 | 副本 | `魂虚` / `魂王` / `魂海` / `日蚀` | `Task_Thirty.py` 的 `match Fuben` 只有这 4 个分支 |
 | 次数 | `0` / `1` / `30` / `50` | `Times == 0` 提前返回；`match Times` 只认 1 / 30 / 50 |
-| 主副账号 | `启动项` 的 key | `Lib.Log_in` 用 `config["启动项"][title]` 取启动命令，用不存在的名字会 KeyError |
+| 主副账号 | `启动项` 的 key | `Step_Lib.log_in` 用 `config["启动项"][title]` 取启动命令，用不存在的名字会 KeyError |
 
 **其它数字为什么不给**：`match Times` 没有默认分支，填 `7` 会静默跳过「小纸人计数」这一步，流程随后失效——所以只做枚举下拉，不做自由输入。
 
@@ -518,12 +557,12 @@ TaskRow.config_button（ui/widgets.py）
 
 **读写层单独成模块**（`ui/thirty_settings.py`，不依赖 Qt）：`MessageBoxBase` 没有 parent 会崩（`parent.width()` AttributeError），纯逻辑留在弹窗里就没法脱离 GUI 测试。
 
-**YAML 保真（三个坑，都必须绕开 `Lib.read_config` / `Lib.write_config`）**：
+**YAML 保真（三个坑，都必须绕开 `Basic_Lib.read_config` / `Basic_Lib.write_config`）**：
 
 | 现象 | 真正的原因 | 对策 |
 | ---- | ---- | ---- |
-| `"master"` 的引号没了 | `Lib.read_config` 不设 `preserve_quotes`，**读**的时候就丢了 | 自建 `YAML()`，`preserve_quotes=True` |
-| 长启动命令被折成两行 | `Lib.write_config` 不设 `width`（默认 80） | 自建 `YAML()`，`width=4096` |
+| `"master"` 的引号没了 | `Basic_Lib.read_config` 不设 `preserve_quotes`，**读**的时候就丢了 | 自建 `YAML()`，`preserve_quotes=True` |
+| 长启动命令被折成两行 | `Basic_Lib.write_config` 不设 `width`（默认 80） | 自建 `YAML()`，`width=4096` |
 | `副本: [...]` 变成每项一行 | **整体替换列表对象**（与哪个 writer 无关） | 写回时**原地切片** `sec["副本"][:] = [...]` |
 
 新建 `寮三十` 段时没有可复用的列表对象，要显式 flow：`CommentedSeq(values)` + `.fa.set_flow_style()`，否则会写成块状多行。
@@ -547,12 +586,12 @@ TaskRow.config_button（ui/widgets.py）
 
 **为什么账号分组而不是主/副两个键**：`结界突破` 段早就是 `<账号> -> {参数}` 的形状（`Task_JiejieFight.py` 读 `config["结界突破"][Account]["退出次数"]`），结界养成照抄同一形状最省事；而「哪个账号是主、哪个是副」已经从 `寮三十.主账号/副账号` 知道了，再存一份就是第二个事实源。弹窗只在**标题**上把角色读出来做装饰（`master（主）`），不新增配置键、不参与落盘。
 
-**运行时怎么取**：`MainTask_Jiejieyangcheng` 把 `Account` 传进业务层，`Jiejieyangcheng(current_state, Hwnd, Account)` 在入口用 `Lib.load_jiejie_settings(Account)` 读一次，把 `card_order` 与 `priority_cards` 往下传给 `Jiejieka` / `Yucheng`。**不能各子函数各读一遍**——`Jiejieka` 与 `Yucheng` 在状态机里各被调用两次，各读一遍会在用户中途改配置时前后不一致。
+**运行时怎么取**：`MainTask_Jiejieyangcheng` 把 `Account` 传进业务层，`Jiejieyangcheng(current_state, Hwnd, Account)` 在入口用 `Task_Lib.load_jiejie_settings(Account)` 读一次，把 `card_order` 与 `priority_cards` 往下传给 `Jiejieka` / `Yucheng`。**不能各子函数各读一遍**——`Jiejieka` 与 `Yucheng` 在状态机里各被调用两次，各读一遍会在用户中途改配置时前后不一致。
 
 | 改动点 | 改动前 | 改动后 |
 | ---- | ---- | ---- |
-| `Jiejieka(Hwnd, card_order)` | 太鼓分支写死在前，失败再走斗鱼 | 按 `Lib.jiejie_card_order(优先结界卡)` 的顺序循环，页签路径取自 `Lib.JIEJIE_CARD_LIST_PICS` |
-| `Yucheng(current_state, Hwnd, priority_cards)` | `card_handlers` 字典的字面顺序 | 按 `Lib.jiejie_priority_cards(寄养优先级)` 遍历，命中即 `break` |
+| `Jiejieka(Hwnd, card_order)` | 太鼓分支写死在前，失败再走斗鱼 | 按 `Task_Lib.jiejie_card_order(优先结界卡)` 的顺序循环，页签路径取自 `Task_Lib.JIEJIE_CARD_LIST_PICS` |
+| `Yucheng(current_state, Hwnd, priority_cards)` | `card_handlers` 字典的字面顺序 | 按 `Task_Lib.jiejie_priority_cards(寄养优先级)` 遍历，命中即 `break` |
 | `Jiyang(current_state, Hwnd, priority_cards)` | 按优先级逐个调 `Jiyang`，每次重扫全表 | 一趟扫完，按档位记最优，再按优先级裁决（§5.9.1） |
 
 #### 5.9.1 寄养选卡：模板只做候选探测，收益数字定胜负
@@ -594,9 +633,9 @@ TaskRow.config_button（ui/widgets.py）
 
 **扫描策略是一趟，不是四趟**：四张模板可以吃同一帧截图，扫四趟等于把同样的滚动与截图做四遍。一屏内四档一起找、按 y 从上到下依次点开、读数、按档位记最优。
 
-**一行只能出一个类型：用 `Match_models_rows` 而不是逐张模板各找各的**。四张结界卡模板共用同一个金色托盘与同一排橙色星点（太鼓是橙鼓、斗鱼是蓝鱼，但托盘与星点完全同款），尺寸又各不相同（`六星太鼓` 108×102、`六星斗鱼` 120×126、`五星太鼓` 112×114、`五星斗鱼` 110×124），滑窗位置天然不对齐。早先按「每张模板各自跑一遍 `Match_models_in_image_all`」收集候选，涂黑只在同一张模板自己的循环里生效，于是同一行可能被两张模板各报一次 → 点两次、记两次账。真机上暴露的后果是：点开的是五星斗鱼（收益 101 = 12 体/时 × 8.4），日志却写「五星太鼓 收益 101」，而 101 又大于太鼓封顶 76，误触发「已达封顶，本档剩余行跳过」。
+**一行只能出一个类型：用 `match_models_rows` 而不是逐张模板各找各的**。四张结界卡模板共用同一个金色托盘与同一排橙色星点（太鼓是橙鼓、斗鱼是蓝鱼，但托盘与星点完全同款），尺寸又各不相同（`六星太鼓` 108×102、`六星斗鱼` 120×126、`五星太鼓` 112×114、`五星斗鱼` 110×124），滑窗位置天然不对齐。早先按「每张模板各自跑一遍 `match_models_in_image_all`」收集候选，涂黑只在同一张模板自己的循环里生效，于是同一行可能被两张模板各报一次 → 点两次、记两次账。真机上暴露的后果是：点开的是五星斗鱼（收益 101 = 12 体/时 × 8.4），日志却写「五星太鼓 收益 101」，而 101 又大于太鼓封顶 76，误触发「已达封顶，本档剩余行跳过」。
 
-`Lib.Match_models_rows(Img, Models, Threshold, max_matches=8)` 的做法是：每张模板只跑一次 `matchTemplate` 得到全图分数图 → 各取若干峰 → 按纵向中心聚成行 → **行内比分数取最像的那一张**，胜出者仍超过阈值则整行不算命中。实测三张真实截图 8 行，行内比分数 8/8 全对，真实类型分数 0.0095~0.0254、次优 0.0584~0.1144，**余量 6~12 倍**。
+`Basic_Lib.match_models_rows(Img, Models, Threshold, max_matches=8)` 的做法是：每张模板只跑一次 `matchTemplate` 得到全图分数图 → 各取若干峰 → 按纵向中心聚成行 → **行内比分数取最像的那一张**，胜出者仍超过阈值则整行不算命中。实测三张真实截图 8 行，行内比分数 8/8 全对，真实类型分数 0.0095~0.0254、次优 0.0584~0.1144，**余量 6~12 倍**。
 
 **四张模板必须一起送进裁决**，哪怕本档已封顶或被更高档压制：少送一张，行内竞争就不公平，剩下的模板可能把这张卡认成别的类型。该不该点这一行由 `Jiyang_at_cap` / `Jiyang_outranked` 判断，与类型识别分开。
 
@@ -608,7 +647,7 @@ TaskRow.config_button（ui/widgets.py）
 | 同类型更高档压住 | `Jiyang_outranked`：沿优先级往前找同类型档位，其数值 **≥ 本档上限** 就压住本档 | 本档剩余行不再点 |
 | 首选档位封顶 | `Jiyang_top_capped`：`priority_cards[0]` 读到本档上限 | 整表收工，不再往下翻 |
 
-**判据要用「当前这一档的上限」，不是「类型的上限」，也不是「有没有数字」**。封顶表 `Lib.JIEJIE_YIELD_CAP` 的键是**档位**（`六星太鼓` / `五星斗鱼`），取值用 `Lib.jiejie_yield_cap(priority_name)`。早先按类型记（太鼓 76 / 斗鱼 151），后果是：
+**判据要用「当前这一档的上限」，不是「类型的上限」，也不是「有没有数字」**。封顶表 `Task_Lib.JIEJIE_YIELD_CAP` 的键是**档位**（`六星太鼓` / `五星斗鱼`），取值用 `Task_Lib.jiejie_yield_cap(priority_name)`。早先按类型记（太鼓 76 / 斗鱼 151），后果是：
 
 - 五星斗鱼读到 134 也够不到斗鱼的 151 → 这一档的剩余行继续点，白点；
 - `Jiyang_outranked` 只要更高档读到数字就压住，而六星斗鱼最低那档只有 118 → 可能存在的 134 五星斗鱼被整片跳过。
@@ -619,19 +658,19 @@ TaskRow.config_button（ui/widgets.py）
 
 间隔取 0.5 秒而不是原设计的 1 秒：重绘基本在 0.3~0.5 秒内结束，0.5 秒够第二次点中，又不至于白等。
 
-**扫描与回滚必须走同一个 `Jiyang_click_row`**：`Jiyang_scan_list` 与 `Jiyang_goto` 都会落空，而回滚落空的后果更重——`Jiyang_goto` 返回 `True` 之后紧接着就是点「进入结界」，把上一张卡的数字误认成目标行就等于**寄养错卡**。回滚里某个候选行复核类型不符时是 `continue` 继续试下一个候选（`Match_models_in_image_all` 可能定位出多行），不直接返回 `False`，否则会白触发一次「刷新 + 重扫」。
+**扫描与回滚必须走同一个 `Jiyang_click_row`**：`Jiyang_scan_list` 与 `Jiyang_goto` 都会落空，而回滚落空的后果更重——`Jiyang_goto` 返回 `True` 之后紧接着就是点「进入结界」，把上一张卡的数字误认成目标行就等于**寄养错卡**。回滚里某个候选行复核类型不符时是 `continue` 继续试下一个候选（`match_models_in_image_all` 可能定位出多行），不直接返回 `False`，否则会白触发一次「刷新 + 重扫」。
 
 **首选档位封顶就整表收工**：上面两条只作用于本档，但首选档位（`priority_cards[0]`）拿到本档上限时还要再往下翻就是纯浪费——它排在所有档位最前面，后面扫出什么都不可能比它更优先。`Jiyang_top_capped` 只对首选成立：第二、三、四位读到封顶不能收工，因为首选档位可能还在后面的屏里没出现。判断放在**处理完本屏候选之后**，与到底判定同一位置。
 
 **同收益记住后发现的**：`Best` 的更新条件用 `>=` 而不是 `>`，所以同一档里两个 67 会记住后面那个。扫完要往回翻到目标行，后发现的离列表底部更近，回滚步数更少。
 
-**滚动步长 `JIEJIE_SCROLL_STEP = 6`**（`Scroll_print` 的单位是滚轮格，一屏约 4 行）。取 6 而不是 3：3 格时相邻两屏重叠太多，同一行会被反复匹配、重复点开，既慢又浪费；6 格能保证每行都完整经过一次视窗，重叠又比 5 格少。
+**滚动步长 `JIEJIE_SCROLL_STEP = 6`**（`scroll_wheel` 的单位是滚轮格，一屏约 4 行）。取 6 而不是 3：3 格时相邻两屏重叠太多，同一行会被反复匹配、重复点开，既慢又浪费；6 格能保证每行都完整经过一次视窗，重叠又比 5 格少。
 
 **日志要能一眼看出「这张卡有没有希望」**：每读到一个数字，紧跟一句同类型目前最高（`Jiyang_type_best`，只比同类型——勾玉与体力单位不同，混在一起报会让人误以为 76 落后于 151）。扫到列表末尾后紧接着报一次最终选择（`Jiyang_pick` 的返回值），收益读不出时明确写「收益读不出」而不是 `None`。
 
-**滚动之后不等重绘，改成点开后原地复核类型**：滚轮翻页会让游戏重绘整列列表，**同一行的结界卡有可能被刷新成另一种（太鼓 ↔ 斗鱼）**。截到重绘中间帧时，那一行会一半像太鼓一半像斗鱼，行内比分数也可能判错类型——这是「点开是斗鱼却记成太鼓」的另一个成因，光靠 `Match_models_rows` 的行内裁决解决不了。
+**滚动之后不等重绘，改成点开后原地复核类型**：滚轮翻页会让游戏重绘整列列表，**同一行的结界卡有可能被刷新成另一种（太鼓 ↔ 斗鱼）**。截到重绘中间帧时，那一行会一半像太鼓一半像斗鱼，行内比分数也可能判错类型——这是「点开是斗鱼却记成太鼓」的另一个成因，光靠 `match_models_rows` 的行内裁决解决不了。
 
-做法分两步。滚动这边只等滚轮生效：`Jiyang_after_scroll` 等 `JIEJIE_SCROLL_WAIT = 0.2` 秒就截图，**不等重绘做完**——重绘慢的时候干等太拖时间，整趟下来要白等好几秒。正确性交给 `Jiyang_row_type`：点开一行之后、读右侧数字之前，**在原来那一行的位置上再认一次卡面类型**（按 `row` 外扩 `JIEJIE_RECHECK_MARGIN = 12` 像素裁切，四张模板一起送进 `Match_models_rows` 做行内裁决，再把裁切偏移加回去按纵向中心取离原行最近的那条，偏离超过一行高就当认不出）。复核结果与原类型不一致时，把这一屏重新识别一遍（`Jiyang_scan_list` 里的 `while True` + `Redo`），最多 `JIEJIE_RECHECK_TRIES = 2` 次；次数用完仍不一致就按复核结果记账（认不出就跳过这一行），不能无限卡在同一屏。
+做法分两步。滚动这边只等滚轮生效：`Jiyang_after_scroll` 等 `JIEJIE_SCROLL_WAIT = 0.2` 秒就截图，**不等重绘做完**——重绘慢的时候干等太拖时间，整趟下来要白等好几秒。正确性交给 `Jiyang_row_type`：点开一行之后、读右侧数字之前，**在原来那一行的位置上再认一次卡面类型**（按 `row` 外扩 `JIEJIE_RECHECK_MARGIN = 12` 像素裁切，四张模板一起送进 `match_models_rows` 做行内裁决，再把裁切偏移加回去按纵向中心取离原行最近的那条，偏离超过一行高就当认不出）。复核结果与原类型不一致时，把这一屏重新识别一遍（`Jiyang_scan_list` 里的 `while True` + `Redo`），最多 `JIEJIE_RECHECK_TRIES = 2` 次；次数用完仍不一致就按复核结果记账（认不出就跳过这一行），不能无限卡在同一屏。
 
 裁得窄有两个理由：一是快，二是不会把右侧详情面板里那张放大卡面也当成列表里的一行。回滚（`Jiyang_goto`）也走同一套：点开后先认类型，对不上就不必再读数字。
 
@@ -639,17 +678,17 @@ TaskRow.config_button（ui/widgets.py）
 
 **正常流程不刷新列表，只有复核失败要重扫时才刷新**：整个流程只进一次寄养列表，进来时列表本来就是从顶部开始的。扫完停在底部，回滚次数 = 扫描总次数 − 目标那一屏的次数（`Selected["back"]`），回滚后必须重新定位并**复核类型与数字**。复核失败说明列表在扫描期间被好友改动过（撤卡 / 新加卡），而列表此刻停在底部——直接重扫等于从半中间开始。所以 `Jiyang_refresh` 先点「跨区」→「好友」：既刷新内容，也把列表带回顶部，重扫才有意义；这两步任何一步失败就放弃本次寄养，不硬重扫。
 
-**读不出时的兜底**：任何一个字认不出，`Lib.jiejie_read_yield` 返回 `None`（不猜）。若某档全部读不出，不能当作「本档没有卡」而返回 0——要回退成该档第一个模板命中的行，与改动前的行为一致。
+**读不出时的兜底**：任何一个字认不出，`Device_Lib.jiejie_read_yield` 返回 `None`（不猜）。若某档全部读不出，不能当作「本档没有卡」而返回 0——要回退成该档第一个模板命中的行，与改动前的行为一致。
 
 **数字识别不用 OCR 库**：连通域切字 + 归一化画布（28×32，按字高等比缩放居中）+ 带位移容忍的像素距离（±2 横移 / ±1 纵移）。实测四张不同分辨率截图（1910×1121 / 1784×932 / 1632×854 / 1618×900）全部读对，同一数字跨图距离 0.000~0.055、不同数字最近 0.131，阈值取 0.10。数字区不依赖固定坐标：取右半边 0.55W、下半部 0.45H 的粗区域自动定位。
 
-**模板与路径**：10 张数字模板 `pic/guild/收益数字0.png` ~ `收益数字9.png`，从四张真实截图切字形后按数字求平均得到。`Lib.JIEJIE_DIGIT_PICS` 必须写成 10 个字面量而不是 f-string——`tools/check_pics.py` 会把 f-string 目录整体豁免死图检查，写死才能让这 10 张图被真正校验。
+**模板与路径**：10 张数字模板 `pic/guild/收益数字0.png` ~ `收益数字9.png`，从四张真实截图切字形后按数字求平均得到。`Basic_Lib.JIEJIE_DIGIT_PICS` 必须写成 10 个字面量而不是 f-string——`tools/check_pics.py` 会把 f-string 目录整体豁免死图检查，写死才能让这 10 张图被真正校验。
 
 **到底判定沿用原样**：`寄养列表末尾.png` + `0.001` 阈值 + 100 次兜底全部保留。那张模板是一块低方差米色面板（175×162，灰度均值 193.75、标准差 15.75），命中的正是「没有卡的空白格子」，与有卡行的得分差一个数量级（0.03~0.10 vs 0.37~0.47）。**注意它必须放在处理完本屏候选之后**：列表不满一屏时首页就露出空白格，若先判到底，第一屏的卡会被直接跳过。
 
-**滚动前保证鼠标落在列表上，但只在必要时才去找列表位置**：`Scroll_print` 只 `SetForegroundWindow` 后调 `pyautogui.scroll`，**不移动鼠标**，滚轮事件是发给鼠标当前位置的。早先版本曾用「连续两屏画面相同」判断列表到底，真机上出现过「滚了但画面没变」——原因是某屏一张卡都没匹配上时没有调用 `Move_to_range`，鼠标还停在「好友」页签上，滚轮落在页签上，列表纹丝不动。
+**滚动前保证鼠标落在列表上，但只在必要时才去找列表位置**：`scroll_wheel` 只 `SetForegroundWindow` 后调 `pyautogui.scroll`，**不移动鼠标**，滚轮事件是发给鼠标当前位置的。早先版本曾用「连续两屏画面相同」判断列表到底，真机上出现过「滚了但画面没变」——原因是某屏一张卡都没匹配上时没有调用 `move_to_range`，鼠标还停在「好友」页签上，滚轮落在页签上，列表纹丝不动。
 
-现在的做法是：**本屏点过卡就不管**（点卡时 `Move_to_range` 已经把鼠标落在列表的某一行上，直接滚就行，省掉一屏一次的多余匹配）；**本屏一张卡都没点**（没有行，或行全被 `at_cap` / `outranked` 跳过）才 `Move_to_range` 到 `寄养列表.png` 的匹配框（三张真实截图实测落点在左栏 0.28~0.33W，可靠）。回滚时归位只需做一次——滚动不移动鼠标，第一下落在列表上，后面几轮就都还在列表上。
+现在的做法是：**本屏点过卡就不管**（点卡时 `move_to_range` 已经把鼠标落在列表的某一行上，直接滚就行，省掉一屏一次的多余匹配）；**本屏一张卡都没点**（没有行，或行全被 `at_cap` / `outranked` 跳过）才 `move_to_range` 到 `寄养列表.png` 的匹配框（三张真实截图实测落点在左栏 0.28~0.33W，可靠）。回滚时归位只需做一次——滚动不移动鼠标，第一下落在列表上，后面几轮就都还在列表上。
 
 **不要再用「画面是否变化」判断列表到底**——它既不是正确语义，在滚轮落空时还会给出误导性结论。
 
@@ -669,7 +708,7 @@ TaskRow.config_button（ui/widgets.py）
 **四级下拉的互斥是单向的**：第 N 级的可选项 = 枚举池去掉「第 1..N-1 级当前值」。
 
 - 第 1 级 4 项全开、第 2 级 3 项、第 3 级 2 项、第 4 级**天然只剩 1 项**（语义就是「剩下的那个」）；
-- 撞车（前级抢了后级的值，或后级主动选了前级的值）时走**同一个** `Lib.normalize_jiejie_priority()`：先出现者保留，较后者让位给池中此刻唯一空闲的值。界面联动与落盘校验共用这一个函数，所以「界面能摆出来的」必然「运行时能接受」；
+- 撞车（前级抢了后级的值，或后级主动选了前级的值）时走**同一个** `Task_Lib.normalize_jiejie_priority()`：先出现者保留，较后者让位给池中此刻唯一空闲的值。界面联动与落盘校验共用这一个函数，所以「界面能摆出来的」必然「运行时能接受」；
 - 与 §5.8 的双向灰化**刻意不同**：那边只有 2 个选项，双向会各自只剩自己、把两个下拉锁死；这里单向，第 N 级永远还剩自己的值 + 后面各级的值，改得动；
 - 每张卡片各自持有一份 `_syncing`（`setCurrentText` 会再次触发 `currentIndexChanged`），两个账号互不联动。
 
@@ -696,7 +735,7 @@ TaskRow.config_button（ui/widgets.py）
 
 **旧布局迁移**：PR7 之前上述三个状态文件都在 `config/` 下。`paths.ensure_state_dir()`
 会在首次读取时把它们搬到 `state/`（规则：目标不存在且源存在才搬，两边都有时不覆盖）。
-触发点覆盖所有读取入口：`Lib.check_lasttime`、`app.main.read_completions` /
+触发点覆盖所有读取入口：`Task_Lib.check_lasttime`、`app.main.read_completions` /
 `read_task_switches` / `set_task_switch`、`ui/prefs.load_prefs` / `save_prefs`。
 
 删除 `state/` 目录即恢复初始状态（所有任务视为从未完成、开关全部开启、界面偏好回默认）。
@@ -801,9 +840,9 @@ TaskRow.config_button（ui/widgets.py）
 
 - 用途：运行期开关，目前只有 `runtime.stop_thread`（中断请求的兼容通道）。
 - 状态：**被 `.gitignore` 忽略，不在版本库中**；属于运行时必需的本地模块。
-- 引用方：`ui/window.py`（GUI 中断入口置位）与 `libs/Lib.py`（`stop_requested()` 消费）；`GUI.py` 本身不直接导入。
+- 引用方：`ui/window.py`（GUI 中断入口置位）与 `libs/Basic_Lib.py`（`stop_requested()` 消费）；`GUI.py` 本身不直接导入。
 - 最小内容：`stop_thread = False`。
-- 中断语义：`stop_thread = True` 会被 `Lib.stop_requested()` 消费，与 `Lib.request_stop()` 等价；GUI 的「中断运行」与「运行中关闭窗口」两条路径都会置位。
+- 中断语义：`stop_thread = True` 会被 `Basic_Lib.stop_requested()` 消费，与 `Basic_Lib.request_stop()` 等价；GUI 的「中断运行」与「运行中关闭窗口」两条路径都会置位。
 - 生成方式：可手写，也可执行 `python build_exe.py` 时由脚本自动生成（已存在则不改动）。
 
 > **为什么叫 runtime 而不是 config**：PR7 之前这个模块叫 `runtime.py`，与 `config/` 目录同名。
@@ -823,9 +862,9 @@ TaskRow.config_button（ui/widgets.py）
 5. `minMaxLoc` 得最小值与位置，结合模板尺寸得到 `Left_up/Right_down`；
 6. 阈值判定后返回区间与得分字符串。
 
-中文路径通过 `Img_read_ch`（`np.frombuffer` + `cv2.imdecode`）读取。
+中文路径通过 `read_image`（`np.frombuffer` + `cv2.imdecode`）读取。
 
-#### 7.1.1 一帧多用（`Screenshot_window` / `Match_models_in_image`）
+#### 7.1.1 一帧多用（`screenshot_window` / `match_models_in_image`）
 
 上面那条流水线是「识别一次就截一次图」。当同一个画面上要找多个东西时（寄养列表要先定位列表、再找卡、再找按钮），重复截图就成了大头——模板匹配本身只要几十毫秒，`pyautogui.screenshot` 才是瓶颈。
 
@@ -833,25 +872,25 @@ TaskRow.config_button（ui/widgets.py）
 
 | 函数 | 作用 |
 | ---- | ---- |
-| `Screenshot_window(Hwnd)` | 只截窗口，返回 cv2 BGR 图像，不匹配、不点击 |
-| `Match_models_in_image(Img, models, Threshold)` | 在一张**已截好**的图上依次试多个模板，返回 `[(名字, [左上, 右下], 得分), ...]`，只含命中项、按得分升序 |
+| `screenshot_window(Hwnd)` | 只截窗口，返回 cv2 BGR 图像，不匹配、不点击 |
+| `match_models_in_image(Img, models, Threshold)` | 在一张**已截好**的图上依次试多个模板，返回 `[(名字, [左上, 右下], 得分), ...]`，只含命中项、按得分升序 |
 | `_read_template_cached(path)` | 模板解码缓存，键带 `mtime_ns` + 文件大小，换图立刻失效 |
 
-`Match_models_in_image` 的阈值语义与 `Match_model` 完全一致（`TM_SQDIFF_NORMED`，得分越小越像，`> Threshold` 判失败），所以两者可以互换；`tests/test_lib_match_multi.py` 有一条用例专门断言「拆开后的结果与原函数逐字段相同」。模板比待匹配图还大时直接跳过（否则 `cv2.matchTemplate` 会抛错），文件缺失则照旧抛 `ValueError` / `FileNotFoundError`。
+`match_models_in_image` 的阈值语义与 `match_model` 完全一致（`TM_SQDIFF_NORMED`，得分越小越像，`> Threshold` 判失败），所以两者可以互换；`tests/test_lib_match_multi.py` 有一条用例专门断言「拆开后的结果与原函数逐字段相同」。模板比待匹配图还大时直接跳过（否则 `cv2.matchTemplate` 会抛错），文件缺失则照旧抛 `ValueError` / `FileNotFoundError`。
 
-同一帧上找**同一种**卡的多行用 `Match_models_in_image_all(Img, Model_path, Threshold, max_matches)`：蒙版法重复匹配，返回 `[[左上, 右下], ...]` 按 y 排序。
+同一帧上找**同一种**卡的多行用 `match_models_in_image_all(Img, Model_path, Threshold, max_matches)`：蒙版法重复匹配，返回 `[[左上, 右下], ...]` 按 y 排序。
 
-找**多种**卡（四张结界卡）时用 `Match_models_rows(Img, Models, Threshold, max_matches)`，它多了「行内竞争」这一步，理由见 §5.9.1：每张模板各自独立搜索时，涂黑只在同一张模板自己的循环里生效，同一行会被两张模板各报一次，于是重复点击、收益记到错误的类型名下。`Match_models_rows` 先把所有命中按纵向聚成行，再在行内比分数取最像的那一张。**选型口诀**：同一种卡找多行 → `_all`；多种卡一起找 → `_rows`。
+找**多种**卡（四张结界卡）时用 `match_models_rows(Img, Models, Threshold, max_matches)`，它多了「行内竞争」这一步，理由见 §5.9.1：每张模板各自独立搜索时，涂黑只在同一张模板自己的循环里生效，同一行会被两张模板各报一次，于是重复点击、收益记到错误的类型名下。`match_models_rows` 先把所有命中按纵向聚成行，再在行内比分数取最像的那一张。**选型口诀**：同一种卡找多行 → `_all`；多种卡一起找 → `_rows`。
 
-#### 7.1.2 画面指纹（`Image_fingerprint` / `Fingerprint_diff` / `Fingerprint_same`）
+#### 7.1.2 画面指纹（`image_fingerprint` / `fingerprint_diff` / `fingerprint_same`）
 
-`Image_fingerprint` 把画面缩到 32×18 的灰度小图；`Fingerprint_diff` 给两张指纹的平均灰度差，`Fingerprint_same` 用容差（默认 3.0）判「是不是同一画面」。缩小的作用是把压缩噪声与动画抖动平均掉：同一画面带噪声的差值约 1~2，真滚动则远超 10，中间有很宽的判别带。
+`image_fingerprint` 把画面缩到 32×18 的灰度小图；`fingerprint_diff` 给两张指纹的平均灰度差，`fingerprint_same` 用容差（默认 3.0）判「是不是同一画面」。缩小的作用是把压缩噪声与动画抖动平均掉：同一画面带噪声的差值约 1~2，真滚动则远超 10，中间有很宽的判别带。
 
 **不要直接比指纹字节串**——同一画面带一点噪声时字节未必全等（早先版本量化后比字节，就栽在这里）。
 
 用途是判断「画面是否稳定」（例如点开右侧面板后等它停止变化），**不要拿它当「列表是否到底」的判据**：列表到底的正确语义是「某一行有头像但没有结界卡图」，而画面不变只是「滚不动了」的间接现象，两者不等价。到底判定仍用 `寄养列表末尾.png`。
 
-而且「滚不动」本身也不可靠：`pyautogui.scroll` 是把滚轮事件发给**鼠标当前位置**的。鼠标若停在页签、详情面板或窗口外，列表根本不会动，两帧当然一样。实测（三张真实截图，容差 3.0）左栏滚 6px 时整窗指纹差只有 1.7~2.1，本来就分不开小幅滚动。**任何「用画面是否变化来判断流程是否走完」的写法都要先确认滚轮真的作用在目标控件上**——寄养列表的做法是每轮滚动前先 `Move_to_range` 到 `寄养列表.png` 的匹配框。
+而且「滚不动」本身也不可靠：`pyautogui.scroll` 是把滚轮事件发给**鼠标当前位置**的。鼠标若停在页签、详情面板或窗口外，列表根本不会动，两帧当然一样。实测（三张真实截图，容差 3.0）左栏滚 6px 时整窗指纹差只有 1.7~2.1，本来就分不开小幅滚动。**任何「用画面是否变化来判断流程是否走完」的写法都要先确认滚轮真的作用在目标控件上**——寄养列表的做法是每轮滚动前先 `move_to_range` 到 `寄养列表.png` 的匹配框。
 
 **同理也不要用它判断「重绘是否落定」**：寄养列表滚完要等游戏重绘，早先版本用「两帧指纹一致」当落定判据，实测在重绘途中经常连续两帧「看起来一样」，于是提前收工、仍截到半张卡。缩略指纹会抹掉整列卡片换图的细节（一张卡占画面不足 1/20），这类「局部内容变了但整体统计没变」的场景它天生分不出来。现在的做法是滚完只等 `JIEJIE_SCROLL_WAIT = 0.2` 秒让滚轮生效，重绘有没有做完交给「点开后原地复核类型」（`Jiyang_row_type`）兜。目前这三个原语只在测试里用，任务代码不再依赖。
 
@@ -867,16 +906,16 @@ for step in range(30):
             ...
             current_state = "寮界面"
         case "异常退出":
-            Itface_Host(Hwnd)
+            itface_host(Hwnd)
             return 0
 ```
 
-`Itface_Host` 是全局兜底：检测庭院 → 处理协作/弹窗/退出标志 → 必要时 Esc，失败返回 `0`。
+`itface_host` 是全局兜底：检测庭院 → 处理协作/弹窗/退出标志 → 必要时 Esc，失败返回 `0`。
 
 ### 7.3 双账号协作（寮三十 / 真蛇）
 
 - 从 `Setting.yml` 取主/副账号与窗口句柄；
-- `Team_Preset` 切换对应副本编队；
+- `team_preset` 切换对应副本编队；
 - 两窗口交替进入组队/挑战流程；
 - 真蛇额外处理「御魂装配」等前置状态，成功后写周时间。
 
@@ -946,7 +985,7 @@ MAIN- ===== 完整运行被中断 已完成 2 项 ==============================
 | 脚本 | 调用 `app.main.Full_operation()` | 无 GUI，输出到控制台与日志 |
 | 脚本 | 调用 `app.main.Single_operation("<key>")` | 单个任务，日志写到 `logs/<YYYY-MM>/<YYYY-MM-DD>/single_<key>_*.log` |
 | 调试 | `dev/test.py` / `dev/test_main.py` | 单点验证模板/任务，已 gitignore（见 `dev/README.md`） |
-| 调试 | 设置弹窗选「调试截图」档位 | 见下方「调试截图」（`dev/` 脚本可显式传 `Lib.begin_shots(path, mode="all")`） |
+| 调试 | 设置弹窗选「调试截图」档位 | 见下方「调试截图」（`dev/` 脚本可显式传 `Basic_Lib.begin_shots(path, mode="all")`） |
 | 检查 | `python tools/check_pics.py` | 模板图引用检查（见 §8.3） |
 | 清理 | `python tools/clean_logs.py` | 旧日志清理（默认预览，`--apply` 才删） |
 | 打包 | `python build_exe.py` | 调用 `GUI.spec`，产物 `GUI.exe` 直接输出到项目根目录 |
@@ -1006,7 +1045,7 @@ SHOT- ----- 图文对照已生成
 `index.tsv` 是给程序读的，人看要的是「这一张图对应日志里的哪一句」。这个渲染器把一个
 `shots_*` 目录渲染成同目录下的 `index.md`：每帧一张图 + 落在它判定区间内的日志行。
 
-**开了截图就不用手跑**：`Lib.end_shots()` 在收尾时自动渲染本次的 `index.md`，控制台只多一行
+**开了截图就不用手跑**：`Basic_Lib.end_shots()` 在收尾时自动渲染本次的 `index.md`，控制台只多一行
 `SHOT- ----- 图文对照已生成` 加一行缩进路径。渲染失败不影响任务收尾，只打一行「生成失败」。
 下面的命令是给事后用的——补渲染旧目录、只看未命中、按模板归堆。
 
@@ -1075,7 +1114,7 @@ python tools/check_pics.py --quiet    # 只输出错误（适合接 CI / pre-com
 | 提示 | 未被任何源码引用的图片 | 可能是保留素材，需人工确认后再删 |
 | 信息 | 动态拼接的路径（f-string） | 无法静态校验，需人工确认 |
 
-**注意**：`team/` 目录下的编队图由 `Team_Preset()` 动态拼接（`f"./pic/team/{Preset_name}.png"`），
+**注意**：`team/` 目录下的编队图由 `team_preset()` 动态拼接（`f"./pic/team/{Preset_name}.png"`），
 工具会跳过该目录的死图判定，只列出动态拼接位置。
 
 退出码：`0` = 无错误（提示项不阻断），`1` = 发现错误，`2` = 找不到 `pic/` 目录。
@@ -1089,16 +1128,16 @@ python tools/check_pics.py --quiet    # 只输出错误（适合接 CI / pre-com
    - `ARCHITECTURE.md` / `README.md` 中的功能与目录说明。
 2. 新增模板图必须放进对应 `pic/<业务>/`，路径使用 `./pic/...` 相对当前工作目录。
 3. 识别阈值、点击等待写在调用处，修改后需用真实窗口回归；调试可临时 `Flag_show=1` 弹出标注框。
-4. 时间窗、星期分支写在 `MainTask_*` 入口层，不要埋进底层 `Lib` 点击函数。
+4. 时间窗、星期分支写在 `MainTask_*` 入口层，不要埋进底层 `Basic_Lib` 点击函数。
 5. 冷却成功写回、失败不写回；`Setting.yml` 只放用户可改的静态配置，GUI 偏好分别写 `Gui_state.yml`（任务开关）与 `gui.json`（主题），三者不要混用。
 6. 给某个任务接入配置界面时，必须同时更新：
    - 新增弹窗模块（参考 `ui/thirty_dialog.py` / `ui/jiejie_dialog.py`）与纯逻辑读写层（参考 `ui/thirty_settings.py` / `ui/jiejie_settings.py`，不依赖 Qt 才可测）；
    - `ui/window.CONFIG_DIALOGS` 登记 key → 弹窗类（**不要**另立任务列表）；
    - `ui/widgets.CONFIG_READY_KEYS` 加上该 key、`ui/widgets.CONFIG_TOOLTIPS` 加上该任务自己的提示语（两者键集合必须一致），让齿轮 tooltip 不再写「暂未开放」；
    - 弹窗类给一个 `SAVED_MESSAGE` 类属性，否则保存后控制台仍会报上一个任务的文案；
-   - 涉及写 `Setting.yml` 时按 §5.8 的「三个坑」自己读写，不要直接复用 `Lib.read_config` / `Lib.write_config`。
+   - 涉及写 `Setting.yml` 时按 §5.8 的「三个坑」自己读写，不要直接复用 `Basic_Lib.read_config` / `Basic_Lib.write_config`。
 7. `config/`、`logs/`、`.dsh-scratch/`、`GUI.exe`、`dev/` 下的调试脚本默认不入库；需要跟踪的新源码与文档请在 `.gitignore` 中显式排除忽略。根目录只允许放源码、子目录与工程配置（见 `AGENTS.md` 的「根目录白名单」）。
-7. 修改 `libs/Lib.py` 公共匹配/点击/界面函数前，确认所有 `Task_*` 调用方语义不变，尤其是返回值 `1/0` 与 `Range/Matchs` 约定。
+7. 修改 `libs/` 各层公共匹配/点击/界面函数前，确认所有 `Task_*` 调用方语义不变，尤其是返回值 `1/0` 与 `Range/Matchs` 约定。
 8. 新增界面依赖（如 Fluent 组件库）时，必须同步 `requirements.txt` 与 `GUI.spec` 的 `hiddenimports`，并用 `python build_exe.py` 验证打包产物可启动。
 9. 本项目通过公开 UI 自动化交互，不修改游戏文件；文档与注释避免暗示注入、外挂或协议破解能力。
 10. GUI 行内图标（✓ / ! / ▶ / 齿轮）统一用 `QPainter` 矢量绘制，不依赖字体字形，也不往 `pic/` 塞 UI 素材。
