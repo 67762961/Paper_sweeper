@@ -5,11 +5,11 @@ from libs.Lib import (
     Itface_explore,
     check_lasttime,
     Esc_print,
-    Sleep_print,
     Team_Preset,
     run_accounts_task,
     ready_after,
 )
+from libs.Device_Lib import wait_and_dismiss
 from libs.Basic_Lib import (
     find_match_in_window,
     find_and_click_window,
@@ -49,7 +49,7 @@ def JiejieFight(Hwnd, Account):
 
     current_state = "御魂装配"
     for step in range(120):
-        Sleep_print(1)
+        wait_and_dismiss(1)
         match current_state:
             case "御魂装配":
                 print("        INFO- ----- 装配结界编队")
@@ -91,7 +91,7 @@ def JiejieFight(Hwnd, Account):
                                 return 0
                         else:
                             print("        INFO- ----- 勋章充足 继续结界突破任务")
-                            Sleep_print(1)
+                            wait_and_dismiss(1)
                             print("        STEP- vvvvv 跳转正常战斗界面")
                             current_state = "正常战斗界面"
                     else:
@@ -102,7 +102,7 @@ def JiejieFight(Hwnd, Account):
                     print("        STEP- vvvvv 跳转退战斗界面")
                     current_state = "退战斗界面"
 
-                Sleep_print(1)
+                wait_and_dismiss(1)
 
                 if not Flag_Skip:
                     Range, Matchs = find_match_in_window(Hwnd, "./pic/breakthrough/目标结界.png", 0.005, 0)
@@ -111,7 +111,7 @@ def JiejieFight(Hwnd, Account):
                         move_to_range(Hwnd, Range)
                         click(Hwnd, Range, 0.5)
                         Find = find_and_click_window(Hwnd, "./pic/breakthrough/进攻.png", 0.05, "点击进攻", "未检测到进攻图标")
-                        Sleep_print(1)
+                        wait_and_dismiss(1)
                         Range, Matchs = find_match_in_window(Hwnd, "./pic/breakthrough/进攻.png", 0.05, 0)
                         if Range:
                             print("        INFO-", Matchs, "进攻按钮点击失败 似乎已经无结界挑战券")
@@ -122,7 +122,7 @@ def JiejieFight(Hwnd, Account):
                         current_state = "异常退出"
 
             case "正常战斗界面":
-                Sleep_print(10)
+                wait_and_dismiss(10)
                 for Wait in range(60):
                     Range, Match = find_match_in_window(Hwnd, "./pic/breakthrough/结束奖励.png", 0.01, 0)
                     if Range:
@@ -135,7 +135,7 @@ def JiejieFight(Hwnd, Account):
                     else:
                         print("        INFO-", Matchs, "未检测到结束奖励")
                         print("        WAIT- wwwww 等待准备 已等待 {waittime} 秒".format(waittime=Wait * 5 + 10))
-                        Sleep_print(5)
+                        wait_and_dismiss(5)
                 if not Find:
                     print("        STEP- vvvvv 跳转异常退出界面")
                     current_state = "异常退出"
@@ -155,15 +155,15 @@ def JiejieFight(Hwnd, Account):
                 for times in range(Num_tui):
                     print("        INFO- ----- 第", times + 1, "次退出")
                     for wait in range(10):
-                        Sleep_print(0.5)
+                        wait_and_dismiss(0.5)
                         Esc_print(Hwnd)
-                        Sleep_print(0.5)
+                        wait_and_dismiss(0.5)
                         Find = find_and_click_window(Hwnd, "./pic/common/确定.png", 0.05, "点击确定", "未检测到确定按钮")
                         if Find:
                             break
 
                     for wait in range(10):
-                        Sleep_print(3)
+                        wait_and_dismiss(3)
                         Range, Matchs = find_match_in_window(Hwnd, "./pic/breakthrough/再次挑战.png", 0.05, 0)
                         if Range:
                             print("        INFO- ----- 发现再次挑战按钮 点击")
@@ -172,7 +172,7 @@ def JiejieFight(Hwnd, Account):
                         else:
                             print("        INFO- ----- 未发现再次挑战按钮 继续等待 已等待 {waittime} 秒".format(waittime=wait + 3))
 
-                    Sleep_print(1)
+                    wait_and_dismiss(1)
                     Range, Matchs = find_match_in_window(Hwnd, "./pic/common/确定.png", 0.05, 0)
                     if Range:
                         print("        INFO- ----- 出现再次挑战二次确认弹框 点击确认")
@@ -190,9 +190,9 @@ def JiejieFight(Hwnd, Account):
 
             case "结束":
                 Esc_print(Hwnd)
-                Sleep_print(1)
+                wait_and_dismiss(1)
                 Esc_print(Hwnd)
-                Sleep_print(2)
+                wait_and_dismiss(2)
                 Itface_Host(Hwnd)
                 return 1
 

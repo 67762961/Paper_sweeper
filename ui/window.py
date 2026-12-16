@@ -16,7 +16,7 @@ from qfluentwidgets import (
 )
 
 import runtime
-from libs import Lib, Basic_Lib
+from libs import Basic_Lib, Device_Lib
 from app.main import (
     Full_operation,
     Single_operation,
@@ -89,7 +89,7 @@ class CloseEmulatorThread(QThread):
     def run(self):
         # 异常必须在线程内捕获，否则 Qt 线程静默退出、界面一直停在「正在关闭」
         try:
-            result = Lib.close_emulators()
+            result = Device_Lib.close_emulators()
             self.close_finished.emit({"result": result, "error": None})
         except Exception as error:
             logging.warning("关闭模拟器失败: %s", error)

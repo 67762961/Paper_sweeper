@@ -4,12 +4,12 @@ from libs.Lib import (
     Itface_daily,
     check_lasttime,
     Esc_print,
-    Sleep_print,
     Team_Preset,
     Itface_Host,
     run_accounts_task,
     ready_daily,
 )
+from libs.Device_Lib import wait_and_dismiss
 from libs.Basic_Lib import (
     find_match_in_window,
     find_and_click_window,
@@ -51,7 +51,7 @@ def MainTask_Qilin():
 def Task_Qilin(Hwnd, Account):
     current_state = "御魂装配"
     for step in range(120):
-        Sleep_print(1)
+        wait_and_dismiss(1)
         match current_state:
             case "御魂装配":
                 print("        INFO- ----- 装配麒麟编队")
@@ -78,7 +78,7 @@ def Task_Qilin(Hwnd, Account):
             case "麒麟界面":
                 Find = find_and_click_window(Hwnd, "./pic/hunt/麒麟挑战.png", 0.05, "点击挑战麒麟", "未检测到挑战麒麟图标")
                 if Find:
-                    Sleep_print(2)
+                    wait_and_dismiss(2)
                     find_and_click_window(Hwnd, "./pic/digui/准备.png", 0.05, "点击准备图标", "未检测到准备图标")
                     print("        STEP- vvvvv 跳转战斗界面")
                     current_state = "战斗界面"
@@ -89,7 +89,7 @@ def Task_Qilin(Hwnd, Account):
             case "战斗界面":
                 Waiting = 60 * 4
                 print("        INFO- 等待", Waiting, "秒后开始检测结束")
-                Sleep_print(Waiting)
+                wait_and_dismiss(Waiting)
                 for Wait in range(120):
                     Range, Match = find_match_in_window(Hwnd, "./pic/hunt/胜利太鼓.png", 0.05, 0)
                     if Range:
@@ -99,7 +99,7 @@ def Task_Qilin(Hwnd, Account):
                     else:
                         print("        INFO-", Match, "未检测到结束")
                         print("        WAIT- wwwww 等待准备 已等待 {waittime} 秒".format(waittime=Waiting + Wait * 5))
-                        Sleep_print(5)
+                        wait_and_dismiss(5)
                     if Wait == Waiting - 1:
                         print("        INFO- 等待轮耗尽 尝试再次进入等待轮")
                         current_state = "战斗界面"
@@ -107,7 +107,7 @@ def Task_Qilin(Hwnd, Account):
             case "结束界面":
                 print("        TASK- ----- 麒麟狩猎战完成")
                 Find = find_and_click_window(Hwnd, "./pic/hunt/胜利太鼓.png", 0.05, "点击胜利太鼓图标", "未检测到胜利太鼓图标")
-                Sleep_print(1)
+                wait_and_dismiss(1)
                 Itface_Host(Hwnd)
                 return 1
 
@@ -133,7 +133,7 @@ def MainTask_Yingjiezhimen():
 def Task_Yingjiezhimen(Hwnd, Account):
     current_state = "御魂装配"
     for step in range(120):
-        Sleep_print(1)
+        wait_and_dismiss(1)
         match current_state:
             case "御魂装配":
                 print("        INFO- ----- 装配结界编队")
@@ -156,11 +156,11 @@ def Task_Yingjiezhimen(Hwnd, Account):
 
             case "阴界之门界面":
                 find_and_click_window(Hwnd, "./pic/hunt/攻打阴界之门.png", 0.05, "点击攻打阴界之门", "未检测到攻打阴界之门图标")
-                Sleep_print(2)
+                wait_and_dismiss(2)
                 find_and_click_window(Hwnd, "./pic/hunt/挑战.png", 0.05, "点击挑战图标", "未检测到挑战图标")
-                Sleep_print(2)
+                wait_and_dismiss(2)
                 find_and_click_window(Hwnd, "./pic/common/确定.png", 0.05, "点击确定图标", "未检测到确定图标")
-                Sleep_print(2)
+                wait_and_dismiss(2)
                 print("        STEP- vvvvv 跳转组队界面")
                 current_state = "组队界面"
 
@@ -169,7 +169,7 @@ def Task_Yingjiezhimen(Hwnd, Account):
                 if Find:
                     print("        STEP- vvvvv 跳转战斗界面")
                     current_state = "战斗界面"
-                    Sleep_print(2)
+                    wait_and_dismiss(2)
                 else:
                     print("        STEP- vvvvv 跳转异常退出界面")
                     current_state = "异常退出"
@@ -186,7 +186,7 @@ def Task_Yingjiezhimen(Hwnd, Account):
             case "等待结束":
                 Waiting = 100
                 print("        INFO- 等待", Waiting, "秒后开始检测结束")
-                Sleep_print(Waiting)
+                wait_and_dismiss(Waiting)
                 for Wait in range(120):
                     Range, Match = find_match_in_window(Hwnd, "./pic/hunt/胜利太鼓.png", 0.05, 0)
                     if Range:
@@ -196,7 +196,7 @@ def Task_Yingjiezhimen(Hwnd, Account):
                     else:
                         print("        INFO-", Match, "未检测到结束")
                         print("        WAIT- wwwww 等待准备 已等待 {waittime} 秒".format(waittime=Waiting + Wait * 5))
-                        Sleep_print(5)
+                        wait_and_dismiss(5)
                     if Wait == Waiting - 1:
                         print("        INFO- 等待轮耗尽 尝试再次进入等待轮")
                         current_state = "等待结束"
@@ -204,7 +204,7 @@ def Task_Yingjiezhimen(Hwnd, Account):
             case "结束界面":
                 print("        TASK- ----- 阴界之门狩猎战完成")
                 Find = find_and_click_window(Hwnd, "./pic/hunt/胜利太鼓.png", 0.05, "点击胜利太鼓图标", "未检测到胜利太鼓图标")
-                Sleep_print(1)
+                wait_and_dismiss(1)
                 Itface_Host(Hwnd)
                 return 1
 

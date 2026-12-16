@@ -4,12 +4,12 @@ from libs.Lib import (
     Itface_Host,
     Itface_scroll,
     check_lasttime,
-    Sleep_print,
     Esc_print,
     run_accounts_task,
     ready_daily,
     ready_after,
 )
+from libs.Device_Lib import wait_and_dismiss
 from libs.Basic_Lib import (
     find_match_in_window,
     find_and_click_window,
@@ -75,7 +75,7 @@ def Work_Mail(Hwnd, Account):
                 break
 
         Esc_print(Hwnd)
-        Sleep_print(1)
+        wait_and_dismiss(1)
         Itface_Host(Hwnd)
         return 1
 
@@ -91,20 +91,20 @@ def Work_Mail(Hwnd, Account):
             print("        INFO-", Matchs, "检测到进入领取界面")
         else:
             print("        INFO-", Matchs, "未正常领取")
-            Sleep_print(1)
+            wait_and_dismiss(1)
             Itface_Host(Hwnd)
             return 0
 
         # 点击确定
         find_and_click_window(Hwnd, "./pic/common/确定.png", 0.05, "点击确定", "未正常领取确认")
-        Sleep_print(2)
+        wait_and_dismiss(2)
         # 检测领取
         Range, Matchs = find_match_in_window(Hwnd, "./pic/common/获得奖励.png", 0.05, 0)
         if Range:
             print("        INFO-", Matchs, "领取成功")
             # 按下esc退出
             Esc_print(Hwnd)
-            Sleep_print(2)
+            wait_and_dismiss(2)
 
             # 检测万华牌
             Range, Matchs = find_match_in_window(Hwnd, "./pic/signin/万华牌跳过.png", 0.05, 0)
@@ -151,7 +151,7 @@ def Fudai(Hwnd, Account):
         if Range:
             print("        INFO-", Matchs, "福袋领取成功")
             Esc_print(Hwnd)
-            Sleep_print(0.5)
+            wait_and_dismiss(0.5)
             return 1
         else:
             print("        INFO-", Matchs, "福袋似乎未领取成功")
@@ -185,29 +185,29 @@ def Qiandao(Hwnd, Account):
                 print("        INFO-", Matchs, "每日一签")
                 click(Hwnd, Find, 1)
                 for i in range(2):
-                    Sleep_print(0.5)
+                    wait_and_dismiss(0.5)
                     Range, Matchs = find_match_in_window(Hwnd, "./pic/signin/解签小纸人.png", 0.05, 0)
                     if Range:
                         print("        INFO-", Matchs, "检测到解签小纸人 每日一签成功")
                         Esc_print(Hwnd)
-                        Sleep_print(0.5)
+                        wait_and_dismiss(0.5)
                         return 1
                     else:
                         print("        INFO-", Matchs, "未检测到解签小纸人")
                         Esc_print(Hwnd)
-                        Sleep_print(0.5)
+                        wait_and_dismiss(0.5)
                         Range, Matchs = find_match_in_window(Hwnd, "./pic/signin/解签小纸人.png", 0.05, 0)
                         if Range:
                             print("        INFO-", Matchs, "检测到解签小纸人 每日一签成功")
                             Esc_print(Hwnd)
-                            Sleep_print(0.5)
+                            wait_and_dismiss(0.5)
                             return 1
             else:
                 print("        INFO-", Matchs, "未检测到每日一签界面")
                 Itface_Host(Hwnd)
                 return 0
         else:
-            Sleep_print(0.1)
+            wait_and_dismiss(0.1)
     return 0
 
 
@@ -235,7 +235,7 @@ def zhirenjiangli(Hwnd):
         print("        INFO-", Matchs, "体力纸人领取成功")
 
         Esc_print(Hwnd)
-        Sleep_print(0.5)
+        wait_and_dismiss(0.5)
 
     # 检测勾玉小纸人
     if find_and_click_window(Hwnd, "./pic/signin/勾玉小纸人.png", 0.07, "检测到勾玉小纸人", "未检测到勾玉小纸人"):
@@ -243,7 +243,7 @@ def zhirenjiangli(Hwnd):
         print("        INFO-", Matchs, "勾玉纸人领取成功")
 
         Esc_print(Hwnd)
-        Sleep_print(0.5)
+        wait_and_dismiss(0.5)
 
     # 检测buff小纸人
     if find_and_click_window(Hwnd, "./pic/signin/BUFF小纸人.png", 0.07, "检测到BUFF小纸人", "未检测到BUFF小纸人"):
@@ -251,7 +251,7 @@ def zhirenjiangli(Hwnd):
         print("        INFO-", Matchs, "BUFF纸人领取成功")
 
         Esc_print(Hwnd)
-        Sleep_print(0.5)
+        wait_and_dismiss(0.5)
 
     return 1
 
@@ -289,23 +289,23 @@ def mianfeilibao(Hwnd, Account):
             if Range:
                 print("        INFO-", Matchs, "免费礼包领取成功")
                 Esc_print(Hwnd)
-                Sleep_print(0.5)
+                wait_and_dismiss(0.5)
                 # 返回庭院
                 Esc_print(Hwnd)
-                Sleep_print(0.5)
+                wait_and_dismiss(0.5)
                 Esc_print(Hwnd)
-                Sleep_print(0.5)
+                wait_and_dismiss(0.5)
                 Itface_Host(Hwnd)
                 return 1
             else:
                 print("        INFO-", Matchs, "免费礼包似乎未领取成功")
                 Esc_print(Hwnd)
-                Sleep_print(0.5)
+                wait_and_dismiss(0.5)
                 # 返回庭院
                 Esc_print(Hwnd)
-                Sleep_print(0.5)
+                wait_and_dismiss(0.5)
                 Esc_print(Hwnd)
-                Sleep_print(0.5)
+                wait_and_dismiss(0.5)
                 return 0
     return 0
 
@@ -336,7 +336,7 @@ def youqingdain(Hwnd, Account):
                 Find = find_and_click_window(Hwnd, "./pic/signin/好友.png", 0.05, "进入好友界面", "未检测到好友界面")
                 if Find:
                     current_state = "好友界面"
-                    Sleep_print(2)
+                    wait_and_dismiss(2)
                 else:
                     current_state = "end"
             case "好友界面":
@@ -360,27 +360,27 @@ def youqingdain(Hwnd, Account):
                     current_state = "好友界面"
                     flag_jiwen = 1
                     Esc_print(Hwnd)
-                    Sleep_print(0.5)
+                    wait_and_dismiss(0.5)
             case "祝福界面":
                 find_and_click_window(Hwnd, "./pic/signin/祝福.png", 0.05, "祝福", "未检测到祝福")
-                Sleep_print(1)
+                wait_and_dismiss(1)
                 Find, Matchs = find_match_in_window(Hwnd, "./pic/common/获得奖励.png", 0.05, 0)
                 if Find:
                     print("        INFO-", Matchs, "一键祝福成功")
                     flag_jiwen = 1
                     Esc_print(Hwnd)
-                    Sleep_print(0.5)
+                    wait_and_dismiss(0.5)
                     Esc_print(Hwnd)
-                    Sleep_print(0.5)
+                    wait_and_dismiss(0.5)
                 else:
                     print("一键祝福似乎未成功")
                     Esc_print(Hwnd)
-                    Sleep_print(0.5)
+                    wait_and_dismiss(0.5)
                     Find = find_match_in_window(Hwnd, "./pic/signin/吉闻.png", 0.05, 0)
                     if not Find:
                         print("退出吉闻界面异常")
                         Esc_print(Hwnd)
-                        Sleep_print(0.5)
+                        wait_and_dismiss(0.5)
                     else:
                         print("已正常退出吉闻界面")
                 current_state = "好友界面"
@@ -391,7 +391,7 @@ def youqingdain(Hwnd, Account):
                     print("        INFO-", Matchs, "一键收取成功")
                     flag_youqingdian = 1
                     Esc_print(Hwnd)
-                    Sleep_print(0.5)
+                    wait_and_dismiss(0.5)
                     current_state = "end"
                 else:
                     print("一键收取似乎未成功")
@@ -399,7 +399,7 @@ def youqingdain(Hwnd, Account):
                 if flag_youqingdian and flag_jiwen:
                     # 退至庭院
                     Esc_print(Hwnd)
-                    Sleep_print(0.5)
+                    wait_and_dismiss(0.5)
                     Itface_Host(Hwnd)
                     return 1
     return 0

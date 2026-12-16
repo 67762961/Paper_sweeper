@@ -35,14 +35,14 @@ def _pump(ms):
 
 @pytest.fixture()
 def closer(monkeypatch):
-    """一个只跑 run() 的 CloseEmulatorThread，Lib.close_emulators 换成假实现"""
+    """一个只跑 run() 的 CloseEmulatorThread，Device_Lib.close_emulators 换成假实现"""
     from ui import window as window_module
 
     def fake_close():
         time.sleep(0.4)          # 模拟 MuMuManager 的阻塞
         return {"closed": ["master"], "missing": [], "stuck": []}
 
-    monkeypatch.setattr(window_module.Lib, "close_emulators", fake_close)
+    monkeypatch.setattr(window_module.Device_Lib, "close_emulators", fake_close)
     return window_module.CloseEmulatorThread
 
 
@@ -71,7 +71,7 @@ def test_线程异常不会静默退出(closer, monkeypatch):
     def boom():
         raise OSError("MuMuManager 不见了")
 
-    monkeypatch.setattr(window_module.Lib, "close_emulators", boom)
+    monkeypatch.setattr(window_module.Device_Lib, "close_emulators", boom)
     received = []
     thread = closer()
     thread.close_finished.connect(received.append)
@@ -140,7 +140,7 @@ def test_同步实现会让心跳停摆(closer, monkeypatch):
     heartbeat.start()
 
     try:
-        window_module.Lib.close_emulators()   # 同步调用，阻塞 0.4 秒
+        window_module.Device_Lib.close_emulators()   # 同步调用，阻塞 0.4 秒
         mid_count = len(ticks)
     finally:
         heartbeat.stop()

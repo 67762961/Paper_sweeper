@@ -6,12 +6,12 @@ from libs.Lib import (
     Itface_Host,
     check_lasttime,
     Esc_print,
-    Sleep_print,
     Team_Preset,
     Itface_scroll,
     Itface_explore,
     run_shared_task,
 )
+from libs.Device_Lib import wait_and_dismiss
 from libs.Basic_Lib import (
     find_match_in_window,
     find_and_click_window,
@@ -168,7 +168,7 @@ def Yuhun(Hwnd1, Hwnd2, Account, Fuben, Times):
             Zidongzhandoutubiao = "./pic/thirty/自动战斗图标.png"
             Buff = 0
     for step in range(30):
-        Sleep_print(1)
+        wait_and_dismiss(1)
         match current_state:
             case "御魂装配":
                 for i in range(2):
@@ -284,7 +284,7 @@ def Yuhun(Hwnd1, Hwnd2, Account, Fuben, Times):
                 Itface_Host(Hwnd[0])
                 print("    切换到 ", Account[1], " 账号")
                 Esc_print(Hwnd[1])
-                Sleep_print(1)
+                wait_and_dismiss(1)
                 Find = find_and_click_window(Hwnd[1], "./pic/common/确定.png", 0.03, "点击确定", "未找到确定图标")
                 Itface_Host(Hwnd[1])
                 if Find:
@@ -355,10 +355,10 @@ def Yuhun(Hwnd1, Hwnd2, Account, Fuben, Times):
                     print("        STEP- vvvvv 跳转异常退出界面")
                     current_state = "异常退出"
             case "战斗":
-                Sleep_print(7)
+                wait_and_dismiss(7)
                 find_and_click_window(Hwnd[0], "./pic/thirty/收起频道框.png", 0.05, "点击收起频道框", "未找到收起频道框图标")
                 print("        INFO-", Matchs, "开始等待战斗结束")
-                Sleep_print(30)
+                wait_and_dismiss(30)
                 for Wait in range(120):
                     Range, Match = find_match_in_window(Hwnd[0], "./pic/thirty/取消图标.png", 0.05, 0)
                     if Range:
@@ -372,14 +372,14 @@ def Yuhun(Hwnd1, Hwnd2, Account, Fuben, Times):
                     else:
                         print("        INFO-", Match, "未检测到结束")
                         print("        WAIT- wwwww 等待准备 已等待 {waittime} 分钟".format(waittime=(Wait + 1) * 0.5))
-                        Sleep_print(30)
+                        wait_and_dismiss(30)
                     if Wait == 119:
                         print("        INFO- 等待轮耗尽 尝试再次进入等待轮")
                         current_state = "结束界面"
             case "结束界面":
                 print("    切换到 ", Account[1], " 账号")
                 find_and_click_window(Hwnd[1], "./pic/thirty/取消图标.png", 0.05, "点击取消继续邀请", "未找到取消图标")
-                Sleep_print(1)
+                wait_and_dismiss(1)
                 for i in range(2):
                     print("    切换到 ", Account[i], " 账号")
                     Itface_Host(Hwnd[i])
@@ -402,7 +402,7 @@ def Real_Snake(current_state, Hwnd, Account):
     真蛇
     """
     for step in range(30):
-        Sleep_print(1)
+        wait_and_dismiss(1)
         match current_state:
             case "御魂装配":
                 for i in range(2):
@@ -440,7 +440,7 @@ def Real_Snake(current_state, Hwnd, Account):
                 print("    切换到 ", Account[0], " 账号")
                 find_and_click_window(Hwnd[0], "./pic/thirty/真蛇挑战图标.png", 0.05, "点击真蛇挑战图标", "未找到真蛇挑战图标")
                 find_and_click_window(Hwnd[0], "./pic/common/确定.png", 0.03, "点击确定", "未找到确定图标")
-                Sleep_print(1)
+                wait_and_dismiss(1)
                 Range, Matchs = find_match_in_window(Hwnd[0], "./pic/thirty/邀请好友和寮成员.png", 0.03, 0)
                 if Range:
                     click(Hwnd[1], Range, 1)
@@ -463,13 +463,13 @@ def Real_Snake(current_state, Hwnd, Account):
             case "准备挑战":
                 print("    切换到 ", Account[0], " 账号")
                 find_and_click_window(Hwnd[0], "./pic/thirty/真蛇挑战.png", 0.03, "点击挑战", "未找到挑战图标")
-                Sleep_print(2)
+                wait_and_dismiss(2)
                 print("    切换到 ", Account[1], " 账号")
                 find_and_click_window(Hwnd[1], "./pic/thirty/收起频道框.png", 0.05, "点击收起频道框", "未找到收起频道框图标")
                 for i in range(2):
                     print("    切换到 ", Account[i], " 账号")
                     find_and_click_window(Hwnd[i], "./pic/thirty/真蛇准备.png", 0.03, "点击准备", "未找到准备图标")
-                Sleep_print(1)
+                wait_and_dismiss(1)
                 print("        STEP- vvvvv 跳转战斗阶段")
                 current_state = "战斗阶段"
             case "战斗阶段":
@@ -477,7 +477,7 @@ def Real_Snake(current_state, Hwnd, Account):
                     print("    切换到 ", Account[i], " 账号")
                     find_and_click_window(Hwnd[i], "./pic/thirty/真蛇自动准备.png", 0.03, "点击自动准备", "未找到自动准备图标")
                 print("        INFO- ----- 开始等待战斗")
-                Sleep_print(100)
+                wait_and_dismiss(100)
                 for Wait in range(20):
                     Range, Match = find_match_in_window(Hwnd[0], "./pic/digui/战斗奖励.png", 0.05, 0)
                     if not Range:
@@ -490,13 +490,13 @@ def Real_Snake(current_state, Hwnd, Account):
                     else:
                         print("        INFO-", Match, "未检测到结束")
                         print("        WAIT- wwwww 等待准备 已等待 {waittime} 秒".format(waittime=(Wait * 10 + 100)))
-                        Sleep_print(10)
+                        wait_and_dismiss(10)
             case "收取奖励阶段":
                 for i in range(2):
                     print("    切换到 ", Account[i], " 账号")
                     Find = find_and_click_window(Hwnd[i], "./pic/thirty/真蛇确定.png", 0.05, "点击确定", "未检测到确定图标")
                     if Find:
-                        Sleep_print(10)
+                        wait_and_dismiss(10)
 
                 for i in range(2):
                     print("    切换到 ", Account[i], " 账号")

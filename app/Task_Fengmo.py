@@ -4,10 +4,10 @@ from libs.Lib import (
     Itface_daily,
     check_lasttime,
     Esc_print,
-    Sleep_print,
     run_accounts_task,
     ready_daily,
 )
+from libs.Device_Lib import wait_and_dismiss
 from libs.Basic_Lib import find_match_in_window, find_and_click_window, read_config, write_config
 
 
@@ -33,7 +33,7 @@ def Task_Fengmo(Hwnd, Account):
     Range = find_and_click_window(Hwnd, "./pic/fengmo/逢魔图标.png", 0.05, "点击逢魔图标", "未检测到逢魔图标")
     Range = find_and_click_window(Hwnd, "./pic/courtyard/前往.png", 0.05, "点击前往", "未检测到前往图标")
     if Range:
-        Sleep_print(3)
+        wait_and_dismiss(3)
         # 先点封魔再打boss
         meirifengmo(Hwnd)
         if fengmoboss(Hwnd):
@@ -50,7 +50,7 @@ def meirifengmo(Hwnd):
             break
         else:
             print("        INFO-", Matchs, "未进入逢魔地图界面 等待10s")
-            Sleep_print(10)
+            wait_and_dismiss(10)
 
     # 点四下逢魔
     while True:
@@ -58,7 +58,7 @@ def meirifengmo(Hwnd):
         if Range:
             print("        INFO-", Matchs, "还有逢魔次数")
             find_and_click_window(Hwnd, "./pic/fengmo/现世逢魔.png", 0.07, "点击现世逢魔", "未检测到现世逢魔图标")
-            Sleep_print(2.5)
+            wait_and_dismiss(2.5)
         else:
             print("        INFO-", Matchs, "逢魔次数耗尽")
             break
@@ -70,7 +70,7 @@ def meirifengmo(Hwnd):
             Range, Matchs = find_match_in_window(Hwnd, "./pic/common/获得奖励.png", 0.05, 0)
             if Range:
                 print("        INFO-", Matchs, "逢魔奖励领取成功")
-                Sleep_print(2)
+                wait_and_dismiss(2)
                 Esc_print(Hwnd)
                 break
             else:
@@ -83,7 +83,7 @@ def meirifengmo(Hwnd):
                     break
                 else:
                     print("        INFO-", Matchs, "逢魔奖励未正确领取")
-                    Sleep_print(0.5)
+                    wait_and_dismiss(0.5)
             break
 
 
@@ -92,7 +92,7 @@ def fengmoboss(Hwnd):
     封魔打boss
     """
     # 初始化
-    Sleep_print(1)
+    wait_and_dismiss(1)
     flag_boss = 1
     flag_Ji = True
     found_battle_scene = False
@@ -106,13 +106,13 @@ def fengmoboss(Hwnd):
                 Range = find_and_click_window(Hwnd, "./pic/fengmo/逢魔极.png", 0.05, "点击逢魔-极", "未检测到逢魔-极图标")
                 if Range:
                     flag_boss = 1
-                    Sleep_print(1)
+                    wait_and_dismiss(1)
                     break
             else:
                 # 封魔-极检索失败则转为打首领
                 if find_and_click_window(Hwnd, "./pic/fengmo/首领.png", 0.05, "点击首领", "未检测到首领图标"):
                     flag_boss = 0
-                    Sleep_print(1)
+                    wait_and_dismiss(1)
                     break
 
         # 集结 简化为只识别一次
@@ -122,14 +122,14 @@ def fengmoboss(Hwnd):
             else:
                 Range = find_and_click_window(Hwnd, "./pic/fengmo/集结0.png", 0.05, "点击集结", "未检测到集结图标")
 
-            Sleep_print(1)
+            wait_and_dismiss(1)
 
             if Range:
                 if flag_boss:
                     find_and_click_window(Hwnd, "./pic/fengmo/集结挑战.png", 0.05, "点击集结挑战", "未检测到集结挑战")
                 else:
                     find_and_click_window(Hwnd, "./pic/fengmo/集结挑战1.png", 0.05, "点击集结挑战", "未检测到集结挑战")
-                Sleep_print(3)
+                wait_and_dismiss(3)
                 Range, Matchs = find_match_in_window(Hwnd, "./pic/fengmo/阵容预设.png", 0.05, 0)
                 if Range:
                     print("        INFO-", Matchs, "已经进入备战场景")
@@ -138,7 +138,7 @@ def fengmoboss(Hwnd):
                 else:
                     print("        INFO-", Matchs, "未进入备战场景")
                     Esc_print(Hwnd)
-                    Sleep_print(0.5)
+                    wait_and_dismiss(0.5)
                     p = 0
 
         # 两次寻找封魔-极无果就改换首领

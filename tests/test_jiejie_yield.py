@@ -17,7 +17,7 @@ import cv2
 import numpy as np
 import pytest
 
-from libs import Lib, Basic_Lib
+from libs import Basic_Lib, Device_Lib
 
 
 # ---------------------------------------------------------------- 拼图工具
@@ -98,27 +98,27 @@ def _make_panel(exp_value, yield_value, width=600, height=400):
 def test_reads_yield_from_last_line():
     """两行数字时读下面那行，不能把式神经验当成收益"""
     panel = _make_panel(exp_value=23520, yield_value=118)
-    assert Lib.jiejie_read_yield(panel) == 118
+    assert Device_Lib.jiejie_read_yield(panel) == 118
 
 
 @pytest.mark.parametrize("value", [42, 50, 59, 67, 76, 118, 134, 151])
 def test_reads_each_known_yield_value(value):
     """收益表里出现过的值都要能读出来（含四星太鼓的 42、四星斗鱼的 50）"""
     panel = _make_panel(exp_value=23520, yield_value=value)
-    assert Lib.jiejie_read_yield(panel) == value
+    assert Device_Lib.jiejie_read_yield(panel) == value
 
 
 @pytest.mark.parametrize("value", [10, 99, 100, 202, 999])
 def test_reads_arbitrary_values(value):
     """逐位识别对任意数值成立，不依赖「预先知道的 7 个值」"""
     panel = _make_panel(exp_value=6720, yield_value=value)
-    assert Lib.jiejie_read_yield(panel) == value
+    assert Device_Lib.jiejie_read_yield(panel) == value
 
 
 def test_long_experience_number_does_not_leak():
     """式神经验是 5 位数，不能被当成收益读出来"""
     panel = _make_panel(exp_value=13440, yield_value=42)
-    assert Lib.jiejie_read_yield(panel) == 42
+    assert Device_Lib.jiejie_read_yield(panel) == 42
 
 
 # ------------------------------------------------------------ 认不出时
@@ -127,14 +127,14 @@ def test_long_experience_number_does_not_leak():
 def test_blank_image_returns_none():
     """空白画面没有任何字形，必须返回 None 而不是 0"""
     blank = np.full((400, 600, 3), (182, 192, 200), dtype=np.uint8)
-    assert Lib.jiejie_read_yield(blank) is None
+    assert Device_Lib.jiejie_read_yield(blank) is None
 
 
 def test_single_line_returns_none():
     """只有一行数字时结构不对，返回 None（宁可漏也不猜）"""
     canvas = np.full((400, 600, 3), (182, 192, 200), dtype=np.uint8)
     _draw_digits(canvas, 250, 560, "118")
-    assert Lib.jiejie_read_yield(canvas) is None
+    assert Device_Lib.jiejie_read_yield(canvas) is None
 
 
 def test_unknown_glyph_returns_none():
@@ -143,13 +143,13 @@ def test_unknown_glyph_returns_none():
     # 把收益行的最后一个数字涂成一个方块（既不像 0~9 任何一个）
     h, w = panel.shape[0:2]
     panel[h - 120:h - 120 + GLYPH_H, w - 60:w - 40] = 60
-    assert Lib.jiejie_read_yield(panel) is None
+    assert Device_Lib.jiejie_read_yield(panel) is None
 
 
 def test_box_out_of_range_returns_none():
     """裁剪区落在画面外时不抛异常，返回 None"""
     panel = _make_panel(exp_value=23520, yield_value=118)
-    assert Lib.jiejie_read_yield(panel, Box=(5000, 5000, 100, 100)) is None
+    assert Device_Lib.jiejie_read_yield(panel, box=(5000, 5000, 100, 100)) is None
 
 
 # ------------------------------------------------------- 右对齐与切段
