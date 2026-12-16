@@ -13,7 +13,7 @@ import os
 
 import pytest
 
-from libs import Lib
+from libs import Lib, Basic_Lib
 
 GOOD_CONTENT = (
     "master:\n"
@@ -73,7 +73,7 @@ def test_corrupt_config_logs_backup_path(tmp_config_dir, capsys, tmp_state_dir):
 
 def test_healthy_config_is_not_backed_up(tmp_config_dir, tmp_state_dir):
     """配置正常时不应产生任何备份文件"""
-    Lib.write_config("./state/Last_times.yml", {"master": {"邮件领取": "2026-10-19 08:00:00"}})
+    Basic_Lib.write_config("./state/Last_times.yml", {"master": {"邮件领取": "2026-10-19 08:00:00"}})
 
     Lib.check_lasttime("master", "邮件领取")
 
@@ -92,7 +92,7 @@ def test_empty_file_is_not_treated_as_corrupt(tmp_config_dir, tmp_state_dir):
 
 def test_broken_time_string_is_not_treated_as_corrupt(tmp_config_dir, tmp_state_dir):
     """单个时间值写错属于「值非法」，不是「文件损坏」，不应备份整份文件"""
-    Lib.write_config("./state/Last_times.yml", {"master": {"邮件领取": "不是时间"}})
+    Basic_Lib.write_config("./state/Last_times.yml", {"master": {"邮件领取": "不是时间"}})
 
     moment = Lib.check_lasttime("master", "邮件领取")
 
@@ -118,7 +118,7 @@ def test_backup_failure_still_returns_initial_value(tmp_config_dir, monkeypatch,
 
 def test_no_bare_except_remains():
     """check_lasttime 里不允许再出现裸 except（会吞掉 KeyboardInterrupt 等）"""
-    source = open(Lib.__file__, encoding="utf-8").read()
+    source = open(Basic_Lib.__file__, encoding="utf-8").read()
     assert "except:" not in source, "libs/Lib.py 中仍有裸 except"
 
 
@@ -127,9 +127,9 @@ def test_config_can_be_reused_after_reset(tmp_config_dir, tmp_state_dir):
     (tmp_state_dir / "Last_times.yml").write_text(BROKEN_CONTENT, encoding="utf-8")
     Lib.check_lasttime("master", "邮件领取")
 
-    data = Lib.read_config("./state/Last_times.yml")
+    data = Basic_Lib.read_config("./state/Last_times.yml")
     data["master"]["邮件领取"] = "2026-10-21 08:00:00"
-    Lib.write_config("./state/Last_times.yml", data)
+    Basic_Lib.write_config("./state/Last_times.yml", data)
 
     moment = Lib.check_lasttime("master", "邮件领取")
     assert moment.strftime("%Y-%m-%d %H:%M:%S") == "2026-10-21 08:00:00"

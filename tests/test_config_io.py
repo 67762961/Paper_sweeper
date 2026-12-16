@@ -14,7 +14,7 @@ import json
 
 import pytest
 
-from libs import Lib
+from libs import Lib, Basic_Lib
 from app import main
 from ui import prefs
 
@@ -134,9 +134,9 @@ def test_check_lasttime_returns_written_time(tmp_config_dir, tmp_state_dir):
     assert first.year == 2000
 
     # 手工写入一个时间，再次读取应返回它
-    data = Lib.read_config("./state/Last_times.yml")
+    data = Basic_Lib.read_config("./state/Last_times.yml")
     data["master"]["邮件领取"] = "2026-10-19 08:30:00"
-    Lib.write_config("./state/Last_times.yml", data)
+    Basic_Lib.write_config("./state/Last_times.yml", data)
 
     moment = Lib.check_lasttime("master", "邮件领取")
     assert moment.strftime("%Y-%m-%d %H:%M:%S") == "2026-10-19 08:30:00"
@@ -145,9 +145,9 @@ def test_check_lasttime_returns_written_time(tmp_config_dir, tmp_state_dir):
 def test_check_lasttime_recovers_from_broken_time(tmp_config_dir, tmp_state_dir):
     """时间字符串非法时重置为初始值，不能抛异常"""
     Lib.check_lasttime("master", "邮件领取")
-    data = Lib.read_config("./state/Last_times.yml")
+    data = Basic_Lib.read_config("./state/Last_times.yml")
     data["master"]["邮件领取"] = "不是时间"
-    Lib.write_config("./state/Last_times.yml", data)
+    Basic_Lib.write_config("./state/Last_times.yml", data)
 
     moment = Lib.check_lasttime("master", "邮件领取")
     assert moment.year == 2000
@@ -167,7 +167,7 @@ def test_check_lasttime_recovers_from_broken_yaml(tmp_config_dir, tmp_state_dir)
 
 def test_read_accounts_keeps_file_order(tmp_config_dir):
     data = {"slaves": {"邮件领取": "2026-10-19 08:00:00"}, "master": {"邮件领取": "2026-10-19 09:00:00"}}
-    Lib.write_config("./state/Last_times.yml", data)
+    Basic_Lib.write_config("./state/Last_times.yml", data)
     assert Lib.read_accounts() == ["slaves", "master"]
 
 
@@ -179,20 +179,20 @@ def test_read_accounts_empty_when_missing(tmp_config_dir):
 
 
 def test_read_config_missing_returns_empty_dict(tmp_config_dir):
-    assert Lib.read_config("./config/不存在.yml") == {}
+    assert Basic_Lib.read_config("./config/不存在.yml") == {}
 
 
 def test_write_config_then_read(tmp_config_dir):
     payload = {"启动项": {"master": {"启动命令": "test.exe"}}, "结界突破": {"master": {"退出次数": 3}}}
-    Lib.write_config("./config/Setting.yml", payload)
-    loaded = Lib.read_config("./config/Setting.yml")
+    Basic_Lib.write_config("./config/Setting.yml", payload)
+    loaded = Basic_Lib.read_config("./config/Setting.yml")
     assert loaded["结界突破"]["master"]["退出次数"] == 3
     assert loaded["启动项"]["master"]["启动命令"] == "test.exe"
 
 
 def test_write_config_is_utf8(tmp_config_dir):
     """中文配置必须按 UTF-8 落盘，不能写成 GBK 或带 BOM"""
-    Lib.write_config("./config/Setting.yml", {"寮三十": {"主账号": "master"}})
+    Basic_Lib.write_config("./config/Setting.yml", {"寮三十": {"主账号": "master"}})
     raw = (tmp_config_dir / "Setting.yml").read_bytes()
     assert not raw.startswith(b"\xef\xbb\xbf"), "配置文件不应带 BOM"
     assert "寮三十".encode("utf-8") in raw
@@ -200,7 +200,7 @@ def test_write_config_is_utf8(tmp_config_dir):
 
 def test_write_config_preserves_indent_style(tmp_config_dir):
     """写回时保持 2 空格缩进 + 序列 4 空格偏移（与仓库现有配置一致）"""
-    Lib.write_config("./config/Setting.yml", {"副本": ["魂虚", "魂海"]})
+    Basic_Lib.write_config("./config/Setting.yml", {"副本": ["魂虚", "魂海"]})
     text = (tmp_config_dir / "Setting.yml").read_text(encoding="utf-8")
     assert "\r\n" not in text or text.count("\n") > 0  # 只要求可读，行尾由 .gitattributes 管
     assert "魂虚" in text
@@ -215,14 +215,14 @@ def test_read_completions_missing_file(tmp_config_dir):
 
 def test_read_completions_parses_times(tmp_config_dir):
     data = {"master": {"邮件领取": "2026-10-19 08:30:00", "坏值": "不是时间"}}
-    Lib.write_config("./state/Last_times.yml", data)
+    Basic_Lib.write_config("./state/Last_times.yml", data)
     completions = main.read_completions()
     assert completions["master"]["邮件领取"].hour == 8
     assert "坏值" not in completions["master"], "无法解析的时间应被跳过"
 
 
 def test_read_completions_skips_non_mapping_account(tmp_config_dir):
-    Lib.write_config("./state/Last_times.yml", {"master": "坏了"})
+    Basic_Lib.write_config("./state/Last_times.yml", {"master": "坏了"})
     assert main.read_completions() == {}
 
 
@@ -232,7 +232,7 @@ def test_entry_done_today_all_keys_present(tmp_config_dir):
         "master": {"邮件领取": f"{today} 08:00:00"},
         "slaves": {"邮件领取": f"{today} 09:00:00"},
     }
-    Lib.write_config("./state/Last_times.yml", data)
+    Basic_Lib.write_config("./state/Last_times.yml", data)
     entry = main.get_task("signin")
     # signin 有 5 个状态键，只写了 1 个 → 未完成
     assert main.entry_done_today(entry) is False
@@ -247,7 +247,7 @@ def test_entry_done_today_complete(tmp_config_dir):
         account: {key: f"{today} 08:00:00" for key in entry.check_keys}
         for account in ("master", "slaves")
     }
-    Lib.write_config("./state/Last_times.yml", data)
+    Basic_Lib.write_config("./state/Last_times.yml", data)
     assert main.entry_done_today(entry) is True
 
 
@@ -257,7 +257,7 @@ def test_entry_done_today_yesterday_is_not_done(tmp_config_dir):
     yesterday = (datetime.date.today() - datetime.timedelta(days=1)).strftime("%Y-%m-%d")
     entry = main.get_task("digui")
     data = {account: {key: f"{yesterday} 08:00:00" for key in entry.check_keys} for account in ("master",)}
-    Lib.write_config("./state/Last_times.yml", data)
+    Basic_Lib.write_config("./state/Last_times.yml", data)
     assert main.entry_done_today(entry) is False
 
 
@@ -266,25 +266,25 @@ def test_latest_completion_picks_newest(tmp_config_dir):
         "master": {"寮三十": "2026-10-19 08:00:00"},
         "slaves": {"寮三十": "2026-10-19 10:00:00"},
     }
-    Lib.write_config("./state/Last_times.yml", data)
+    Basic_Lib.write_config("./state/Last_times.yml", data)
     entry = main.get_task("thirty")
     latest = main.latest_completion(entry)
     assert latest.hour == 10
 
 
 def test_latest_completion_none_when_absent(tmp_config_dir):
-    Lib.write_config("./state/Last_times.yml", {"master": {}})
+    Basic_Lib.write_config("./state/Last_times.yml", {"master": {}})
     assert main.latest_completion(main.get_task("digui")) is None
 
 
 def test_completion_snapshot_and_advanced(tmp_config_dir):
     import datetime
 
-    Lib.write_config("./state/Last_times.yml", {"master": {"寮三十": "2026-10-19 08:00:00"}})
+    Basic_Lib.write_config("./state/Last_times.yml", {"master": {"寮三十": "2026-10-19 08:00:00"}})
     before = main.completion_snapshot()
 
     later = datetime.datetime(2026, 10, 19, 12, 0, 0).strftime("%Y-%m-%d %H:%M:%S")
-    Lib.write_config("./state/Last_times.yml", {"master": {"寮三十": later}})
+    Basic_Lib.write_config("./state/Last_times.yml", {"master": {"寮三十": later}})
     after = main.completion_snapshot()
 
     advanced = main.completion_advanced(before, after)

@@ -16,7 +16,7 @@ from qfluentwidgets import (
 )
 
 import runtime
-from libs import Lib
+from libs import Lib, Basic_Lib
 from app.main import (
     Full_operation,
     Single_operation,
@@ -436,7 +436,7 @@ class MainWindow(MSFluentWindow):
         # 注销/关机会立刻结束本进程，先把界面刷出去，至少让日志留在屏幕上
         QApplication.processEvents()
 
-        if Lib.power_action(action):
+        if Basic_Lib.power_action(action):
             return
 
         self.right_panel.append_separator(f"完成动作：{label}请求失败")

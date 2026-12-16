@@ -13,7 +13,7 @@ import os
 
 import pytest
 
-from libs import Lib
+from libs import Lib, Basic_Lib
 from app import main
 
 
@@ -23,36 +23,36 @@ BROKEN_YAML = "master:\n  邮件领取: [未闭合\n"
 
 
 def test_read_config_missing_file_returns_empty(tmp_config_dir):
-    assert Lib.read_config("./config/不存在.yml") == {}
+    assert Basic_Lib.read_config("./config/不存在.yml") == {}
 
 
 def test_read_config_broken_yaml_returns_empty(tmp_config_dir):
     """坏 YAML 不能让 GUI 启动崩溃，应返回空字典"""
     (tmp_config_dir / "Setting.yml").write_text(BROKEN_YAML, encoding="utf-8")
-    assert Lib.read_config("./config/Setting.yml") == {}
+    assert Basic_Lib.read_config("./config/Setting.yml") == {}
 
 
 def test_read_config_empty_file_returns_empty(tmp_config_dir):
     """空文件解析结果是 None，必须归一成 {}，否则 read_accounts 会对 None 取键"""
     (tmp_config_dir / "Last_times.yml").write_text("", encoding="utf-8")
-    assert Lib.read_config("./state/Last_times.yml") == {}
+    assert Basic_Lib.read_config("./state/Last_times.yml") == {}
 
 
 def test_read_config_invalid_utf8_returns_empty(tmp_config_dir):
     """非法 UTF-8 字节（比如被别的编码覆盖）也不能抛异常"""
     (tmp_config_dir / "Setting.yml").write_bytes(b"\xff\xfe\x00broken")
-    assert Lib.read_config("./config/Setting.yml") == {}
+    assert Basic_Lib.read_config("./config/Setting.yml") == {}
 
 
 def test_read_config_valid_content_still_works(tmp_config_dir):
-    Lib.write_config("./config/Setting.yml", {"键": {"子键": 1}})
-    assert Lib.read_config("./config/Setting.yml")["键"]["子键"] == 1
+    Basic_Lib.write_config("./config/Setting.yml", {"键": {"子键": 1}})
+    assert Basic_Lib.read_config("./config/Setting.yml")["键"]["子键"] == 1
 
 
 def test_read_config_logs_reason(tmp_config_dir, capsys):
     """失败时必须留下可追溯的日志，而不是悄悄返回空字典"""
     (tmp_config_dir / "Setting.yml").write_text(BROKEN_YAML, encoding="utf-8")
-    Lib.read_config("./config/Setting.yml")
+    Basic_Lib.read_config("./config/Setting.yml")
     output = capsys.readouterr().out
     assert "INFO-" in output
     assert "Setting.yml" in output

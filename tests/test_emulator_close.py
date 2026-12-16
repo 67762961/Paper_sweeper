@@ -12,7 +12,7 @@ import os
 
 import pytest
 
-from libs import Lib
+from libs import Lib, Basic_Lib
 import paths
 
 
@@ -20,7 +20,7 @@ import paths
 
 
 def test_controlled_accounts_只取启动项里登记的账号(tmp_config_dir):
-    Lib.write_config(
+    Basic_Lib.write_config(
         paths.SETTING,
         {"启动项": {"master": {"启动命令": "a.exe -v 0"}, "slaves": {"启动命令": "b.exe -v 1"}}},
     )
@@ -29,7 +29,7 @@ def test_controlled_accounts_只取启动项里登记的账号(tmp_config_dir):
 
 
 def test_controlled_accounts_没有启动项时返回空列表(tmp_config_dir):
-    Lib.write_config(paths.SETTING, {"结界突破": {"master": {"退出次数": 3}}})
+    Basic_Lib.write_config(paths.SETTING, {"结界突破": {"master": {"退出次数": 3}}})
 
     assert Lib.controlled_accounts() == []
 
@@ -40,13 +40,13 @@ def test_controlled_accounts_文件缺失时返回空列表(tmp_config_dir):
 
 
 def test_controlled_accounts_启动项格式异常时返回空列表(tmp_config_dir):
-    Lib.write_config(paths.SETTING, {"启动项": "这不是字典"})
+    Basic_Lib.write_config(paths.SETTING, {"启动项": "这不是字典"})
 
     assert Lib.controlled_accounts() == []
 
 
 def test_launch_commands_跳过缺少启动命令的账号(tmp_config_dir):
-    Lib.write_config(
+    Basic_Lib.write_config(
         paths.SETTING,
         {"启动项": {"master": {"启动命令": "a.exe -v 0"}, "broken": {"其它键": 1}}},
     )
@@ -154,7 +154,7 @@ def test_find_mumu_manager_支持配置里显式指定(tmp_path, tmp_config_dir)
     auto.write_bytes(b"")
     manual = tmp_path / "别处的MuMuManager.exe"
     manual.write_bytes(b"")
-    Lib.write_config(
+    Basic_Lib.write_config(
         paths.SETTING,
         {
             "启动项": {"master": {"启动命令": f'"{nx_dir / "MuMuNxMain.exe"}" -v 0'}},
@@ -170,7 +170,7 @@ def test_find_mumu_manager_显式指定但文件不存在时回落推导(tmp_pat
     nx_dir.mkdir()
     auto = nx_dir / "MuMuManager.exe"
     auto.write_bytes(b"")
-    Lib.write_config(
+    Basic_Lib.write_config(
         paths.SETTING,
         {
             "启动项": {"master": {"启动命令": f'"{nx_dir / "MuMuNxMain.exe"}" -v 0'}},
@@ -262,7 +262,7 @@ def test_run_manager_进程起不来时返回False(monkeypatch):
 
 
 def test_close_emulators_一个都没开时只报missing(monkeypatch, tmp_config_dir):
-    Lib.write_config(
+    Basic_Lib.write_config(
         paths.SETTING,
         {"启动项": {"master": {"启动命令": "a.exe -v 0"}, "slaves": {"启动命令": "b.exe -v 1"}}},
     )
@@ -276,7 +276,7 @@ def test_close_emulators_一个都没开时只报missing(monkeypatch, tmp_config
 
 
 def test_close_emulators_没有受控账号时不做事(monkeypatch, tmp_config_dir):
-    Lib.write_config(paths.SETTING, {})
+    Basic_Lib.write_config(paths.SETTING, {})
     monkeypatch.setattr(
         Lib, "find_windows_silent", lambda account: pytest.fail("不该枚举窗口")
     )
@@ -287,7 +287,7 @@ def test_close_emulators_没有受控账号时不做事(monkeypatch, tmp_config_
 
 
 def test_close_emulators_窗口被关掉后记为closed(monkeypatch, tmp_config_dir):
-    Lib.write_config(paths.SETTING, {"启动项": {"master": {"启动命令": "a.exe -v 0"}}})
+    Basic_Lib.write_config(paths.SETTING, {"启动项": {"master": {"启动命令": "a.exe -v 0"}}})
 
     # 调用顺序：①关闭前枚举（在跑）→ ②发 WM_CLOSE 前枚举（还在）→ ③复查（已关）
     state = {"calls": 0}
@@ -307,7 +307,7 @@ def test_close_emulators_窗口被关掉后记为closed(monkeypatch, tmp_config_
 
 
 def test_close_emulators_窗口仍在时记为stuck(monkeypatch, tmp_config_dir):
-    Lib.write_config(paths.SETTING, {"启动项": {"master": {"启动命令": "a.exe -v 0"}}})
+    Basic_Lib.write_config(paths.SETTING, {"启动项": {"master": {"启动命令": "a.exe -v 0"}}})
     monkeypatch.setattr(Lib, "find_windows_silent", lambda account: 1234)
     monkeypatch.setattr(Lib, "find_mumu_manager", lambda *a, **k: None)
     monkeypatch.setattr(Lib.win32gui, "PostMessage", lambda *a: None)
@@ -320,7 +320,7 @@ def test_close_emulators_窗口仍在时记为stuck(monkeypatch, tmp_config_dir)
 
 def test_close_emulators_找不到MuMuManager时仍然发WM_CLOSE(monkeypatch, tmp_config_dir):
     """降级路径：没有 MuMuManager 也必须能关掉窗口"""
-    Lib.write_config(paths.SETTING, {"启动项": {"master": {"启动命令": "a.exe -v 0"}}})
+    Basic_Lib.write_config(paths.SETTING, {"启动项": {"master": {"启动命令": "a.exe -v 0"}}})
     posted = []
     state = {"calls": 0}
 
@@ -340,7 +340,7 @@ def test_close_emulators_找不到MuMuManager时仍然发WM_CLOSE(monkeypatch, t
 
 def test_close_emulators_有关闭模拟器能力时不会去启动游戏(monkeypatch, tmp_config_dir):
     """回归保护：关闭流程绝不能走到 Find_windows（它会启动游戏）"""
-    Lib.write_config(paths.SETTING, {"启动项": {"master": {"启动命令": "a.exe -v 0"}}})
+    Basic_Lib.write_config(paths.SETTING, {"启动项": {"master": {"启动命令": "a.exe -v 0"}}})
     monkeypatch.setattr(Lib, "find_windows_silent", lambda account: None)
 
     def forbidden(*args, **kwargs):
@@ -354,7 +354,7 @@ def test_close_emulators_有关闭模拟器能力时不会去启动游戏(monkey
 
 def test_close_emulators_不关未登记的窗口(monkeypatch, tmp_config_dir):
     """只登记了 master，即使系统里有别的窗口也不该被碰"""
-    Lib.write_config(paths.SETTING, {"启动项": {"master": {"启动命令": "a.exe -v 0"}}})
+    Basic_Lib.write_config(paths.SETTING, {"启动项": {"master": {"启动命令": "a.exe -v 0"}}})
     queried = []
 
     def fake_find(account):
@@ -409,12 +409,12 @@ def fake_power(monkeypatch):
         kernel32 = FakeKernel32()
 
     monkeypatch.setattr(Lib.ctypes, "windll", FakeWindll())
-    monkeypatch.setattr(Lib, "_enable_shutdown_privilege", lambda: True)
+    monkeypatch.setattr(Basic_Lib, "_enable_shutdown_privilege", lambda: True)
     return rec
 
 
 def test_power_action_睡眠走SetSuspendState(fake_power):
-    assert Lib.power_action("sleep") is True
+    assert Basic_Lib.power_action("sleep") is True
 
     assert fake_power.suspend_calls == [(False, False, False)]
     assert fake_power.exit_calls == []
@@ -422,33 +422,33 @@ def test_power_action_睡眠走SetSuspendState(fake_power):
 
 def test_power_action_睡眠不是休眠(fake_power):
     """第一个参数必须是 False，True 会变成休眠"""
-    Lib.power_action("sleep")
+    Basic_Lib.power_action("sleep")
 
     assert fake_power.suspend_calls[0][0] is False
 
 
 def test_power_action_注销走ExitWindowsEx_logoff(fake_power):
-    assert Lib.power_action("logoff") is True
+    assert Basic_Lib.power_action("logoff") is True
 
-    assert fake_power.exit_calls == [(Lib._EWX_LOGOFF, 0)]
+    assert fake_power.exit_calls == [(Basic_Lib._EWX_LOGOFF, 0)]
     assert fake_power.suspend_calls == []
 
 
 def test_power_action_关机走ExitWindowsEx_poweroff(fake_power):
-    assert Lib.power_action("shutdown") is True
+    assert Basic_Lib.power_action("shutdown") is True
 
-    assert fake_power.exit_calls == [(Lib._EWX_POWEROFF, 0)]
+    assert fake_power.exit_calls == [(Basic_Lib._EWX_POWEROFF, 0)]
 
 
 def test_power_action_关机标志不是注销标志():
     """EWX_POWEROFF 才是真正切断电源；EWX_SHUTDOWN 只做到「可安全断电」"""
-    assert Lib._EWX_POWEROFF == 0x00000008
-    assert Lib._EWX_LOGOFF == 0x00000000
+    assert Basic_Lib._EWX_POWEROFF == 0x00000008
+    assert Basic_Lib._EWX_LOGOFF == 0x00000000
 
 
 def test_power_action_不加强制标志(fake_power):
     """按用户要求不加 EWX_FORCEIFHUNG，避免杀掉未保存的工作"""
-    Lib.power_action("shutdown")
+    Basic_Lib.power_action("shutdown")
 
     flag, reserved = fake_power.exit_calls[0]
     assert flag & 0x10 == 0    # EWX_FORCE
@@ -457,16 +457,16 @@ def test_power_action_不加强制标志(fake_power):
 
 
 def test_power_action_未知动作直接返回False(fake_power):
-    assert Lib.power_action("hibernate") is False
-    assert Lib.power_action("") is False
+    assert Basic_Lib.power_action("hibernate") is False
+    assert Basic_Lib.power_action("") is False
     assert fake_power.suspend_calls == []
     assert fake_power.exit_calls == []
 
 
 def test_power_action_特权启用失败时不调用API(fake_power, monkeypatch):
-    monkeypatch.setattr(Lib, "_enable_shutdown_privilege", lambda: False)
+    monkeypatch.setattr(Basic_Lib, "_enable_shutdown_privilege", lambda: False)
 
-    assert Lib.power_action("sleep") is False
+    assert Basic_Lib.power_action("sleep") is False
     assert fake_power.suspend_calls == []
     assert fake_power.exit_calls == []
 
@@ -474,7 +474,7 @@ def test_power_action_特权启用失败时不调用API(fake_power, monkeypatch)
 def test_power_action_API返回0视为失败(fake_power):
     fake_power.suspend_result = False
 
-    assert Lib.power_action("sleep") is False
+    assert Basic_Lib.power_action("sleep") is False
 
 
 def test_power_action_调用抛异常时返回False(monkeypatch):
@@ -487,12 +487,12 @@ def test_power_action_调用抛异常时返回False(monkeypatch):
         kernel32 = type("K", (), {"GetLastError": staticmethod(lambda: 0)})()
 
     monkeypatch.setattr(Lib.ctypes, "windll", FakeWindll())
-    monkeypatch.setattr(Lib, "_enable_shutdown_privilege", lambda: True)
+    monkeypatch.setattr(Basic_Lib, "_enable_shutdown_privilege", lambda: True)
 
-    assert Lib.power_action("sleep") is False
-    assert Lib.power_action("logoff") is False
+    assert Basic_Lib.power_action("sleep") is False
+    assert Basic_Lib.power_action("logoff") is False
 
 
 def test_power_action_常量表完整():
-    assert Lib.POWER_ACTIONS == ("logoff", "sleep", "shutdown")
+    assert Basic_Lib.POWER_ACTIONS == ("logoff", "sleep", "shutdown")
 

@@ -28,7 +28,7 @@ PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
-from libs import Lib
+from libs import Basic_Lib
 import paths  # noqa: E402
 
 
@@ -59,21 +59,21 @@ def test_stop_requested_consumes_runtime_flag():
     runtime = importlib.import_module("runtime")
     original = runtime.stop_thread
     try:
-        Lib.reset_stop()
+        Basic_Lib.reset_stop()
         runtime.stop_thread = True
-        assert Lib.stop_requested() is True
+        assert Basic_Lib.stop_requested() is True
 
         runtime.stop_thread = False
-        Lib.reset_stop()
-        assert Lib.stop_requested() is False
+        Basic_Lib.reset_stop()
+        assert Basic_Lib.stop_requested() is False
     finally:
         runtime.stop_thread = original
-        Lib.reset_stop()
+        Basic_Lib.reset_stop()
 
 
 def test_stop_requested_works_without_runtime_module(monkeypatch):
     """runtime 缺失时按「未请求」处理，不能抛异常"""
-    Lib.reset_stop()
+    Basic_Lib.reset_stop()
     real_import = __builtins__["__import__"] if isinstance(__builtins__, dict) else __builtins__.__import__
 
     def fake_import(name, *args, **kwargs):
@@ -82,7 +82,7 @@ def test_stop_requested_works_without_runtime_module(monkeypatch):
         return real_import(name, *args, **kwargs)
 
     monkeypatch.setattr("builtins.__import__", fake_import)
-    assert Lib.stop_requested() is False
+    assert Basic_Lib.stop_requested() is False
 
 
 # ------------------------------------------------- 源码里不应再有旧引用

@@ -78,10 +78,10 @@ class FakeList:
         """一次匹配一个位置：末尾空白格 / 寄养列表本身"""
         name = models[0][0]
         if name == "末尾":
-            return [("末尾", [[0, 0], [1, 1]], "0.000")] if self.ended[self.screen_index] else []
+            return [("末尾", [[0, 0], [1, 1]], 0.0)] if self.ended[self.screen_index] else []
         if name == "列表":
             self.list_looks += 1
-            return [("列表", self.LIST_BOX, "0.000")]
+            return [("列表", self.LIST_BOX, 0.0)]
         return []
 
     def match_all(self, Img, Model_path, Threshold, max_matches=10):
@@ -104,7 +104,7 @@ class FakeList:
         rows = []
         for i, (name, _value) in enumerate(self.screens[self.screen_index]):
             if name in card_names:
-                rows.append((name, [[0, 40 * i], [100, 40 * i + 30]], "0.010"))
+                rows.append((name, [[0, 40 * i], [100, 40 * i + 30]], 0.01))
         return rows
 
     def recheck(self, Img, row, priority_cards):
@@ -182,16 +182,16 @@ def fake(monkeypatch):
 
     def build(screens, ended=None, flip=None):
         env = FakeList(screens, ended, flip)
-        monkeypatch.setattr(Task, "Screenshot_window", env.screenshot)
-        monkeypatch.setattr(Task, "Match_models_in_image", env.match_one)
-        monkeypatch.setattr(Task, "Match_models_in_image_all", env.match_all)
-        monkeypatch.setattr(Task, "Match_models_rows", env.match_rows)
+        monkeypatch.setattr(Task, "screenshot_window", env.screenshot)
+        monkeypatch.setattr(Task, "match_models_in_image", env.match_one)
+        monkeypatch.setattr(Task, "match_models_in_image_all", env.match_all)
+        monkeypatch.setattr(Task, "match_models_rows", env.match_rows)
         monkeypatch.setattr(Task, "Jiyang_row_type", env.recheck)
         monkeypatch.setattr(Task, "jiejie_read_yield", env.read_yield)
-        monkeypatch.setattr(Task, "Scroll_print", env.scroll)
-        monkeypatch.setattr(Task, "Move_to_range", env.move)
-        monkeypatch.setattr(Task, "Click", env.click)
-        monkeypatch.setattr(Task, "Sleep_quiet", env.sleep)
+        monkeypatch.setattr(Task, "scroll_wheel", env.scroll)
+        monkeypatch.setattr(Task, "move_to_range", env.move)
+        monkeypatch.setattr(Task, "click", env.click)
+        monkeypatch.setattr(Task, "sleep_quietly", env.sleep)
         return env
 
     return build
@@ -975,9 +975,9 @@ def test_row_type_crops_around_row(monkeypatch):
         seen["shape"] = Img.shape
         seen["offset"] = origin_offset
         # 裁切块里的坐标是相对的：这一行在裁切块里 y 约 12（原图 40，裁切从 28 开始）
-        return [("六星太鼓", [[0, 12], [100, 42]], "0.010")]
+        return [("六星太鼓", [[0, 12], [100, 42]], 0.01)]
 
-    monkeypatch.setattr(Task, "Match_models_rows", fake_rows)
+    monkeypatch.setattr(Task, "match_models_rows", fake_rows)
     img = np.zeros((300, 400, 3), dtype=np.uint8)
     row = [[10, 40], [110, 70]]
 
@@ -991,7 +991,7 @@ def test_row_type_crops_around_row(monkeypatch):
 
 def test_row_type_returns_none_when_no_match(monkeypatch):
     """那一带已经认不出卡时返回 None，调用方据此跳过这一行"""
-    monkeypatch.setattr(Task, "Match_models_rows", lambda *a, **k: [])
+    monkeypatch.setattr(Task, "match_models_rows", lambda *a, **k: [])
     img = np.zeros((300, 400, 3), dtype=np.uint8)
 
     assert Task.Jiyang_row_type(img, [[10, 40], [110, 70]], PRIORITY) is None
@@ -999,8 +999,8 @@ def test_row_type_returns_none_when_no_match(monkeypatch):
 
 def test_row_type_rejects_far_row(monkeypatch):
     """裁切块边缘带进来的邻行不能冒充原行：偏离超过一行高就当认不出"""
-    monkeypatch.setattr(Task, "Match_models_rows",
-                        lambda *a, **k: [("六星太鼓", [[0, 60], [100, 90]], "0.010")])
+    monkeypatch.setattr(Task, "match_models_rows",
+                        lambda *a, **k: [("六星太鼓", [[0, 60], [100, 90]], 0.01)])
     img = np.zeros((300, 400, 3), dtype=np.uint8)
     row = [[10, 40], [110, 70]]      # 原行中心 y=55，裁切后邻行中心 28+75=103
 
@@ -1018,7 +1018,7 @@ def _stub_find_click(monkeypatch, found):
         calls.append(Model_path)
         return found.get(Model_path, False)
 
-    monkeypatch.setattr(Task, "Find_Click_windows", fake_click)
+    monkeypatch.setattr(Task, "find_and_click_window", fake_click)
     return calls
 
 

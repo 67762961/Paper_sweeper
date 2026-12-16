@@ -18,7 +18,7 @@ import os
 
 import pytest
 
-from libs import Lib
+from libs import Lib, Basic_Lib
 from app import main
 import paths
 from ui import prefs
@@ -132,7 +132,7 @@ def test_check_lasttime_reads_migrated_history(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     os.makedirs("config")
     # 用 write_config 造旧文件，与真实写盘格式一致（时间值带引号，读回来是字符串）
-    Lib.write_config(
+    Basic_Lib.write_config(
         os.path.join("config", "Last_times.yml"),
         {"master": {"邮件领取": "2026-10-19 08:30:00"}},
     )
@@ -145,7 +145,7 @@ def test_check_lasttime_reads_migrated_history(tmp_path, monkeypatch):
 def test_read_completions_reads_migrated_history(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     os.makedirs("config")
-    Lib.write_config(
+    Basic_Lib.write_config(
         os.path.join("config", "Last_times.yml"),
         {"master": {"邮件领取": "2026-10-19 09:15:00"}},
     )

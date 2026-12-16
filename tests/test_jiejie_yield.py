@@ -17,7 +17,7 @@ import cv2
 import numpy as np
 import pytest
 
-from libs import Lib
+from libs import Lib, Basic_Lib
 
 
 # ---------------------------------------------------------------- 拼图工具
@@ -32,17 +32,17 @@ PLUS_W = 19          # `+` 号宽度，宽/高≈0.90，必须被过滤掉
 
 @pytest.fixture(autouse=True)
 def _reset_caches():
-    Lib.clear_template_cache()
-    Lib.clear_digit_cache()
+    Basic_Lib.clear_template_cache()
+    Basic_Lib.clear_digit_cache()
     yield
-    Lib.clear_template_cache()
-    Lib.clear_digit_cache()
+    Basic_Lib.clear_template_cache()
+    Basic_Lib.clear_digit_cache()
 
 
 def _digit_image(digit):
     """取原型灰度图（32x28，0~1），裁成只有笔画的最小外接块"""
-    Lib._digit_prototypes()      # 先载入，保证缓存里有
-    proto = Lib._DIGIT_PROTOTYPES[digit]
+    Basic_Lib._digit_prototypes()      # 先载入，保证缓存里有
+    proto = Basic_Lib._DIGIT_PROTOTYPES[digit]
     # 原型是平均后的灰度画布，笔画处接近 1；阈值取 0.4 保住细笔画（比如 1）
     ink = (proto > 0.4).astype(np.uint8) * 255
     cols = np.nonzero(ink.any(axis=0))[0]
@@ -164,18 +164,18 @@ def test_rightmost_run_skips_left_fragments():
         (152, 100, 9, 24, np.ones((24, 9), bool)),      # 1
         (166, 100, 15, 25, np.ones((25, 15), bool)),    # 8
     ]
-    run = Lib._digit_rightmost_run(line)
+    run = Basic_Lib._digit_rightmost_run(line)
     assert [g[0] for g in run] == [140, 152, 166], "必须只取最右边连续那段"
 
 
 def test_rightmost_run_returns_empty_for_single_glyph():
     """只有一个字形时不算数字段（可能是标点或 `+` 的残片）"""
     line = [(100, 100, 15, 25, np.ones((25, 15), bool))]
-    assert Lib._digit_rightmost_run(line) == []
+    assert Basic_Lib._digit_rightmost_run(line) == []
 
 
 def test_rightmost_run_returns_empty_for_empty_line():
-    assert Lib._digit_rightmost_run([]) == []
+    assert Basic_Lib._digit_rightmost_run([]) == []
 
 
 # ------------------------------------------------------------- 模板缓存
@@ -183,7 +183,7 @@ def test_rightmost_run_returns_empty_for_empty_line():
 
 def test_prototypes_cover_all_ten_digits():
     """0~9 必须齐全，缺一个就会把那个数字读成别的"""
-    protos = Lib._digit_prototypes()
+    protos = Basic_Lib._digit_prototypes()
     assert sorted(protos) == list(range(10))
     for digit, canvas in protos.items():
         assert canvas.shape == (32, 28), f"{digit} 的画布尺寸不对"
@@ -191,6 +191,6 @@ def test_prototypes_cover_all_ten_digits():
 
 def test_digit_pics_are_literal_paths():
     """10 条路径必须是字面量，否则 check_pics.py 会把目录整体豁免"""
-    for digit, path in Lib.JIEJIE_DIGIT_PICS.items():
+    for digit, path in Basic_Lib.JIEJIE_DIGIT_PICS.items():
         assert isinstance(path, str) and "{" not in path
         assert path == f"./pic/guild/收益数字{digit}.png"
