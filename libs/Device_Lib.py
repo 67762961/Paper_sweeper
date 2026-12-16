@@ -43,7 +43,7 @@ def wait_and_dismiss(seconds):
 def find_window(title):
     """按标题子串只读枚举可见窗口，找不到返回 None
 
-    与 Find_windows 的唯一区别：**不启动游戏**。关闭模拟器只能用它。
+    与 Step_Lib.ensure_window 的区别：**不启动游戏**（只找，找不到返回 None）。关闭模拟器只能用它。
     """
     hwnds = []
 

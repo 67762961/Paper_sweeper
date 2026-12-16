@@ -1,15 +1,14 @@
 from datetime import datetime, time
 
 import paths
-from libs.Lib import (
-    Find_windows,
-    Itface_Host,
-    check_lasttime,
-    Esc_print,
-    Team_Preset,
-    Itface_scroll,
-    Itface_explore,
-    run_shared_task,
+from libs.Lib import check_lasttime, run_shared_task
+from libs.Step_Lib import (
+    ensure_window,
+    itface_host,
+    press_esc,
+    team_preset,
+    itface_scroll,
+    itface_explore,
 )
 from libs.Device_Lib import wait_and_dismiss
 from libs.Basic_Lib import (
@@ -44,8 +43,8 @@ def MainTask_Real_Snake():
     Accounts = list(config_data.keys())
     Account1 = Accounts[0]
     Account2 = Accounts[1]
-    Hwnd1 = Find_windows(Accounts[0])
-    Hwnd2 = Find_windows(Accounts[1])
+    Hwnd1 = ensure_window(Accounts[0])
+    Hwnd2 = ensure_window(Accounts[1])
     Hwnd = [Hwnd1, Hwnd2]
     for Account in Accounts:
         print("    切换到 ", Account, " 账号")
@@ -82,7 +81,7 @@ def MainTask_Thirty():
         return {0: setting["寮三十"]["主账号"], 1: setting["寮三十"]["副账号"]}
 
     def work(Pair):
-        Hwnd = [Find_windows(Pair[0]), Find_windows(Pair[1])]
+        Hwnd = [ensure_window(Pair[0]), ensure_window(Pair[1])]
         return Task_Liao_30(Hwnd[0], Hwnd[1], Pair)
 
     run_shared_task(
@@ -174,8 +173,8 @@ def Yuhun(Hwnd1, Hwnd2, Account, Fuben, Times):
                 for i in range(2):
                     print("    切换到 ", Account[i], " 账号")
                     print("        INFO- -----", Account[i], "装配", Preset_name)
-                    Team_Preset(Hwnd[i], Preset_Group, Preset_name)
-                    Itface_scroll(Hwnd[i])
+                    team_preset(Hwnd[i], Preset_Group, Preset_name)
+                    itface_scroll(Hwnd[i])
                 print("        STEP- vvvvv 跳转庭院界面")
                 current_state = "庭院界面"
             case "庭院界面":
@@ -241,7 +240,7 @@ def Yuhun(Hwnd1, Hwnd2, Account, Fuben, Times):
                         current_state = "异常退出"
             case "阴阳寮频道":
                 print("    切换到 ", Account[0], " 账号")
-                Itface_Host(Hwnd[0])
+                itface_host(Hwnd[0])
                 Find = find_and_click_window(Hwnd[0], "./pic/thirty/频道.png", 0.05, "点击频道图标", "未找到频道图标")
                 if Find:
                     Find = find_and_click_window(Hwnd[0], "./pic/thirty/阴阳寮频道0.png", 0.05, "选择阴阳寮频道0", "未找到阴阳寮频道选项0 似乎已在其中")
@@ -281,12 +280,12 @@ def Yuhun(Hwnd1, Hwnd2, Account, Fuben, Times):
                     print("        STEP- vvvvv 跳转重新创建队伍")
                     current_state = "重新创建队伍"
             case "重新创建队伍":
-                Itface_Host(Hwnd[0])
+                itface_host(Hwnd[0])
                 print("    切换到 ", Account[1], " 账号")
-                Esc_print(Hwnd[1])
+                press_esc(Hwnd[1])
                 wait_and_dismiss(1)
                 Find = find_and_click_window(Hwnd[1], "./pic/common/确定.png", 0.03, "点击确定", "未找到确定图标")
-                Itface_Host(Hwnd[1])
+                itface_host(Hwnd[1])
                 if Find:
                     print("        STEP- vvvvv 跳转庭院界面")
                     current_state = "庭院界面"
@@ -382,16 +381,16 @@ def Yuhun(Hwnd1, Hwnd2, Account, Fuben, Times):
                 wait_and_dismiss(1)
                 for i in range(2):
                     print("    切换到 ", Account[i], " 账号")
-                    Itface_Host(Hwnd[i])
+                    itface_host(Hwnd[i])
                     if Buff:
                         find_and_click_window(Hwnd[i], "./pic/thirty/庭院加成.png", 0.05, "点击加成", "未找到加成图标")
                         find_and_click_window(Hwnd[i], "./pic/thirty/关闭加成.png", 0.05, "点击关闭加成", "未找到关闭加成")
-                        Esc_print(Hwnd[i])
-                        Itface_Host(Hwnd[i])
+                        press_esc(Hwnd[i])
+                        itface_host(Hwnd[i])
                 return 1
             case "异常退出":
-                Itface_Host(Hwnd[0])
-                Itface_Host(Hwnd[1])
+                itface_host(Hwnd[0])
+                itface_host(Hwnd[1])
                 return 0
     print("        STEP- vvvvv 状态机轮次耗尽")
     return 0
@@ -408,13 +407,13 @@ def Real_Snake(current_state, Hwnd, Account):
                 for i in range(2):
                     print("    切换到 ", Account[i], " 账号")
                     print("        INFO- -----", Account[i], "装配", "真蛇编队")
-                    Team_Preset(Hwnd[i], "日常编组", "真蛇编队")
-                    Itface_scroll(Hwnd[i])
+                    team_preset(Hwnd[i], "日常编组", "真蛇编队")
+                    itface_scroll(Hwnd[i])
                 print("        STEP- vvvvv 跳转探索界面")
                 current_state = "探索界面"
             case "探索界面":
                 print("    切换到 ", Account[0], " 账号")
-                Itface_explore(Hwnd[0])
+                itface_explore(Hwnd[0])
                 Range, Match = find_match_in_window(Hwnd[0], "./pic/thirty/真蛇图标.png", 0.05, 0)
                 if Range:
                     print("        INFO-", Match, "检测到真蛇副本图标")
@@ -426,7 +425,7 @@ def Real_Snake(current_state, Hwnd, Account):
                     return 0
             case "阴阳寮频道":
                 print("    切换到 ", Account[1], " 账号")
-                Itface_Host(Hwnd[1])
+                itface_host(Hwnd[1])
                 Find = find_and_click_window(Hwnd[1], "./pic/thirty/频道.png", 0.05, "点击频道图标", "未找到频道图标")
                 if Find:
                     Find = find_and_click_window(Hwnd[1], "./pic/thirty/阴阳寮频道0.png", 0.05, "选择阴阳寮频道0", "未找到阴阳寮频道选项0 似乎已在其中")
@@ -511,11 +510,11 @@ def Real_Snake(current_state, Hwnd, Account):
             case "结束界面":
                 for i in range(2):
                     print("    切换到 ", Account[i], " 账号")
-                    Itface_Host(Hwnd[i])
+                    itface_host(Hwnd[i])
                 return 1
             case "异常退出":
-                Itface_Host(Hwnd[0])
-                Itface_Host(Hwnd[1])
+                itface_host(Hwnd[0])
+                itface_host(Hwnd[1])
                 return 0
     print("        STEP- vvvvv 状态机轮次耗尽")
     return 0

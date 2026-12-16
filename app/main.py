@@ -9,7 +9,7 @@ import paths
 from PyQt6.QtCore import QObject, pyqtSignal
 # 中断相关的 request_stop / reset_stop / stop_requested 在此重新导出，
 # 供 GUI 层只依赖 app.main 而不必直接 import libs.Lib
-from libs.Lib import Find_windows
+from libs.Step_Lib import ensure_window
 from libs.Basic_Lib import (
     TaskStopped,
     begin_shots,

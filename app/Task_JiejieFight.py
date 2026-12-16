@@ -1,14 +1,6 @@
 from datetime import datetime, time, timedelta
-from libs.Lib import (
-    Find_windows,
-    Itface_Host,
-    Itface_explore,
-    check_lasttime,
-    Esc_print,
-    Team_Preset,
-    run_accounts_task,
-    ready_after,
-)
+from libs.Lib import check_lasttime, run_accounts_task, ready_after
+from libs.Step_Lib import ensure_window, itface_host, itface_explore, press_esc, team_preset
 from libs.Device_Lib import wait_and_dismiss
 from libs.Basic_Lib import (
     find_match_in_window,
@@ -31,7 +23,7 @@ def MainTask_JiejieFight(hard_run=False):
     run_accounts_task(
         "结界突破",
         None if hard_run else ready_after(1),
-        work=lambda Account: JiejieFight(Find_windows(Account), Account),
+        work=lambda Account: JiejieFight(ensure_window(Account), Account),
         window=None if hard_run else (time(7, 0), time(23, 0)),
     )
 
@@ -53,13 +45,13 @@ def JiejieFight(Hwnd, Account):
         match current_state:
             case "御魂装配":
                 print("        INFO- ----- 装配结界编队")
-                Team_Preset(Hwnd, "日常编组", "结界编队")
+                team_preset(Hwnd, "日常编组", "结界编队")
                 print("        STEP- vvvvv 跳转庭院界面")
                 current_state = "庭院界面"
 
             case "庭院界面":
                 print("        INFO- ----- 前往结界突破界面")
-                Itface_explore(Hwnd)
+                itface_explore(Hwnd)
                 Find = find_and_click_window(Hwnd, "./pic/breakthrough/结界突破图标.png", 0.05, "点击结界图标", "未检测到结界图标")
                 if Find:
                     print("        STEP- vvvvv 跳转结界突破界面")
@@ -87,7 +79,7 @@ def JiejieFight(Hwnd, Account):
                                 print("        INFO- ----- 勋章少于", Num_Start, "个 跳过结界突破任务")
 
                                 find_and_click_window(Hwnd, "./pic/common/关闭.png", 0.05, "关闭结界突破界面", "未检测到关闭图标")
-                                Itface_Host(Hwnd)
+                                itface_host(Hwnd)
                                 return 0
                         else:
                             print("        INFO- ----- 勋章充足 继续结界突破任务")
@@ -156,7 +148,7 @@ def JiejieFight(Hwnd, Account):
                     print("        INFO- ----- 第", times + 1, "次退出")
                     for wait in range(10):
                         wait_and_dismiss(0.5)
-                        Esc_print(Hwnd)
+                        press_esc(Hwnd)
                         wait_and_dismiss(0.5)
                         Find = find_and_click_window(Hwnd, "./pic/common/确定.png", 0.05, "点击确定", "未检测到确定按钮")
                         if Find:
@@ -185,15 +177,15 @@ def JiejieFight(Hwnd, Account):
                 current_state = "正常战斗界面"
 
             case "异常退出":
-                Itface_Host(Hwnd)
+                itface_host(Hwnd)
                 return 0
 
             case "结束":
-                Esc_print(Hwnd)
+                press_esc(Hwnd)
                 wait_and_dismiss(1)
-                Esc_print(Hwnd)
+                press_esc(Hwnd)
                 wait_and_dismiss(2)
-                Itface_Host(Hwnd)
+                itface_host(Hwnd)
                 return 1
 
     print("        STEP- vvvvv 状态机轮次耗尽")

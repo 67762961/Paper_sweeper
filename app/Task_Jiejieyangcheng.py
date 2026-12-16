@@ -1,10 +1,6 @@
 from datetime import datetime, timedelta
 from libs.Lib import (
-    Find_windows,
-    Itface_Host,
-    Itface_guild,
     check_lasttime,
-    Esc_print,
     run_accounts_task,
     ready_after,
     load_jiejie_settings,
@@ -14,6 +10,7 @@ from libs.Lib import (
     jiejie_yield_cap,
     jiejie_card_type,
 )
+from libs.Step_Lib import ensure_window, itface_host, itface_guild, press_esc
 from libs.Device_Lib import wait_and_dismiss, jiejie_read_yield
 from libs.Basic_Lib import (
     find_match_in_window,
@@ -38,7 +35,7 @@ def MainTask_Jiejieyangcheng():
     run_accounts_task(
         "结界养成",
         ready_after(6),
-        work=lambda Account: Jiejieyangcheng("庭院界面", Find_windows(Account), Account),
+        work=lambda Account: Jiejieyangcheng("庭院界面", ensure_window(Account), Account),
     )
 
 
@@ -110,7 +107,7 @@ def Jiejieyangcheng(current_state, Hwnd, Account=None):
             case "庭院界面":
                 # 先进入阴阳寮界面
                 print("        INFO- ----- 尝试前往寮界面")
-                Itface_guild(Hwnd)
+                itface_guild(Hwnd)
                 for Wait in range(3):
                     Find, Matchs = find_match_in_window(Hwnd, "./pic/guild/结界.png", 0.05, 0)
                     if Find:
@@ -199,11 +196,11 @@ def Jiejieyangcheng(current_state, Hwnd, Account=None):
                     current_state = "异常退出"
 
             case "结束":
-                Itface_Host(Hwnd)
+                itface_host(Hwnd)
                 return 1
 
             case "异常退出":
-                Esc_print(Hwnd)
+                press_esc(Hwnd)
                 wait_and_dismiss(2)
                 for i in range(5):
                     Find = find_and_click_window(Hwnd, "./pic/common/退出标志2.png", 0.05, "点击退出寮界面", "未检测到寮退出图标")
@@ -213,8 +210,8 @@ def Jiejieyangcheng(current_state, Hwnd, Account=None):
                     else:
                         wait_and_dismiss(3)
                         if i > 3:
-                            Esc_print(Hwnd)
-                Itface_Host(Hwnd)
+                            press_esc(Hwnd)
+                itface_host(Hwnd)
                 return 0
 
 
@@ -230,14 +227,14 @@ def Work_Salary(Hwnd):
             Find, Matchs = find_match_in_window(Hwnd, "./pic/common/获得奖励.png", 0.05, 0)
             if Find:
                 print("        INFO-", Matchs, "领取体力工资成功")
-                Esc_print(Hwnd)
+                press_esc(Hwnd)
                 wait_and_dismiss(1)
 
     if find_and_click_window(Hwnd, "./pic/guild/体力工资.png", 0.05, "领取体力工资", "未检测到体力工资"):
         Find, Matchs = find_match_in_window(Hwnd, "./pic/common/获得奖励.png", 0.05, 0)
         if Find:
             print("        INFO-", Matchs, "领取体力工资成功")
-            Esc_print(Hwnd)
+            press_esc(Hwnd)
             wait_and_dismiss(1)
 
     wait_and_dismiss(1)
@@ -252,7 +249,7 @@ def Jiyangjiangli(Hwnd):
         if Find:
             print("        INFO-", Matchs, "寄养奖励领取成功")
             wait_and_dismiss(1)
-            Esc_print(Hwnd)
+            press_esc(Hwnd)
             wait_and_dismiss(1)
         else:
             print("        INFO-", Matchs, "寄养奖励领取失败")
@@ -270,14 +267,14 @@ def Tilishihe(Hwnd):
         Find, Matchs = find_match_in_window(Hwnd, "./pic/common/获得奖励.png", 0.05, 0)
         if Find:
             print("        INFO-", Matchs, "体力食盒领取成功")
-            Esc_print(Hwnd)
+            press_esc(Hwnd)
             wait_and_dismiss(1)
-            Esc_print(Hwnd)
+            press_esc(Hwnd)
             wait_and_dismiss(1)
             return 1
         else:
             print("        INFO-", Matchs, "体力食盒领取失败")
-            Esc_print(Hwnd)
+            press_esc(Hwnd)
             wait_and_dismiss(1)
             return 0
 
@@ -286,7 +283,7 @@ def Jinyanjiuhu(Hwnd):
     # 提取函数
     def Tiqu(Range, Matchs):
         if Range:
-            Esc_print(Hwnd)
+            press_esc(Hwnd)
             wait_and_dismiss(1)
             print("        INFO-", Matchs, "经验酒壶提取上限")
             return 0
@@ -351,7 +348,7 @@ def Jiejieka(Hwnd, card_order=("太鼓", "斗鱼")):
         Find, Matchs = find_match_in_window(Hwnd, "./pic/guild/结界卡槽.png", 0.05, 0)
         if not Find:
             print("        INFO-", Matchs, "结界卡未耗尽")
-            Esc_print(Hwnd)
+            press_esc(Hwnd)
             wait_and_dismiss(0.5)
             return 1
         else:
@@ -389,7 +386,7 @@ def Jiejieka(Hwnd, card_order=("太鼓", "斗鱼")):
             if Range:
                 print("        INFO-", Matchs, "结界卡激活成功")
                 wait_and_dismiss(1)
-                Esc_print(Hwnd)
+                press_esc(Hwnd)
                 wait_and_dismiss(0.5)
                 return 1
             else:
@@ -474,7 +471,7 @@ def Yucheng(current_state, Hwnd, priority_cards=None):
                     if Finish:
                         print("        STEP- vvvvv 结束育成")
                         wait_and_dismiss(1)
-                        Esc_print(Hwnd)
+                        press_esc(Hwnd)
                         wait_and_dismiss(1)
                         return 1
                     else:
@@ -484,7 +481,7 @@ def Yucheng(current_state, Hwnd, priority_cards=None):
                 else:
                     print("        STEP- vvvvv 结束育成")
                     wait_and_dismiss(1)
-                    Esc_print(Hwnd)
+                    press_esc(Hwnd)
                     wait_and_dismiss(1)
                     return 1
 
@@ -1016,9 +1013,9 @@ def Jiyang(current_state, Hwnd, priority_cards):
             case "寄养结界":
                 Find = find_and_click_window(Hwnd, "./pic/guild/有寄养位.png", 0.05, "有寄养位", "结界已被占用")
                 if not Find:
-                    Esc_print(Hwnd)
+                    press_esc(Hwnd)
                     wait_and_dismiss(0.5)
-                    Esc_print(Hwnd)
+                    press_esc(Hwnd)
                     wait_and_dismiss(2)
                     return Jiyang("结界界面", Hwnd, priority_cards)
                 else:
@@ -1035,8 +1032,8 @@ def Jiyang(current_state, Hwnd, priority_cards):
                             scroll_wheel(Hwnd, -3)
                         else:
                             find_and_click_window(Hwnd, "./pic/guild/确定.png", 0.05, "点击确定", "点击确定异常")
-                            Esc_print(Hwnd)
+                            press_esc(Hwnd)
                             wait_and_dismiss(2)
-                            Esc_print(Hwnd)
+                            press_esc(Hwnd)
                             wait_and_dismiss(2)
                             return Jiyang("结界界面", Hwnd, priority_cards)

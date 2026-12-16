@@ -1,12 +1,6 @@
 from datetime import datetime, time
-from libs.Lib import (
-    Find_windows,
-    Itface_daily,
-    check_lasttime,
-    Esc_print,
-    run_accounts_task,
-    ready_daily,
-)
+from libs.Lib import check_lasttime, run_accounts_task, ready_daily
+from libs.Step_Lib import ensure_window, itface_daily, press_esc
 from libs.Device_Lib import wait_and_dismiss
 from libs.Basic_Lib import find_match_in_window, find_and_click_window, read_config, write_config
 
@@ -17,7 +11,7 @@ def MainTask_Fengmo():
     """
     run_accounts_task(
         "逢魔之时", ready_daily,
-        work=lambda Account: Task_Fengmo(Find_windows(Account), Account),
+        work=lambda Account: Task_Fengmo(ensure_window(Account), Account),
         window=(time(17, 0), time(21, 50)),
     )
 
@@ -29,7 +23,7 @@ def Task_Fengmo(Hwnd, Account):
     :param Account: 账号
     """
     print("        INFO- ----- 前往逢魔界面")
-    Itface_daily(Hwnd)
+    itface_daily(Hwnd)
     Range = find_and_click_window(Hwnd, "./pic/fengmo/逢魔图标.png", 0.05, "点击逢魔图标", "未检测到逢魔图标")
     Range = find_and_click_window(Hwnd, "./pic/courtyard/前往.png", 0.05, "点击前往", "未检测到前往图标")
     if Range:
@@ -71,7 +65,7 @@ def meirifengmo(Hwnd):
             if Range:
                 print("        INFO-", Matchs, "逢魔奖励领取成功")
                 wait_and_dismiss(2)
-                Esc_print(Hwnd)
+                press_esc(Hwnd)
                 break
             else:
                 print("        INFO-", Matchs, "逢魔奖励领取失败")
@@ -137,7 +131,7 @@ def fengmoboss(Hwnd):
                     return 1
                 else:
                     print("        INFO-", Matchs, "未进入备战场景")
-                    Esc_print(Hwnd)
+                    press_esc(Hwnd)
                     wait_and_dismiss(0.5)
                     p = 0
 

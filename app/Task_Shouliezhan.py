@@ -1,14 +1,6 @@
 from datetime import datetime, time
-from libs.Lib import (
-    Find_windows,
-    Itface_daily,
-    check_lasttime,
-    Esc_print,
-    Team_Preset,
-    Itface_Host,
-    run_accounts_task,
-    ready_daily,
-)
+from libs.Lib import check_lasttime, run_accounts_task, ready_daily
+from libs.Step_Lib import ensure_window, itface_daily, press_esc, team_preset, itface_host
 from libs.Device_Lib import wait_and_dismiss
 from libs.Basic_Lib import (
     find_match_in_window,
@@ -43,7 +35,7 @@ def MainTask_Qilin():
     """
     run_accounts_task(
         "狩猎战", ready_daily,
-        work=lambda Account: Task_Qilin(Find_windows(Account), Account),
+        work=lambda Account: Task_Qilin(ensure_window(Account), Account),
         window=(time(9, 0), time(23, 0)),
     )
 
@@ -55,13 +47,13 @@ def Task_Qilin(Hwnd, Account):
         match current_state:
             case "御魂装配":
                 print("        INFO- ----- 装配麒麟编队")
-                Team_Preset(Hwnd, "日常编组", "麒麟编队")
+                team_preset(Hwnd, "日常编组", "麒麟编队")
                 print("        STEP- vvvvv 跳转庭院界面")
                 current_state = "庭院界面"
 
             case "庭院界面":
                 print("        INFO- ----- 前往麒麟界面")
-                Itface_daily(Hwnd)
+                itface_daily(Hwnd)
                 for Wait in range(5):
                     Find = find_and_click_window(Hwnd, "./pic/hunt/麒麟图标.png", 0.05, "点击麒麟图标", "未检测到麒麟图标")
                     if Find:
@@ -108,11 +100,11 @@ def Task_Qilin(Hwnd, Account):
                 print("        TASK- ----- 麒麟狩猎战完成")
                 Find = find_and_click_window(Hwnd, "./pic/hunt/胜利太鼓.png", 0.05, "点击胜利太鼓图标", "未检测到胜利太鼓图标")
                 wait_and_dismiss(1)
-                Itface_Host(Hwnd)
+                itface_host(Hwnd)
                 return 1
 
             case "异常退出":
-                Itface_Host(Hwnd)
+                itface_host(Hwnd)
                 return 0
 
     print("        STEP- vvvvv 状态机轮次耗尽")
@@ -125,7 +117,7 @@ def MainTask_Yingjiezhimen():
     """
     run_accounts_task(
         "狩猎战", ready_daily,
-        work=lambda Account: Task_Yingjiezhimen(Find_windows(Account), Account),
+        work=lambda Account: Task_Yingjiezhimen(ensure_window(Account), Account),
         window=(time(17, 0), time(23, 0)),
     )
 
@@ -137,13 +129,13 @@ def Task_Yingjiezhimen(Hwnd, Account):
         match current_state:
             case "御魂装配":
                 print("        INFO- ----- 装配结界编队")
-                Team_Preset(Hwnd, "日常编组", "结界编队")
+                team_preset(Hwnd, "日常编组", "结界编队")
                 print("        STEP- vvvvv 跳转庭院界面")
                 current_state = "庭院界面"
 
             case "庭院界面":
                 print("        INFO- ----- 前往阴界之门界面")
-                Itface_daily(Hwnd)
+                itface_daily(Hwnd)
                 scroll_wheel(Hwnd, -3)
                 Find = find_and_click_window(Hwnd, "./pic/hunt/阴界之门图标.png", 0.05, "点击阴界之门图标", "未检测到阴界之门图标")
                 if Find:
@@ -205,11 +197,11 @@ def Task_Yingjiezhimen(Hwnd, Account):
                 print("        TASK- ----- 阴界之门狩猎战完成")
                 Find = find_and_click_window(Hwnd, "./pic/hunt/胜利太鼓.png", 0.05, "点击胜利太鼓图标", "未检测到胜利太鼓图标")
                 wait_and_dismiss(1)
-                Itface_Host(Hwnd)
+                itface_host(Hwnd)
                 return 1
 
             case "异常退出":
-                Itface_Host(Hwnd)
+                itface_host(Hwnd)
                 return 0
 
     print("        STEP- vvvvv 状态机轮次耗尽")

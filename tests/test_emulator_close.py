@@ -12,7 +12,7 @@ import os
 
 import pytest
 
-from libs import Lib, Basic_Lib, Device_Lib
+from libs import Lib, Basic_Lib, Device_Lib, Step_Lib
 import paths
 
 
@@ -346,8 +346,8 @@ def test_close_emulators_有关闭模拟器能力时不会去启动游戏(monkey
     def forbidden(*args, **kwargs):
         pytest.fail("关闭模拟器时不该调用 Find_windows / Log_in")
 
-    monkeypatch.setattr(Lib, "Find_windows", forbidden)
-    monkeypatch.setattr(Lib, "Log_in", forbidden)
+    monkeypatch.setattr(Step_Lib, "ensure_window", forbidden)
+    monkeypatch.setattr(Step_Lib, "log_in", forbidden)
 
     Device_Lib.close_emulators()
 

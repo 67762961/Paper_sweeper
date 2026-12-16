@@ -1,14 +1,6 @@
 from datetime import datetime, time
-from libs.Lib import (
-    Find_windows,
-    Itface_Host,
-    Itface_explore,
-    check_lasttime,
-    Esc_print,
-    Team_Preset,
-    run_accounts_task,
-    ready_daily,
-)
+from libs.Lib import check_lasttime, run_accounts_task, ready_daily
+from libs.Step_Lib import ensure_window, itface_host, itface_explore, press_esc, team_preset
 from libs.Device_Lib import wait_and_dismiss
 from libs.Basic_Lib import find_match_in_window, find_and_click_window, read_config, write_config
 
@@ -19,7 +11,7 @@ def MainTask_Digui():
     """
     run_accounts_task(
         "地域鬼王", ready_daily,
-        work=lambda Account: Diyuguiwang("探索界面", Find_windows(Account)),
+        work=lambda Account: Diyuguiwang("探索界面", ensure_window(Account)),
         window=(time(12, 0), time(23, 50)),
     )
 
@@ -29,10 +21,10 @@ def Diyuguiwang(current_state, Hwnd):
     挑战地域鬼王
     """
     print("        INFO- ----- 装配结界编队")
-    Team_Preset(Hwnd, "日常编组", "结界编队")
+    team_preset(Hwnd, "日常编组", "结界编队")
 
     print("        INFO- ----- 前往地鬼界面")
-    Itface_explore(Hwnd)
+    itface_explore(Hwnd)
 
     # 地鬼计数器
     flag_digui = 1
@@ -85,7 +77,7 @@ def Diyuguiwang(current_state, Hwnd):
                     else:
                         print("        STEP- vvvvv 似乎已经无挑战次数 跳转结束")
                         wait_and_dismiss(1)
-                        Esc_print(Hwnd)
+                        press_esc(Hwnd)
                         wait_and_dismiss(1)
                         current_state = "结束"
                 else:
@@ -155,7 +147,7 @@ def Diyuguiwang(current_state, Hwnd):
                         if Find:
                             flag_digui += 1
                             wait_and_dismiss(2)
-                            Esc_print(Hwnd)
+                            press_esc(Hwnd)
                             print("        STEP- vvvvv 跳转地鬼界面")
                             current_state = "地鬼界面"
                         else:
@@ -175,10 +167,10 @@ def Diyuguiwang(current_state, Hwnd):
                 else:
                     print("        INFO-", Matchs, "似乎已无地域鬼王讨伐次数 任务结束")
                     # 任务结束
-                    Itface_Host(Hwnd)
+                    itface_host(Hwnd)
                     return 1
 
             case "异常退出":
                 # 错误结束
-                Itface_Host(Hwnd)
+                itface_host(Hwnd)
                 return 0
