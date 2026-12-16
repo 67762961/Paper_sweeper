@@ -13,7 +13,7 @@ import os
 
 import pytest
 
-from libs import Lib, Basic_Lib
+from libs import Basic_Lib, Task_Lib
 from app import main
 
 
@@ -76,7 +76,7 @@ def test_read_task_switches_survives_broken_config(tmp_config_dir):
 
 def test_read_accounts_survives_broken_config(tmp_config_dir):
     (tmp_config_dir / "Last_times.yml").write_text(BROKEN_YAML, encoding="utf-8")
-    assert Lib.read_accounts() == []
+    assert Task_Lib.read_accounts() == []
 
 
 def test_entry_done_today_survives_broken_config(tmp_config_dir):

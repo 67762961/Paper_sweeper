@@ -16,7 +16,7 @@
 import numpy as np
 import pytest
 
-from libs import Lib
+from libs import Task_Lib
 from app import Task_Jiejieyangcheng as Task
 
 
@@ -473,27 +473,27 @@ def test_cap_table_matches_known_yields():
     太鼓六星 76、五星 67。按类型记的话「五星斗鱼读到 134」永远够不到
     斗鱼的 151，这一档的剩余行会被白点一遍。
     """
-    assert Lib.JIEJIE_YIELD_CAP["六星太鼓"] == 76
-    assert Lib.JIEJIE_YIELD_CAP["五星太鼓"] == 67
-    assert Lib.JIEJIE_YIELD_CAP["六星斗鱼"] == 151
-    assert Lib.JIEJIE_YIELD_CAP["五星斗鱼"] == 134
+    assert Task_Lib.JIEJIE_YIELD_CAP["六星太鼓"] == 76
+    assert Task_Lib.JIEJIE_YIELD_CAP["五星太鼓"] == 67
+    assert Task_Lib.JIEJIE_YIELD_CAP["六星斗鱼"] == 151
+    assert Task_Lib.JIEJIE_YIELD_CAP["五星斗鱼"] == 134
 
 
 def test_yield_cap_lookup():
     """按档位取上限；未知档位返回 None，调用方按「没有上限」处理"""
-    assert Lib.jiejie_yield_cap("六星太鼓") == 76
-    assert Lib.jiejie_yield_cap("五星斗鱼") == 134
-    assert Lib.jiejie_yield_cap("未知档位") is None
-    assert Lib.jiejie_yield_cap(None) is None
+    assert Task_Lib.jiejie_yield_cap("六星太鼓") == 76
+    assert Task_Lib.jiejie_yield_cap("五星斗鱼") == 134
+    assert Task_Lib.jiejie_yield_cap("未知档位") is None
+    assert Task_Lib.jiejie_yield_cap(None) is None
 
 
 def test_card_type_extracted_from_priority_name():
     """压制判据要判「是不是同类型」，档位名带星级，必须先取出类型"""
-    assert Lib.jiejie_card_type("六星太鼓") == "太鼓"
-    assert Lib.jiejie_card_type("五星太鼓") == "太鼓"
-    assert Lib.jiejie_card_type("六星斗鱼") == "斗鱼"
-    assert Lib.jiejie_card_type("五星斗鱼") == "斗鱼"
-    assert Lib.jiejie_card_type("未知档位") == ""
+    assert Task_Lib.jiejie_card_type("六星太鼓") == "太鼓"
+    assert Task_Lib.jiejie_card_type("五星太鼓") == "太鼓"
+    assert Task_Lib.jiejie_card_type("六星斗鱼") == "斗鱼"
+    assert Task_Lib.jiejie_card_type("五星斗鱼") == "斗鱼"
+    assert Task_Lib.jiejie_card_type("未知档位") == ""
 
 
 # ------------------------------------------------------- 档间按优先级

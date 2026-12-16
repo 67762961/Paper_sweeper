@@ -30,20 +30,20 @@ import ruamel.yaml
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 from ruamel.yaml.scalarstring import DoubleQuotedScalarString
 
-from libs import Lib
+from libs import Task_Lib
 import paths
 
-SECTION = Lib.JIEJIE_SECTION
-KEY_CARD = Lib.JIEJIE_KEY_CARD
-KEY_PRIORITY = Lib.JIEJIE_KEY_PRIORITY
+SECTION = Task_Lib.JIEJIE_SECTION
+KEY_CARD = Task_Lib.JIEJIE_KEY_CARD
+KEY_PRIORITY = Task_Lib.JIEJIE_KEY_PRIORITY
 
-CARD_OPTIONS = Lib.JIEJIE_CARD_OPTIONS
-PRIORITY_OPTIONS = Lib.JIEJIE_PRIORITY_OPTIONS
-PRIORITY_COUNT = Lib.JIEJIE_PRIORITY_COUNT
+CARD_OPTIONS = Task_Lib.JIEJIE_CARD_OPTIONS
+PRIORITY_OPTIONS = Task_Lib.JIEJIE_PRIORITY_OPTIONS
+PRIORITY_COUNT = Task_Lib.JIEJIE_PRIORITY_COUNT
 
 DEFAULT_ACCOUNTS = ("master", "slaves")
-DEFAULT_CARD = Lib.JIEJIE_DEFAULT_CARD
-DEFAULT_PRIORITY = list(Lib.JIEJIE_DEFAULT_PRIORITY)
+DEFAULT_CARD = Task_Lib.JIEJIE_DEFAULT_CARD
+DEFAULT_PRIORITY = list(Task_Lib.JIEJIE_DEFAULT_PRIORITY)
 
 # 四级优先级的完整标签（弹窗用；短标签含义不清，宽度也够）
 PRIORITY_LABELS = ("第一优先级", "第二优先级", "第三优先级", "第四优先级")
@@ -129,8 +129,8 @@ def load_jiejie_settings(path=None):
         if not isinstance(raw, dict):
             raw = {}
         settings[account] = {
-            "card": Lib.normalize_jiejie_card(raw.get(KEY_CARD), warnings),
-            "priority": Lib.normalize_jiejie_priority(raw.get(KEY_PRIORITY), warnings),
+            "card": Task_Lib.normalize_jiejie_card(raw.get(KEY_CARD), warnings),
+            "priority": Task_Lib.normalize_jiejie_priority(raw.get(KEY_PRIORITY), warnings),
         }
 
     return {

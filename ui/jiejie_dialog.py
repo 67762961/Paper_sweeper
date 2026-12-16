@@ -18,7 +18,7 @@ from qfluentwidgets import (
     SubtitleLabel,
 )
 
-from libs import Lib
+from libs import Task_Lib
 
 from . import jiejie_settings as js
 from . import theme
@@ -147,7 +147,7 @@ class _AccountCard(QWidget):
         self._syncing = True
         try:
             current = [combo.currentText() for combo in self.priority_combos]
-            normalized = Lib.normalize_jiejie_priority(current, self._warnings)
+            normalized = Task_Lib.normalize_jiejie_priority(current, self._warnings)
             for combo, value in zip(self.priority_combos, normalized):
                 if combo.currentText() != value:
                     combo.setCurrentText(value)

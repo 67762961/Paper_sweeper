@@ -14,7 +14,7 @@ import json
 
 import pytest
 
-from libs import Lib, Basic_Lib
+from libs import Basic_Lib, Task_Lib
 from app import main
 from ui import prefs
 
@@ -124,13 +124,13 @@ def test_set_task_switch_creates_state_dir(tmp_path, monkeypatch):
 
 def test_check_lasttime_initializes_missing_file(tmp_config_dir, tmp_state_dir):
     """文件缺失时自动创建，并返回 2000-01-01 作为初始值"""
-    moment = Lib.check_lasttime("master", "邮件领取")
+    moment = Task_Lib.check_lasttime("master", "邮件领取")
     assert moment.year == 2000
     assert (tmp_state_dir / "Last_times.yml").exists()
 
 
 def test_check_lasttime_returns_written_time(tmp_config_dir, tmp_state_dir):
-    first = Lib.check_lasttime("master", "邮件领取")
+    first = Task_Lib.check_lasttime("master", "邮件领取")
     assert first.year == 2000
 
     # 手工写入一个时间，再次读取应返回它
@@ -138,41 +138,41 @@ def test_check_lasttime_returns_written_time(tmp_config_dir, tmp_state_dir):
     data["master"]["邮件领取"] = "2026-10-19 08:30:00"
     Basic_Lib.write_config("./state/Last_times.yml", data)
 
-    moment = Lib.check_lasttime("master", "邮件领取")
+    moment = Task_Lib.check_lasttime("master", "邮件领取")
     assert moment.strftime("%Y-%m-%d %H:%M:%S") == "2026-10-19 08:30:00"
 
 
 def test_check_lasttime_recovers_from_broken_time(tmp_config_dir, tmp_state_dir):
     """时间字符串非法时重置为初始值，不能抛异常"""
-    Lib.check_lasttime("master", "邮件领取")
+    Task_Lib.check_lasttime("master", "邮件领取")
     data = Basic_Lib.read_config("./state/Last_times.yml")
     data["master"]["邮件领取"] = "不是时间"
     Basic_Lib.write_config("./state/Last_times.yml", data)
 
-    moment = Lib.check_lasttime("master", "邮件领取")
+    moment = Task_Lib.check_lasttime("master", "邮件领取")
     assert moment.year == 2000
 
 
 def test_check_lasttime_recovers_from_empty_file(tmp_config_dir, tmp_state_dir):
     (tmp_state_dir / "Last_times.yml").write_text("", encoding="utf-8")
-    moment = Lib.check_lasttime("master", "邮件领取")
+    moment = Task_Lib.check_lasttime("master", "邮件领取")
     assert moment.year == 2000
 
 
 def test_check_lasttime_recovers_from_broken_yaml(tmp_config_dir, tmp_state_dir):
     (tmp_state_dir / "Last_times.yml").write_text("这不是: [合法的 yaml", encoding="utf-8")
-    moment = Lib.check_lasttime("master", "邮件领取")
+    moment = Task_Lib.check_lasttime("master", "邮件领取")
     assert moment.year == 2000
 
 
 def test_read_accounts_keeps_file_order(tmp_config_dir):
     data = {"slaves": {"邮件领取": "2026-10-19 08:00:00"}, "master": {"邮件领取": "2026-10-19 09:00:00"}}
     Basic_Lib.write_config("./state/Last_times.yml", data)
-    assert Lib.read_accounts() == ["slaves", "master"]
+    assert Task_Lib.read_accounts() == ["slaves", "master"]
 
 
 def test_read_accounts_empty_when_missing(tmp_config_dir):
-    assert Lib.read_accounts() == []
+    assert Task_Lib.read_accounts() == []
 
 
 # ------------------------------------------------ read_config / write_config

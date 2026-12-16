@@ -18,7 +18,7 @@ import os
 
 import pytest
 
-from libs import Lib, Basic_Lib
+from libs import Basic_Lib, Task_Lib
 from app import main
 import paths
 from ui import prefs
@@ -137,7 +137,7 @@ def test_check_lasttime_reads_migrated_history(tmp_path, monkeypatch):
         {"master": {"邮件领取": "2026-10-19 08:30:00"}},
     )
 
-    moment = Lib.check_lasttime("master", "邮件领取")
+    moment = Task_Lib.check_lasttime("master", "邮件领取")
 
     assert moment.strftime("%Y-%m-%d %H:%M:%S") == "2026-10-19 08:30:00"
 
