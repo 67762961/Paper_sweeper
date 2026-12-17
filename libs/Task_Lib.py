@@ -532,7 +532,7 @@ def write_task_time_pair(accounts, times_name):
     return Now
 
 
-def _resolve_shared_accounts(pair):
+def resolve_shared_accounts(pair):
     """取主副账号并校验；无效时输出提示并返回 None"""
     try:
         Pair = pair()
@@ -580,7 +580,7 @@ def run_shared_task(name, pair, work, window=None):
         print("TASK- ----- 当前时间在" + _fmt_window(window) + "之间 可以执行" + name + "任务")
 
     # 先确定配置的主副账号，再用它们判断「该不该跑」
-    Accounts = _resolve_shared_accounts(pair)
+    Accounts = resolve_shared_accounts(pair)
     if Accounts is None:
         _task_line(name + "任务结束")
         return
