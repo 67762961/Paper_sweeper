@@ -5,6 +5,10 @@
 不读取也不修改真实 state/。
 """
 
+from datetime import datetime
+
+import pytest
+
 from libs import Basic_Lib, Task_Lib
 
 
@@ -45,4 +49,96 @@ def test_corrupt_last_times_still_runs_single_account(
     assert backups[0].read_text(encoding="utf-8") == broken
     loaded = Basic_Lib.read_config("./state/Last_times.yml")
     assert "master" in loaded
+    assert "邮件领取" in loaded["master"]
+
+
+def test_check_lasttime_persists_scalar_node_as_mapping(
+    tmp_config_dir, tmp_state_dir
+):
+    """旧标量节点即使时间有效，也要在第一次读取时落盘为任务映射"""
+    state_file = tmp_state_dir / "Last_times.yml"
+    state_file.write_text(
+        "master: '2026-10-19 08:30:00'\nslaves:\n  每日一签: '2026-10-19 09:00:00'\n",
+        encoding="utf-8",
+    )
+
+    moment = Task_Lib.check_lasttime("master", "邮件领取")
+
+    assert moment == datetime(2026, 10, 19, 8, 30)
+    loaded = Basic_Lib.read_config("./state/Last_times.yml")
+    assert loaded["master"] == {"邮件领取": "2026-10-19 08:30:00"}
+    assert loaded["slaves"] == {"每日一签": "2026-10-19 09:00:00"}
+    raw = state_file.read_text(encoding="utf-8")
+    assert "'2026-10-19 08:30:00'" in raw, "迁移时应保留旧时间的单引号"
+
+
+def test_scalar_node_can_be_written_back_after_check(tmp_config_dir, tmp_state_dir):
+    state_file = tmp_state_dir / "Last_times.yml"
+    state_file.write_text("master: '2026-10-19 08:30:00'\n", encoding="utf-8")
+    Task_Lib.check_lasttime("master", "邮件领取")
+
+    written = Task_Lib.write_task_time("master", "邮件领取")
+
+    loaded = Basic_Lib.read_config("./state/Last_times.yml")
+    assert loaded["master"]["邮件领取"] == written
+    datetime.fromisoformat(written)
+
+
+def test_check_lasttime_normalizes_scalar_with_invalid_time(
+    tmp_config_dir, tmp_state_dir
+):
+    state_file = tmp_state_dir / "Last_times.yml"
+    state_file.write_text("master: '不是时间'\n", encoding="utf-8")
+
+    moment = Task_Lib.check_lasttime("master", "邮件领取")
+
+    assert moment == datetime(2000, 1, 1)
+    loaded = Basic_Lib.read_config("./state/Last_times.yml")
+    assert loaded["master"] == {"邮件领取": "2000-01-01T00:00:00"}
+
+
+@pytest.mark.parametrize(
+    "initial",
+    [
+        {},
+        {"master": {}},
+        {"master": {"其它任务": "2026-10-19 08:30:00"}},
+        {"master": "旧标量"},
+    ],
+)
+def test_write_task_time_initializes_missing_or_invalid_nodes(
+    tmp_config_dir, initial
+):
+    Basic_Lib.write_config("./state/Last_times.yml", initial)
+
+    written = Task_Lib.write_task_time("master", "邮件领取")
+
+    loaded = Basic_Lib.read_config("./state/Last_times.yml")
+    assert loaded["master"]["邮件领取"] == written
+
+
+def test_write_task_time_pair_initializes_missing_nodes(tmp_config_dir):
+    Basic_Lib.write_config("./state/Last_times.yml", {"master": {}})
+
+    written = Task_Lib.write_task_time_pair({0: "master", 1: "slaves"}, "寮三十")
+
+    loaded = Basic_Lib.read_config("./state/Last_times.yml")
+    assert loaded["master"]["寮三十"] == written
+    assert loaded["slaves"]["寮三十"] == written
+
+
+def test_hard_run_without_last_time_nodes_writes_back(tmp_config_dir):
+    """ready=None 不先走 check_lasttime，写回也要能自动建立账号与任务节点"""
+    Basic_Lib.write_config(
+        "./config/Setting.yml",
+        {"启动项": {"master": {"启动命令": "a.exe"}}},
+    )
+    calls = []
+
+    Task_Lib.run_accounts_task(
+        "邮件领取", None, lambda account: calls.append(account) or True
+    )
+
+    assert calls == ["master"]
+    loaded = Basic_Lib.read_config("./state/Last_times.yml")
     assert "邮件领取" in loaded["master"]

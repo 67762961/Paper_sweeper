@@ -7,7 +7,29 @@ from datetime import datetime, timedelta
 import os
 import paths
 import ruamel.yaml
+from ruamel.yaml.comments import CommentedMap
 from libs.Basic_Lib import _backup_corrupt_config, check_stop, read_config, write_config
+
+
+def _ensure_lasttime_account(config, account):
+    """确保 Last_times 的顶层与账号节点都是可写映射，返回 (config, 账号节点)"""
+    if not isinstance(config, dict):
+        config = CommentedMap()
+    account_node = config.get(account)
+    if not isinstance(account_node, dict):
+        account_node = CommentedMap()
+        config[account] = account_node
+    return config, account_node
+
+
+def _save_lasttime_config(yaml, config, file_path):
+    """按 check_lasttime 的 ruamel 配置落盘，保留引号与缩进"""
+    try:
+        with open(file_path, "w", encoding="utf-8") as f:
+            yaml.dump(config, f)
+        print("配置已更新并保存")
+    except Exception as e:
+        print("保存配置失败: ", e)
 
 
 def check_lasttime(account, times_name):
@@ -17,6 +39,7 @@ def check_lasttime(account, times_name):
 
     配置损坏时会重置为初始值，但重置前会把原文件备份成 .corrupt-*.bak，
     避免用户的历史记录被静默清空。
+    旧格式（账号节点是单个时间字符串）会规范化为 {任务键: 旧时间} 并立即落盘。
     """
     file_path = paths.LAST_TIMES
 
@@ -24,7 +47,6 @@ def check_lasttime(account, times_name):
     yaml = ruamel.yaml.YAML()
     yaml.preserve_quotes = True
     yaml.indent(mapping=2, sequence=4, offset=2)
-    CommentedMap = ruamel.yaml.comments.CommentedMap
 
     # 确保状态目录存在（同时把旧布局 config/Last_times.yml 迁过来）
     paths.ensure_state_dir()
@@ -80,17 +102,18 @@ def check_lasttime(account, times_name):
 
     # 确保配置是CommentedMap类型
     if not isinstance(config, CommentedMap):
-        config = CommentedMap(config)
+        config = CommentedMap(config) if isinstance(config, dict) else CommentedMap()
 
-    # 确保Account键存在
-    if account not in config:
-        config[account] = CommentedMap()
-
-    # 确保Account对应的值也是CommentedMap类型
-    if not isinstance(config[account], (dict, CommentedMap)):
+    # 旧标量账号节点包成当前任务的时间映射，并在本次调用中立即持久化
+    migrated = False
+    if account in config and not isinstance(config[account], dict):
         config[account] = CommentedMap({times_name: config[account]})
+        migrated = True
 
-    Times_need_str = config[account].get(times_name, None)
+    # 确保账号节点存在且是映射
+    config, account_node = _ensure_lasttime_account(config, account)
+
+    Times_need_str = account_node.get(times_name, None)
 
     # 解析时间字符串
     if Times_need_str is not None:
@@ -104,19 +127,14 @@ def check_lasttime(account, times_name):
 
     if Times_need is not None:
         print("        TIME- ----- ", Times_need.strftime("%Y-%m-%d %H:%M:%S"))
+        if migrated:
+            _save_lasttime_config(yaml, config, file_path)
         return Times_need
     else:
         print("        TIME- ----- 没有记录上次时间 已重置初始化值")
         Initial_time = datetime(2000, 1, 1, 0, 0)
-        config[account][times_name] = Initial_time.isoformat()
-
-        # 安全写入配置
-        try:
-            with open(file_path, "w", encoding="utf-8") as f:
-                yaml.dump(config, f)
-            print("配置已更新并保存")
-        except Exception as e:
-            print("保存配置失败: ", e)
+        account_node[times_name] = Initial_time.isoformat()
+        _save_lasttime_config(yaml, config, file_path)
 
         return Initial_time
 
@@ -393,7 +411,8 @@ def write_task_time(account, times_name):
     """
     config = read_config(paths.LAST_TIMES)
     Now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    config[account][times_name] = Now
+    config, account_node = _ensure_lasttime_account(config, account)
+    account_node[times_name] = Now
     write_config(paths.LAST_TIMES, config)
     return Now
 
@@ -496,7 +515,8 @@ def write_task_time_pair(accounts, times_name):
     config = read_config(paths.LAST_TIMES)
     Now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     for i in range(len(accounts)):
-        config[accounts[i]][times_name] = Now
+        config, account_node = _ensure_lasttime_account(config, accounts[i])
+        account_node[times_name] = Now
     write_config(paths.LAST_TIMES, config)
     return Now
 
