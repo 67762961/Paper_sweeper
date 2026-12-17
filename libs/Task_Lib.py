@@ -32,6 +32,60 @@ def _save_lasttime_config(yaml, config, file_path):
         print("保存配置失败: ", e)
 
 
+def _new_lasttime_yaml():
+    """创建 Last_times 专用的 ruamel YAML 配置，保留引号与缩进"""
+    yaml = ruamel.yaml.YAML()
+    yaml.preserve_quotes = True
+    yaml.indent(mapping=2, sequence=4, offset=2)
+    return yaml
+
+
+def _reset_corrupt_lasttime(file_path, error):
+    """备份损坏文件后返回空配置"""
+    backup_path = _backup_corrupt_config(file_path)
+    print("        WAIT- ----- 配置文件格式错误，将重置为初始值")
+    if backup_path:
+        print("        WAIT- ----- 原文件已备份:", backup_path)
+    else:
+        print("        WAIT- ----- 备份失败，原文件内容将丢失")
+    reason = str(error).splitlines()[0] if str(error) else type(error).__name__
+    print("        WAIT- ----- 原因:", reason)
+    return CommentedMap()
+
+
+def _load_lasttime_config(file_path):
+    """加载 Last_times；语法损坏或根节点非映射时先备份再重置，返回 (yaml, config)"""
+    yaml = _new_lasttime_yaml()
+    if not os.path.exists(file_path):
+        return yaml, CommentedMap()
+
+    try:
+        with open(file_path, "r", encoding="utf-8") as file:
+            content = file.read().strip()
+    except (OSError, UnicodeDecodeError) as error:
+        return yaml, _reset_corrupt_lasttime(file_path, error)
+
+    if not content:
+        return yaml, CommentedMap()
+
+    try:
+        config = yaml.load(content)
+    except ruamel.yaml.YAMLError as error:
+        reason = str(error).splitlines()[0] if str(error) else type(error).__name__
+        print("        WAIT- ----- 读取配置文件失败:", reason)
+        return yaml, _reset_corrupt_lasttime(file_path, error)
+
+    if config is None:
+        return yaml, CommentedMap()
+    if not isinstance(config, dict):
+        return yaml, _reset_corrupt_lasttime(
+            file_path, f"根节点类型为 {type(config).__name__}，应为映射"
+        )
+    if not isinstance(config, CommentedMap):
+        config = CommentedMap(config)
+    return yaml, config
+
+
 def check_lasttime(account, times_name):
     """
     检测上次运行的时间 如果文件或配置不存在则自动创建
@@ -42,11 +96,6 @@ def check_lasttime(account, times_name):
     旧格式（账号节点是单个时间字符串）会规范化为 {任务键: 旧时间} 并立即落盘。
     """
     file_path = paths.LAST_TIMES
-
-    # 初始化ruamel.yaml
-    yaml = ruamel.yaml.YAML()
-    yaml.preserve_quotes = True
-    yaml.indent(mapping=2, sequence=4, offset=2)
 
     # 确保状态目录存在（同时把旧布局 config/Last_times.yml 迁过来）
     paths.ensure_state_dir()
@@ -59,50 +108,10 @@ def check_lasttime(account, times_name):
             print("无法创建目录 ", config_dir, ":", e)
             return datetime(2000, 1, 1, 0, 0)
 
-    # 检查文件是否存在 不存在则创建
+    # 文件不存在时沿用原提示；实际落盘统一在下面初始化账号后完成
     if not os.path.exists(file_path):
         print("配置文件不存在 创建新文件: ", file_path)
-        try:
-            # 创建空的CommentedMap以保留YAML结构
-            config = CommentedMap()
-            # 使用ruamel.yaml保存空配置
-            with open(file_path, "w", encoding="utf-8") as f:
-                yaml.dump(config, f)
-            config = CommentedMap()
-        except Exception as e:
-            print("创建配置文件失败: ", e)
-            return datetime(2000, 1, 1, 0, 0)
-    else:
-        # 文件存在 正常读取
-        try:
-            with open(file_path, "r", encoding="utf-8") as file:
-                content = file.read().strip()
-                if not content:  # 处理空文件情况
-                    config = CommentedMap()
-                else:
-                    config = yaml.load(content)
-                    if config is None:  # 处理YAML文件内容为null的情况
-                        config = CommentedMap()
-        except (OSError, UnicodeDecodeError, ruamel.yaml.YAMLError) as error:
-            print("        WAIT- ----- 读取配置文件失败:", str(error).splitlines()[0] if str(error) else type(error).__name__)
-            # 尝试使用更宽松的方式重新读取
-            try:
-                with open(file_path, "r", encoding="utf-8") as file:
-                    config = yaml.load(file) or CommentedMap()
-            except (OSError, UnicodeDecodeError, ruamel.yaml.YAMLError) as retry_error:
-                # 文件确实坏了：重置前先备份，否则历史记录会被静默清空
-                backup_path = _backup_corrupt_config(file_path)
-                print("        WAIT- ----- 配置文件格式错误，将重置为初始值")
-                if backup_path:
-                    print("        WAIT- ----- 原文件已备份:", backup_path)
-                else:
-                    print("        WAIT- ----- 备份失败，原文件内容将丢失")
-                print("        WAIT- ----- 原因:", str(retry_error).splitlines()[0] if str(retry_error) else type(retry_error).__name__)
-                config = CommentedMap()
-
-    # 确保配置是CommentedMap类型
-    if not isinstance(config, CommentedMap):
-        config = CommentedMap(config) if isinstance(config, dict) else CommentedMap()
+    yaml, config = _load_lasttime_config(file_path)
 
     # 旧标量账号节点包成当前任务的时间映射，并在本次调用中立即持久化
     migrated = False
@@ -409,7 +418,8 @@ def write_task_time(account, times_name):
     :param Times_name: 任务键（如「逢魔之时」「邮件领取」）
     :return:           写入的时间字符串，便于调用方打印 TIME- 日志
     """
-    config = read_config(paths.LAST_TIMES)
+    paths.ensure_state_dir()
+    _yaml, config = _load_lasttime_config(paths.LAST_TIMES)
     Now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     config, account_node = _ensure_lasttime_account(config, account)
     account_node[times_name] = Now
@@ -512,7 +522,8 @@ def write_task_time_pair(accounts, times_name):
     :param Times_name: 任务键
     :return:           写入的时间字符串
     """
-    config = read_config(paths.LAST_TIMES)
+    paths.ensure_state_dir()
+    _yaml, config = _load_lasttime_config(paths.LAST_TIMES)
     Now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     for i in range(len(accounts)):
         config, account_node = _ensure_lasttime_account(config, accounts[i])

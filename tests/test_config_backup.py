@@ -133,3 +133,73 @@ def test_config_can_be_reused_after_reset(tmp_config_dir, tmp_state_dir):
 
     moment = Task_Lib.check_lasttime("master", "邮件领取")
     assert moment.strftime("%Y-%m-%d %H:%M:%S") == "2026-10-21 08:00:00"
+
+
+def test_hard_run_write_back_backs_up_corrupt_last_times(
+    tmp_config_dir, tmp_state_dir
+):
+    """ready=None 绕过 check_lasttime，写回前仍必须先备份损坏文件"""
+    Basic_Lib.write_config(
+        "./config/Setting.yml",
+        {"启动项": {"master": {"启动命令": "a.exe"}}},
+    )
+    (tmp_state_dir / "Last_times.yml").write_text(BROKEN_CONTENT, encoding="utf-8")
+    calls = []
+
+    Task_Lib.run_accounts_task(
+        "邮件领取", None, lambda account: calls.append(account) or True
+    )
+
+    assert calls == ["master"]
+    backups = list(tmp_state_dir.glob("Last_times.yml.corrupt-*.bak"))
+    assert len(backups) == 1
+    assert backups[0].read_text(encoding="utf-8") == BROKEN_CONTENT
+    loaded = Basic_Lib.read_config("./state/Last_times.yml")
+    assert "邮件领取" in loaded["master"]
+
+
+def test_pair_write_back_backs_up_corrupt_last_times(tmp_config_dir, tmp_state_dir):
+    (tmp_state_dir / "Last_times.yml").write_text(BROKEN_CONTENT, encoding="utf-8")
+
+    written = Task_Lib.write_task_time_pair({0: "master", 1: "slaves"}, "寮三十")
+
+    backups = list(tmp_state_dir.glob("Last_times.yml.corrupt-*.bak"))
+    assert len(backups) == 1
+    assert backups[0].read_text(encoding="utf-8") == BROKEN_CONTENT
+    loaded = Basic_Lib.read_config("./state/Last_times.yml")
+    assert loaded["master"]["寮三十"] == written
+    assert loaded["slaves"]["寮三十"] == written
+
+
+@pytest.mark.parametrize("content", ["- master\n- slaves\n", "不是映射\n"])
+def test_non_mapping_root_is_backed_up_before_reset(
+    tmp_config_dir, tmp_state_dir, content
+):
+    state_file = tmp_state_dir / "Last_times.yml"
+    state_file.write_text(content, encoding="utf-8")
+
+    moment = Task_Lib.check_lasttime("master", "邮件领取")
+
+    assert moment.year == 2000
+    backups = list(tmp_state_dir.glob("Last_times.yml.corrupt-*.bak"))
+    assert len(backups) == 1
+    assert backups[0].read_text(encoding="utf-8") == content
+    loaded = Basic_Lib.read_config("./state/Last_times.yml")
+    assert "邮件领取" in loaded["master"]
+
+
+def test_write_task_time_preserves_quotes_and_comments(tmp_config_dir, tmp_state_dir):
+    state_file = tmp_state_dir / "Last_times.yml"
+    state_file.write_text(
+        "# 我的历史记录\n"
+        "master:\n"
+        "  其它任务: '2026-10-19 08:00:00'  # 保留我\n",
+        encoding="utf-8",
+    )
+
+    Task_Lib.write_task_time("master", "邮件领取")
+
+    raw = state_file.read_text(encoding="utf-8")
+    assert "# 我的历史记录" in raw
+    assert "'2026-10-19 08:00:00'" in raw
+    assert "# 保留我" in raw
