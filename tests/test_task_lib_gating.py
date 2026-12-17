@@ -1,14 +1,30 @@
 # -*- coding: utf-8 -*-
-"""Task_Lib 准入策略的回归用例。
+"""Task_Lib 准入策略与共享任务门禁的回归用例。
 
-覆盖 ready_weekly 的 ISO 年+周比较与 ready_after 的正向时间差。
+覆盖 ready_weekly 的 ISO 年+周比较、ready_after 的正向时间差，以及
+run_shared_task 按配置主副账号判定（与 Last_times.yml 的账号顺序无关）。
+全部在临时目录运行，不读取也不修改真实 state/。
 """
 
 from datetime import datetime, timedelta
 
 import pytest
 
-from libs import Task_Lib
+from libs import Basic_Lib, Task_Lib
+
+
+def _write_launch_items(*accounts):
+    Basic_Lib.write_config(
+        "./config/Setting.yml",
+        {"启动项": {account: {"启动命令": f"{account}.exe"} for account in accounts}},
+    )
+
+
+def _today_stamp():
+    return datetime.now().strftime("%Y-%m-%d 00:00:00")
+
+
+OLD_STAMP = "2026-01-01 00:00:00"
 
 
 @pytest.mark.parametrize(
@@ -43,3 +59,91 @@ def test_ready_after_rejects_future_last_time():
 
     assert Task_Lib.ready_after(1)(now + timedelta(hours=2), now) is False
     assert Task_Lib.ready_after(24)(now + timedelta(days=3), now) is False
+
+
+def test_shared_task_runs_when_pair_main_pending_despite_other_accounts_done(
+    tmp_config_dir,
+):
+    """Last_times 三账号前两个已完成、pair 主账号未完成 → 仍执行并收到 pair"""
+    _write_launch_items("extra1", "extra2", "master", "slaves")
+    today = _today_stamp()
+    Basic_Lib.write_config(
+        "./state/Last_times.yml",
+        {
+            "extra1": {"寮三十": today},
+            "extra2": {"寮三十": today},
+            "master": {"寮三十": OLD_STAMP},
+        },
+    )
+    calls = []
+
+    Task_Lib.run_shared_task(
+        "寮三十",
+        lambda: {0: "master", 1: "slaves"},
+        lambda pair: calls.append(dict(pair)) or True,
+    )
+
+    assert calls == [{0: "master", 1: "slaves"}]
+    loaded = Basic_Lib.read_config("./state/Last_times.yml")
+    assert loaded["master"]["寮三十"].startswith(today[:10])
+    assert loaded["slaves"]["寮三十"].startswith(today[:10])
+    assert loaded["extra1"]["寮三十"] == today
+    assert loaded["extra2"]["寮三十"] == today
+
+
+def test_shared_task_skips_when_pair_done_even_if_other_account_pending(
+    tmp_config_dir, capsys
+):
+    """pair 两账号均完成、无关第三账号未完成 → SKIP，状态文件不变"""
+    _write_launch_items("extra", "master", "slaves")
+    today = _today_stamp()
+    Basic_Lib.write_config(
+        "./state/Last_times.yml",
+        {
+            "extra": {"寮三十": OLD_STAMP},
+            "master": {"寮三十": today},
+            "slaves": {"寮三十": today},
+        },
+    )
+    calls = []
+
+    Task_Lib.run_shared_task(
+        "寮三十",
+        lambda: {0: "master", 1: "slaves"},
+        lambda pair: calls.append(dict(pair)) or True,
+    )
+
+    output = capsys.readouterr().out
+    assert calls == []
+    assert "跳过" in output
+    loaded = Basic_Lib.read_config("./state/Last_times.yml")
+    assert loaded["extra"]["寮三十"] == OLD_STAMP
+    assert loaded["master"]["寮三十"] == today
+    assert loaded["slaves"]["寮三十"] == today
+
+
+def test_shared_task_recovers_from_corrupt_last_times(
+    tmp_config_dir, tmp_state_dir, capsys
+):
+    """Last_times 损坏时 run_shared_task 先备份恢复，再执行并双写"""
+    _write_launch_items("master", "slaves")
+    broken = "master:\n  寮三十: [未闭合\n"
+    (tmp_state_dir / "Last_times.yml").write_text(broken, encoding="utf-8")
+    calls = []
+
+    Task_Lib.run_shared_task(
+        "寮三十",
+        lambda: {0: "master", 1: "slaves"},
+        lambda pair: calls.append(dict(pair)) or True,
+    )
+
+    output = capsys.readouterr().out
+    assert calls == [{0: "master", 1: "slaves"}]
+    assert "配置文件格式错误" in output
+    backups = list(tmp_state_dir.glob("Last_times.yml.corrupt-*.bak"))
+    assert len(backups) == 1
+    assert backups[0].read_text(encoding="utf-8") == broken
+    loaded = Basic_Lib.read_config("./state/Last_times.yml")
+    today = datetime.now().strftime("%Y-%m-%d")
+    assert loaded["master"]["寮三十"].startswith(today)
+    assert loaded["slaves"]["寮三十"].startswith(today)
