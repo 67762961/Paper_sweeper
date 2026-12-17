@@ -208,7 +208,7 @@ Tee 重定向 stdout → 控制台 + logs/<YYYY-MM>/<YYYY-MM-DD>/<日志前缀>_
 | 区域 | 控件 | 说明 |
 | ---- | ---- | ---- |
 | 今日状态 | `StatusIcon` | 今日已完成 → 绿色对勾；今日未完成 → 橙色 `!`；运行中 → 蓝色播放三角（均为 QPainter 绘制，无底色圆圈；深色主题下自动换成更亮的绿 / 橙 / 蓝） |
-| 任务信息 | 名称 + 「上次运行 MM-DD HH:MM」 | 时间取该任务所有账号、所有状态键中的最新值 |
+| 任务信息 | 名称 + 「上次运行 MM-DD HH:MM」 | 时间取该任务所有启动项账号、所有状态键中的最新值 |
 | 配置 | `IconButton(kind="gear")` | `FluentIcon.SETTING`；**按任务区分**：`thirty` 行打开「寮三十设置」弹窗（§5.8）、`jiejieyangcheng` 行打开「结界养成设置」弹窗（§5.9），其余 5 行仍是占位（弹「配置功能暂未开放」，不写盘）。提示语由 `ui/widgets.config_tooltip()` 按任务给出（映射表 `CONFIG_TOOLTIPS`） |
 | 单跑 | `IconButton(kind="play")` | `FluentIcon.PLAY`；点击只运行该任务（等价于 `Single_operation`） |
 | 开关 | `ToggleSwitch` | Fluent `SwitchButton`（不显示 On/Off 文案）；开 → 参与「完整运行」；关 → 完整运行时跳过、整行半透明，并写入 `state/Gui_state.yml` |
@@ -221,7 +221,7 @@ Tee 重定向 stdout → 控制台 + logs/<YYYY-MM>/<YYYY-MM-DD>/<日志前缀>_
 
 | 操作 | 行为 |
 | ---- | ---- |
-| 点击行内 ▶ | 只运行该行对应的顶层任务（对 `Last_times.yml` 全部账号），冷却与时间窗照旧生效 |
+| 点击行内 ▶ | 只运行该行对应的顶层任务（对 `Setting.yml.启动项` 登记的全部账号），冷却与时间窗照旧生效 |
 | 点击行内齿轮 | `thirty` 行打开「寮三十设置」（§5.8）、`jiejieyangcheng` 行打开「结界养成设置」（§5.9），保存后写 `config/Setting.yml` 并在控制台打 `INFO-`；其余 5 行弹占位提示，不写任何配置 |
 | 拨动行内开关 | 写入 `state/Gui_state.yml`；关闭时该行灰化，且在「完整运行」中被跳过 |
 | 点击「完整运行」 | 按 `TASK_REGISTRY` 顺序执行**开关开启**的任务 |
@@ -760,7 +760,7 @@ TaskRow.config_button（ui/widgets.py）
 
 ### 6.2 `state/Last_times.yml`（运行期状态）
 
-账号来源：`Setting.yml.启动项` 的 key（保持配置顺序）；`Last_times.yml` 只存各账号的时间，不决定有哪些账号。
+账号来源：`Setting.yml.启动项` 的 key（保持配置顺序）；`Last_times.yml` 只存各账号的时间，不决定有哪些账号。GUI 的今日状态与上次运行时间只统计当前启动项账号，孤立账号的历史节点保留但不参与判定。
 
 结构：`<账号> -> <任务名> -> ISO 时间字符串`。
 
@@ -776,13 +776,12 @@ TaskRow.config_button（ui/widgets.py）
 | 送友情点 | 业务内判断 |
 | 结界养成 | ≥ 6 小时 |
 | 结界突破 | ≥ 1 小时，且在 7:00–23:00 |
-| 寮三十 | 两账号均已完成当日则跳过；限 9:00–23:00 |
+| 寮三十 | 配置的主副账号均已完成当日则跳过；限 9:00–23:00 |
 | 真蛇 | 按 ISO 周（`isocalendar` 周序号），非周末执行 |
 
 `check_lasttime` 在键缺失时初始化为 `2000-01-01 00:00:00`；`write_task_time` / `write_task_time_pair` 写回时会自动建立缺失的账号与任务节点（包括 `ready=None` 硬跑、不经过 `check_lasttime` 的场景）。
 
-**损坏保护**：文件整体解析失败时，重置前会先备份成 `Last_times.yml.corrupt-<时间戳>.bak`
-（与文件同目录），日志用 `WAIT-` 说明备份位置，避免冷却历史被静默清空。
+**损坏保护**：`check_lasttime`、`write_task_time`、`write_task_time_pair` 共用同一加载入口；YAML 语法损坏或根节点不是映射时，重置前先备份成 `Last_times.yml.corrupt-<时间戳>.bak`（与文件同目录），日志用 `WAIT-` 说明备份位置，避免冷却历史被静默清空。空文件与文件缺失不视为损坏，不生成备份；正常写回保留引号、缩进与注释。
 
 ### 6.3 `state/Gui_state.yml`（任务开关）
 
