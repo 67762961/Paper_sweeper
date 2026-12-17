@@ -360,11 +360,11 @@ Single_operation(task_key, console_signal=None)  # 单任务运行
 
 | 类别 | 函数 | 职责 |
 | ---- | ---- | ---- |
-| 冷却 | `check_lasttime` | `Last_times.yml` 时间读取与缺失初始化 |
+| 冷却 | `check_lasttime` | `Last_times.yml` 时间读取、缺失初始化与旧标量节点规范化迁移 |
 | 冷却 | `ready_daily` / `ready_weekly` / `ready_after(hours)` / `skip_text` | 准入策略：当日冷却 / 周冷却 / 距上次满 N 小时；按策略生成 SKIP 日志文案 |
 | 编排 | `run_accounts_task` | **单账号任务固定流程**：分隔线 → 时间窗 → 遍历账号 → 取上次时间 → 准入判断 → 执行业务 → 写回时间。参数 `(name, ready, work, window=None, write_back=True)`；`ready=None` 表示硬跑（不读上次时间、不判断冷却与时间窗） |
 | 编排 | `run_shared_task` | **双账号协作任务固定流程**：两账号一起判定（任一未完成即执行），业务只执行一次，成功后主副账号双写。参数 `(name, pair, work, window=None)` |
-| 编排 | `write_task_time` / `write_task_time_pair` / `TASK_LINE_WIDTH` | 写回单个账号 / 双账号的完成时间；分隔线统一 84 字符 |
+| 编排 | `write_task_time` / `write_task_time_pair` / `TASK_LINE_WIDTH` | 写回单个账号 / 双账号的完成时间，自动建立缺失的账号与任务节点；分隔线统一 84 字符 |
 | 账号 | `read_accounts` | 读取 `Setting.yml.启动项` 的账号列表（保持配置顺序；`Last_times.yml` 不决定账号清单） |
 | 结界养成 | `load_jiejie_settings` / `normalize_jiejie_card` / `normalize_jiejie_priority` / `jiejie_card_order` / `jiejie_priority_cards` / `jiejie_yield_cap` / `jiejie_card_type` / `JIEJIE_*` | 按账号读配置、校验与归一化、页签顺序与寄养顺序、收益封顶表 |
 
@@ -764,6 +764,8 @@ TaskRow.config_button（ui/widgets.py）
 
 结构：`<账号> -> <任务名> -> ISO 时间字符串`。
 
+**旧格式迁移**：若账号节点是单个时间字符串（如 `master: '2026-10-19 08:30:00'`），`check_lasttime` 会按本次任务键包装成 `{任务名: 旧时间}` 并立即写回，沿用原有 ruamel 配置保留引号与缩进；旧时间有效时照常返回，之后 `write_task_time` 可正常写回。
+
 常见任务键与冷却策略：
 
 | 任务键 | 冷却/门禁 |
@@ -777,7 +779,7 @@ TaskRow.config_button（ui/widgets.py）
 | 寮三十 | 两账号均已完成当日则跳过；限 9:00–23:00 |
 | 真蛇 | 按 ISO 周（`isocalendar` 周序号），非周末执行 |
 
-`check_lasttime` 在键缺失时初始化为 `2000-01-01 00:00:00`。
+`check_lasttime` 在键缺失时初始化为 `2000-01-01 00:00:00`；`write_task_time` / `write_task_time_pair` 写回时会自动建立缺失的账号与任务节点（包括 `ready=None` 硬跑、不经过 `check_lasttime` 的场景）。
 
 **损坏保护**：文件整体解析失败时，重置前会先备份成 `Last_times.yml.corrupt-<时间戳>.bak`
 （与文件同目录），日志用 `WAIT-` 说明备份位置，避免冷却历史被静默清空。
