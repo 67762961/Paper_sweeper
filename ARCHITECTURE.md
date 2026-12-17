@@ -142,7 +142,7 @@ Tee 重定向 stdout → 控制台 + logs/<YYYY-MM>/<YYYY-MM-DD>/<日志前缀>_
 依次调用 MainTask_* / FullTask_*（完整运行按 TASK_REGISTRY 顺序，单任务只调用一项）
         ↓
 每个任务：
-  1) read_config(Last_times.yml) 遍历账号（master/slaves）
+  1) read_accounts 读取 Setting.yml.启动项 的账号并遍历（保持配置顺序）
   2) check_lasttime 判断冷却 / 时间窗 / 星期
   3) ensure_window(Account) 获取句柄，必要时 log_in 启动
   4) 状态机 + 模板匹配执行业务
@@ -365,7 +365,7 @@ Single_operation(task_key, console_signal=None)  # 单任务运行
 | 编排 | `run_accounts_task` | **单账号任务固定流程**：分隔线 → 时间窗 → 遍历账号 → 取上次时间 → 准入判断 → 执行业务 → 写回时间。参数 `(name, ready, work, window=None, write_back=True)`；`ready=None` 表示硬跑（不读上次时间、不判断冷却与时间窗） |
 | 编排 | `run_shared_task` | **双账号协作任务固定流程**：两账号一起判定（任一未完成即执行），业务只执行一次，成功后主副账号双写。参数 `(name, pair, work, window=None)` |
 | 编排 | `write_task_time` / `write_task_time_pair` / `TASK_LINE_WIDTH` | 写回单个账号 / 双账号的完成时间；分隔线统一 84 字符 |
-| 账号 | `read_accounts` | 读取 `Last_times.yml` 的账号列表（保持文件顺序） |
+| 账号 | `read_accounts` | 读取 `Setting.yml.启动项` 的账号列表（保持配置顺序；`Last_times.yml` 不决定账号清单） |
 | 结界养成 | `load_jiejie_settings` / `normalize_jiejie_card` / `normalize_jiejie_priority` / `jiejie_card_order` / `jiejie_priority_cards` / `jiejie_yield_cap` / `jiejie_card_type` / `JIEJIE_*` | 按账号读配置、校验与归一化、页签顺序与寄养顺序、收益封顶表 |
 
 #### 任务入口编写约定（PR2 起）
@@ -744,7 +744,7 @@ TaskRow.config_button（ui/widgets.py）
 
 | 键 | 含义 |
 | ---- | ---- |
-| `启动项.<账号>.启动命令` | MuMu 启动命令；账号名为窗口标题关键字 |
+| `启动项.<账号>.启动命令` | MuMu 启动命令；账号名为窗口标题关键字；`启动项` 的 key 同时是任务账号清单的唯一来源 |
 | `结界突破.<账号>.退出次数` / `开打勋章` | 结界突破策略参数 |
 | `结界养成.<账号>.优先结界卡` | 结界卡放置顺序：`太鼓` / `斗鱼`（哪个先耗尽再试另一个） |
 | `结界养成.<账号>.寄养优先级` | 结界寄养的 4 张卡顺序，越左越优先；取值见 §5.9 |
@@ -759,6 +759,8 @@ TaskRow.config_button（ui/widgets.py）
 寮三十副本类型只支持 `魂虚`（虚无）、`魂王`（神罚）、`魂海`（永生之海）、`日蚀`（日轮之陨）四种；次数只支持 `0`（当日跳过）/ `1` / `30` / `50`。填其它值会让「小纸人计数」那一步静默跳过、流程失效。
 
 ### 6.2 `state/Last_times.yml`（运行期状态）
+
+账号来源：`Setting.yml.启动项` 的 key（保持配置顺序）；`Last_times.yml` 只存各账号的时间，不决定有哪些账号。
 
 结构：`<账号> -> <任务名> -> ISO 时间字符串`。
 

@@ -333,9 +333,14 @@ def load_jiejie_settings(account=None, path=None):
 
 
 def read_accounts():
-    """读取 Last_times.yml 中的账号列表，保持文件中的顺序"""
-    config_data = read_config(paths.LAST_TIMES)
-    return list(config_data.keys())
+    """读取 Setting.yml.启动项 中登记的账号列表，保持配置中的顺序"""
+    config_data = read_config(paths.SETTING)
+    if not isinstance(config_data, dict):
+        return []
+    launch_items = config_data.get("启动项") or {}
+    if not isinstance(launch_items, dict):
+        return []
+    return list(launch_items.keys())
 
 
 def ready_daily(last_time, now):
@@ -421,6 +426,11 @@ def run_accounts_task(name, ready, work, window=None, write_back=True):
     :param write_back: 成功后是否写回时间（纸人奖励不写回）
     """
     _task_line("开始" + name + "任务")
+    accounts = read_accounts()
+    if not accounts:
+        print("TASK- ----- 未配置账号，请检查 Setting.yml 的 启动项")
+        _task_line(name + "任务结束")
+        return
 
     if ready is not None:
         # ---- 按需跑：时间窗 + 读上次时间 + 冷却判断 ----
@@ -432,7 +442,7 @@ def run_accounts_task(name, ready, work, window=None, write_back=True):
                 return
             print("TASK- ----- 当前时间在" + _fmt_window(window) + "之间 开始执行" + name + "任务")
 
-        for Account in read_accounts():
+        for Account in accounts:
             check_stop()
             print("    切换到 ", Account, " 账号")
             print("        TIME- ----- 读取上次账号", Account, "完成" + name + "任务时间")
@@ -454,7 +464,7 @@ def run_accounts_task(name, ready, work, window=None, write_back=True):
                 print(skip_text(name, ready))
     else:
         # ---- 硬跑：不读上次时间，直接执行 ----
-        for Account in read_accounts():
+        for Account in accounts:
             check_stop()
             print("    切换到 ", Account, " 账号")
             if work(Account):

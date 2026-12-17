@@ -165,14 +165,44 @@ def test_check_lasttime_recovers_from_broken_yaml(tmp_config_dir, tmp_state_dir)
     assert moment.year == 2000
 
 
-def test_read_accounts_keeps_file_order(tmp_config_dir):
-    data = {"slaves": {"邮件领取": "2026-10-19 08:00:00"}, "master": {"邮件领取": "2026-10-19 09:00:00"}}
-    Basic_Lib.write_config("./state/Last_times.yml", data)
+def test_read_accounts_keeps_setting_order_and_ignores_last_times(tmp_config_dir):
+    Basic_Lib.write_config(
+        "./config/Setting.yml",
+        {"启动项": {"slaves": {"启动命令": "b.exe"}, "master": {"启动命令": "a.exe"}}},
+    )
+    Basic_Lib.write_config(
+        "./state/Last_times.yml",
+        {"master": {"邮件领取": "2026-10-19 09:00:00"}, "orphan": {}},
+    )
     assert Task_Lib.read_accounts() == ["slaves", "master"]
 
 
 def test_read_accounts_empty_when_missing(tmp_config_dir):
     assert Task_Lib.read_accounts() == []
+
+
+@pytest.mark.parametrize(
+    "setting",
+    [
+        {"结界突破": {"master": {"退出次数": 3}}},
+        {"启动项": "这不是字典"},
+        {"启动项": ["master", "slaves"]},
+    ],
+)
+def test_read_accounts_empty_when_launch_items_not_mapping(tmp_config_dir, setting):
+    Basic_Lib.write_config("./config/Setting.yml", setting)
+    assert Task_Lib.read_accounts() == []
+
+
+def test_read_accounts_matches_controlled_accounts(tmp_config_dir):
+    """任务账号清单与模拟器受控账号都来自启动项，规则必须一致"""
+    from libs import Device_Lib
+
+    Basic_Lib.write_config(
+        "./config/Setting.yml",
+        {"启动项": {"master": {"启动命令": "a.exe"}, "slaves": {"启动命令": "b.exe"}}},
+    )
+    assert Task_Lib.read_accounts() == Device_Lib.controlled_accounts()
 
 
 # ------------------------------------------------ read_config / write_config

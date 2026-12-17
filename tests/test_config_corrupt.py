@@ -33,7 +33,7 @@ def test_read_config_broken_yaml_returns_empty(tmp_config_dir):
 
 
 def test_read_config_empty_file_returns_empty(tmp_config_dir):
-    """空文件解析结果是 None，必须归一成 {}，否则 read_accounts 会对 None 取键"""
+    """空文件解析结果是 None，必须归一成 {}，否则调用方会对 None 取键"""
     (tmp_config_dir / "Last_times.yml").write_text("", encoding="utf-8")
     assert Basic_Lib.read_config("./state/Last_times.yml") == {}
 
@@ -74,9 +74,10 @@ def test_read_task_switches_survives_broken_config(tmp_config_dir):
     assert all(switches.values()), "坏配置应按默认全开处理"
 
 
-def test_read_accounts_survives_broken_config(tmp_config_dir):
+def test_read_accounts_survives_broken_last_times(tmp_config_dir):
+    Basic_Lib.write_config("./config/Setting.yml", {"启动项": {"master": {"启动命令": "a.exe"}}})
     (tmp_config_dir / "Last_times.yml").write_text(BROKEN_YAML, encoding="utf-8")
-    assert Task_Lib.read_accounts() == []
+    assert Task_Lib.read_accounts() == ["master"]
 
 
 def test_entry_done_today_survives_broken_config(tmp_config_dir):
