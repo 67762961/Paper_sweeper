@@ -1,7 +1,7 @@
 from datetime import datetime, time
 
 import paths
-from libs.Task_Lib import check_lasttime, run_shared_task
+from libs.Task_Lib import check_lasttime, resolve_shared_accounts, run_shared_task
 from libs.Step_Lib import (
     ensure_window,
     itface_host,
@@ -23,6 +23,12 @@ from libs.Basic_Lib import (
 )
 
 
+def _shared_pair():
+    """主副账号取自 Setting.yml，与 Last_times.yml 中的账号顺序无关"""
+    setting = read_config("./config/Setting.yml")
+    return {0: setting["寮三十"]["主账号"], 1: setting["寮三十"]["副账号"]}
+
+
 def FullTask_Thirty():
     """
     寮三十与真蛇主任务
@@ -39,14 +45,15 @@ def FullTask_Thirty():
 
 
 def MainTask_Real_Snake():
-    config_data = read_config(paths.LAST_TIMES)
-    Accounts = list(config_data.keys())
+    Accounts = resolve_shared_accounts(_shared_pair)
+    if Accounts is None:
+        return
     Account1 = Accounts[0]
     Account2 = Accounts[1]
-    Hwnd1 = ensure_window(Accounts[0])
-    Hwnd2 = ensure_window(Accounts[1])
+    Hwnd1 = ensure_window(Account1)
+    Hwnd2 = ensure_window(Account2)
     Hwnd = [Hwnd1, Hwnd2]
-    for Account in Accounts:
+    for Account in [Account1, Account2]:
         print("    切换到 ", Account, " 账号")
         print("        TIME- ----- 读取上次账号", Account, "完成真蛇时间")
         Times_zhenshe = check_lasttime(Account, "真蛇")
@@ -75,17 +82,12 @@ def MainTask_Thirty():
     """
     寮三十主任务
     """
-    def pair():
-        """主副账号取自 Setting.yml，与 Last_times.yml 中的账号顺序无关"""
-        setting = read_config("./config/Setting.yml")
-        return {0: setting["寮三十"]["主账号"], 1: setting["寮三十"]["副账号"]}
-
     def work(Pair):
         Hwnd = [ensure_window(Pair[0]), ensure_window(Pair[1])]
         return Task_Liao_30(Hwnd[0], Hwnd[1], Pair)
 
     run_shared_task(
-        "寮三十", pair, work,
+        "寮三十", _shared_pair, work,
         window=(time(9, 0), time(23, 0)),
     )
 

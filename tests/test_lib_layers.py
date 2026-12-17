@@ -175,7 +175,10 @@ def test_public_api_lives_in_expected_layer():
         "Basic_Lib": ["click", "match_model", "read_config", "write_config", "power_action", "request_stop", "begin_shots"],
         "Device_Lib": ["find_window", "close_emulators", "wait_and_dismiss", "jiejie_read_yield", "find_mumu_manager"],
         "Step_Lib": ["ensure_window", "log_in", "itface_host", "team_preset", "press_esc"],
-        "Task_Lib": ["run_accounts_task", "run_shared_task", "check_lasttime", "load_jiejie_settings"],
+        "Task_Lib": [
+            "run_accounts_task", "run_shared_task", "resolve_shared_accounts",
+            "check_lasttime", "load_jiejie_settings",
+        ],
     }
     for mod_name, names in expected.items():
         mod = importlib.import_module(f"libs.{mod_name}")

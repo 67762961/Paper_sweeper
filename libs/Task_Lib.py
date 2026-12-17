@@ -7,7 +7,83 @@ from datetime import datetime, timedelta
 import os
 import paths
 import ruamel.yaml
+from ruamel.yaml.comments import CommentedMap
 from libs.Basic_Lib import _backup_corrupt_config, check_stop, read_config, write_config
+
+
+def _ensure_lasttime_account(config, account):
+    """确保 Last_times 的顶层与账号节点都是可写映射，返回 (config, 账号节点)"""
+    if not isinstance(config, dict):
+        config = CommentedMap()
+    account_node = config.get(account)
+    if not isinstance(account_node, dict):
+        account_node = CommentedMap()
+        config[account] = account_node
+    return config, account_node
+
+
+def _save_lasttime_config(yaml, config, file_path):
+    """按 check_lasttime 的 ruamel 配置落盘，保留引号与缩进"""
+    try:
+        with open(file_path, "w", encoding="utf-8") as f:
+            yaml.dump(config, f)
+        print("配置已更新并保存")
+    except Exception as e:
+        print("保存配置失败: ", e)
+
+
+def _new_lasttime_yaml():
+    """创建 Last_times 专用的 ruamel YAML 配置，保留引号与缩进"""
+    yaml = ruamel.yaml.YAML()
+    yaml.preserve_quotes = True
+    yaml.indent(mapping=2, sequence=4, offset=2)
+    return yaml
+
+
+def _reset_corrupt_lasttime(file_path, error):
+    """备份损坏文件后返回空配置"""
+    backup_path = _backup_corrupt_config(file_path)
+    print("        WAIT- ----- 配置文件格式错误，将重置为初始值")
+    if backup_path:
+        print("        WAIT- ----- 原文件已备份:", backup_path)
+    else:
+        print("        WAIT- ----- 备份失败，原文件内容将丢失")
+    reason = str(error).splitlines()[0] if str(error) else type(error).__name__
+    print("        WAIT- ----- 原因:", reason)
+    return CommentedMap()
+
+
+def _load_lasttime_config(file_path):
+    """加载 Last_times；语法损坏或根节点非映射时先备份再重置，返回 (yaml, config)"""
+    yaml = _new_lasttime_yaml()
+    if not os.path.exists(file_path):
+        return yaml, CommentedMap()
+
+    try:
+        with open(file_path, "r", encoding="utf-8") as file:
+            content = file.read().strip()
+    except (OSError, UnicodeDecodeError) as error:
+        return yaml, _reset_corrupt_lasttime(file_path, error)
+
+    if not content:
+        return yaml, CommentedMap()
+
+    try:
+        config = yaml.load(content)
+    except ruamel.yaml.YAMLError as error:
+        reason = str(error).splitlines()[0] if str(error) else type(error).__name__
+        print("        WAIT- ----- 读取配置文件失败:", reason)
+        return yaml, _reset_corrupt_lasttime(file_path, error)
+
+    if config is None:
+        return yaml, CommentedMap()
+    if not isinstance(config, dict):
+        return yaml, _reset_corrupt_lasttime(
+            file_path, f"根节点类型为 {type(config).__name__}，应为映射"
+        )
+    if not isinstance(config, CommentedMap):
+        config = CommentedMap(config)
+    return yaml, config
 
 
 def check_lasttime(account, times_name):
@@ -17,14 +93,9 @@ def check_lasttime(account, times_name):
 
     配置损坏时会重置为初始值，但重置前会把原文件备份成 .corrupt-*.bak，
     避免用户的历史记录被静默清空。
+    旧格式（账号节点是单个时间字符串）会规范化为 {任务键: 旧时间} 并立即落盘。
     """
     file_path = paths.LAST_TIMES
-
-    # 初始化ruamel.yaml
-    yaml = ruamel.yaml.YAML()
-    yaml.preserve_quotes = True
-    yaml.indent(mapping=2, sequence=4, offset=2)
-    CommentedMap = ruamel.yaml.comments.CommentedMap
 
     # 确保状态目录存在（同时把旧布局 config/Last_times.yml 迁过来）
     paths.ensure_state_dir()
@@ -37,60 +108,21 @@ def check_lasttime(account, times_name):
             print("无法创建目录 ", config_dir, ":", e)
             return datetime(2000, 1, 1, 0, 0)
 
-    # 检查文件是否存在 不存在则创建
+    # 文件不存在时沿用原提示；实际落盘统一在下面初始化账号后完成
     if not os.path.exists(file_path):
         print("配置文件不存在 创建新文件: ", file_path)
-        try:
-            # 创建空的CommentedMap以保留YAML结构
-            config = CommentedMap()
-            # 使用ruamel.yaml保存空配置
-            with open(file_path, "w", encoding="utf-8") as f:
-                yaml.dump(config, f)
-            config = CommentedMap()
-        except Exception as e:
-            print("创建配置文件失败: ", e)
-            return datetime(2000, 1, 1, 0, 0)
-    else:
-        # 文件存在 正常读取
-        try:
-            with open(file_path, "r", encoding="utf-8") as file:
-                content = file.read().strip()
-                if not content:  # 处理空文件情况
-                    config = CommentedMap()
-                else:
-                    config = yaml.load(content)
-                    if config is None:  # 处理YAML文件内容为null的情况
-                        config = CommentedMap()
-        except (OSError, UnicodeDecodeError, ruamel.yaml.YAMLError) as error:
-            print("        WAIT- ----- 读取配置文件失败:", str(error).splitlines()[0] if str(error) else type(error).__name__)
-            # 尝试使用更宽松的方式重新读取
-            try:
-                with open(file_path, "r", encoding="utf-8") as file:
-                    config = yaml.load(file) or CommentedMap()
-            except (OSError, UnicodeDecodeError, ruamel.yaml.YAMLError) as retry_error:
-                # 文件确实坏了：重置前先备份，否则历史记录会被静默清空
-                backup_path = _backup_corrupt_config(file_path)
-                print("        WAIT- ----- 配置文件格式错误，将重置为初始值")
-                if backup_path:
-                    print("        WAIT- ----- 原文件已备份:", backup_path)
-                else:
-                    print("        WAIT- ----- 备份失败，原文件内容将丢失")
-                print("        WAIT- ----- 原因:", str(retry_error).splitlines()[0] if str(retry_error) else type(retry_error).__name__)
-                config = CommentedMap()
+    yaml, config = _load_lasttime_config(file_path)
 
-    # 确保配置是CommentedMap类型
-    if not isinstance(config, CommentedMap):
-        config = CommentedMap(config)
-
-    # 确保Account键存在
-    if account not in config:
-        config[account] = CommentedMap()
-
-    # 确保Account对应的值也是CommentedMap类型
-    if not isinstance(config[account], (dict, CommentedMap)):
+    # 旧标量账号节点包成当前任务的时间映射，并在本次调用中立即持久化
+    migrated = False
+    if account in config and not isinstance(config[account], dict):
         config[account] = CommentedMap({times_name: config[account]})
+        migrated = True
 
-    Times_need_str = config[account].get(times_name, None)
+    # 确保账号节点存在且是映射
+    config, account_node = _ensure_lasttime_account(config, account)
+
+    Times_need_str = account_node.get(times_name, None)
 
     # 解析时间字符串
     if Times_need_str is not None:
@@ -104,19 +136,14 @@ def check_lasttime(account, times_name):
 
     if Times_need is not None:
         print("        TIME- ----- ", Times_need.strftime("%Y-%m-%d %H:%M:%S"))
+        if migrated:
+            _save_lasttime_config(yaml, config, file_path)
         return Times_need
     else:
         print("        TIME- ----- 没有记录上次时间 已重置初始化值")
         Initial_time = datetime(2000, 1, 1, 0, 0)
-        config[account][times_name] = Initial_time.isoformat()
-
-        # 安全写入配置
-        try:
-            with open(file_path, "w", encoding="utf-8") as f:
-                yaml.dump(config, f)
-            print("配置已更新并保存")
-        except Exception as e:
-            print("保存配置失败: ", e)
+        account_node[times_name] = Initial_time.isoformat()
+        _save_lasttime_config(yaml, config, file_path)
 
         return Initial_time
 
@@ -333,9 +360,14 @@ def load_jiejie_settings(account=None, path=None):
 
 
 def read_accounts():
-    """读取 Last_times.yml 中的账号列表，保持文件中的顺序"""
-    config_data = read_config(paths.LAST_TIMES)
-    return list(config_data.keys())
+    """读取 Setting.yml.启动项 中登记的账号列表，保持配置中的顺序"""
+    config_data = read_config(paths.SETTING)
+    if not isinstance(config_data, dict):
+        return []
+    launch_items = config_data.get("启动项") or {}
+    if not isinstance(launch_items, dict):
+        return []
+    return list(launch_items.keys())
 
 
 def ready_daily(last_time, now):
@@ -386,9 +418,11 @@ def write_task_time(account, times_name):
     :param Times_name: 任务键（如「逢魔之时」「邮件领取」）
     :return:           写入的时间字符串，便于调用方打印 TIME- 日志
     """
-    config = read_config(paths.LAST_TIMES)
+    paths.ensure_state_dir()
+    _yaml, config = _load_lasttime_config(paths.LAST_TIMES)
     Now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    config[account][times_name] = Now
+    config, account_node = _ensure_lasttime_account(config, account)
+    account_node[times_name] = Now
     write_config(paths.LAST_TIMES, config)
     return Now
 
@@ -421,6 +455,11 @@ def run_accounts_task(name, ready, work, window=None, write_back=True):
     :param write_back: 成功后是否写回时间（纸人奖励不写回）
     """
     _task_line("开始" + name + "任务")
+    accounts = read_accounts()
+    if not accounts:
+        print("TASK- ----- 未配置账号，请检查 Setting.yml 的 启动项")
+        _task_line(name + "任务结束")
+        return
 
     if ready is not None:
         # ---- 按需跑：时间窗 + 读上次时间 + 冷却判断 ----
@@ -432,7 +471,7 @@ def run_accounts_task(name, ready, work, window=None, write_back=True):
                 return
             print("TASK- ----- 当前时间在" + _fmt_window(window) + "之间 开始执行" + name + "任务")
 
-        for Account in read_accounts():
+        for Account in accounts:
             check_stop()
             print("    切换到 ", Account, " 账号")
             print("        TIME- ----- 读取上次账号", Account, "完成" + name + "任务时间")
@@ -454,7 +493,7 @@ def run_accounts_task(name, ready, work, window=None, write_back=True):
                 print(skip_text(name, ready))
     else:
         # ---- 硬跑：不读上次时间，直接执行 ----
-        for Account in read_accounts():
+        for Account in accounts:
             check_stop()
             print("    切换到 ", Account, " 账号")
             if work(Account):
@@ -483,12 +522,38 @@ def write_task_time_pair(accounts, times_name):
     :param Times_name: 任务键
     :return:           写入的时间字符串
     """
-    config = read_config(paths.LAST_TIMES)
+    paths.ensure_state_dir()
+    _yaml, config = _load_lasttime_config(paths.LAST_TIMES)
     Now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     for i in range(len(accounts)):
-        config[accounts[i]][times_name] = Now
+        config, account_node = _ensure_lasttime_account(config, accounts[i])
+        account_node[times_name] = Now
     write_config(paths.LAST_TIMES, config)
     return Now
+
+
+def resolve_shared_accounts(pair):
+    """取主副账号并校验；无效时输出提示并返回 None"""
+    try:
+        Pair = pair()
+        accounts = [Pair[0], Pair[1]]
+    except (KeyError, IndexError, TypeError):
+        print("TASK- ----- 未配置有效的主副账号，请检查 Setting.yml 的 启动项")
+        return None
+
+    if (
+        not all(isinstance(account, str) and account for account in accounts)
+        or accounts[0] == accounts[1]
+    ):
+        print("TASK- ----- 主副账号配置无效，请检查 Setting.yml 的 启动项")
+        return None
+
+    registered = set(read_accounts())
+    missing = [account for account in accounts if account not in registered]
+    if missing:
+        print("TASK- ----- 主副账号未在 Setting.yml 的 启动项 中登记:", "、".join(missing))
+        return None
+    return accounts
 
 
 def run_shared_task(name, pair, work, window=None):
@@ -514,8 +579,13 @@ def run_shared_task(name, pair, work, window=None):
             return
         print("TASK- ----- 当前时间在" + _fmt_window(window) + "之间 可以执行" + name + "任务")
 
-    # 用 Last_times.yml 的账号判断「该不该跑」
-    Accounts = read_accounts()
+    # 先确定配置的主副账号，再用它们判断「该不该跑」
+    Accounts = resolve_shared_accounts(pair)
+    if Accounts is None:
+        _task_line(name + "任务结束")
+        return
+    Pair = {0: Accounts[0], 1: Accounts[1]}
+
     Flag = {}
     for i in range(2):
         check_stop()
@@ -524,8 +594,6 @@ def run_shared_task(name, pair, work, window=None):
         Flag[i] = now.date() == last_time.date()
 
     if not (Flag[0] and Flag[1]):
-        # 用 Setting.yml 的主副账号决定「谁跟谁配对跑」
-        Pair = pair()
         print("        TASK- ----- 开始执行" + name + "任务")
         if work(Pair):
             Now = write_task_time_pair(Pair, name)

@@ -142,7 +142,7 @@ Tee 重定向 stdout → 控制台 + logs/<YYYY-MM>/<YYYY-MM-DD>/<日志前缀>_
 依次调用 MainTask_* / FullTask_*（完整运行按 TASK_REGISTRY 顺序，单任务只调用一项）
         ↓
 每个任务：
-  1) read_config(Last_times.yml) 遍历账号（master/slaves）
+  1) 单账号任务用 read_accounts 遍历 Setting.yml.启动项；双账号任务用 resolve_shared_accounts 校验 Setting.yml.寮三十 的主副账号
   2) check_lasttime 判断冷却 / 时间窗 / 星期
   3) ensure_window(Account) 获取句柄，必要时 log_in 启动
   4) 状态机 + 模板匹配执行业务
@@ -150,6 +150,10 @@ Tee 重定向 stdout → 控制台 + logs/<YYYY-MM>/<YYYY-MM-DD>/<日志前缀>_
         ↓
 流程结束，恢复 stdout；GUI 对比运行前后的完成时间并刷新行内时间与今日状态
 ```
+
+单账号任务按 `启动项` 的顺序遍历账号；寮三十与真蛇是一对双账号协作任务，主副账号统一取
+`Setting.yml.寮三十.主账号/副账号` 并经 `resolve_shared_accounts` 校验（无效则跳过）。
+`Last_times.yml` 只记录各账号的时间，不决定账号清单。
 
 `Full_operation` 与 `Single_operation` 都通过 `app.main._log_stream` 统一安装/恢复日志流，区别只在日志文件名前缀（`console_output_` / `single_<key>_`）。
 
@@ -208,7 +212,7 @@ Tee 重定向 stdout → 控制台 + logs/<YYYY-MM>/<YYYY-MM-DD>/<日志前缀>_
 | 区域 | 控件 | 说明 |
 | ---- | ---- | ---- |
 | 今日状态 | `StatusIcon` | 今日已完成 → 绿色对勾；今日未完成 → 橙色 `!`；运行中 → 蓝色播放三角（均为 QPainter 绘制，无底色圆圈；深色主题下自动换成更亮的绿 / 橙 / 蓝） |
-| 任务信息 | 名称 + 「上次运行 MM-DD HH:MM」 | 时间取该任务所有账号、所有状态键中的最新值 |
+| 任务信息 | 名称 + 「上次运行 MM-DD HH:MM」 | 时间取该任务所有启动项账号、所有状态键中的最新值 |
 | 配置 | `IconButton(kind="gear")` | `FluentIcon.SETTING`；**按任务区分**：`thirty` 行打开「寮三十设置」弹窗（§5.8）、`jiejieyangcheng` 行打开「结界养成设置」弹窗（§5.9），其余 5 行仍是占位（弹「配置功能暂未开放」，不写盘）。提示语由 `ui/widgets.config_tooltip()` 按任务给出（映射表 `CONFIG_TOOLTIPS`） |
 | 单跑 | `IconButton(kind="play")` | `FluentIcon.PLAY`；点击只运行该任务（等价于 `Single_operation`） |
 | 开关 | `ToggleSwitch` | Fluent `SwitchButton`（不显示 On/Off 文案）；开 → 参与「完整运行」；关 → 完整运行时跳过、整行半透明，并写入 `state/Gui_state.yml` |
@@ -221,7 +225,7 @@ Tee 重定向 stdout → 控制台 + logs/<YYYY-MM>/<YYYY-MM-DD>/<日志前缀>_
 
 | 操作 | 行为 |
 | ---- | ---- |
-| 点击行内 ▶ | 只运行该行对应的顶层任务（对 `Last_times.yml` 全部账号），冷却与时间窗照旧生效 |
+| 点击行内 ▶ | 只运行该行对应的顶层任务（单账号任务遍历 `Setting.yml.启动项` 的账号；寮三十/真蛇用 `寮三十` 配置的主副账号），冷却与时间窗照旧生效 |
 | 点击行内齿轮 | `thirty` 行打开「寮三十设置」（§5.8）、`jiejieyangcheng` 行打开「结界养成设置」（§5.9），保存后写 `config/Setting.yml` 并在控制台打 `INFO-`；其余 5 行弹占位提示，不写任何配置 |
 | 拨动行内开关 | 写入 `state/Gui_state.yml`；关闭时该行灰化，且在「完整运行」中被跳过 |
 | 点击「完整运行」 | 按 `TASK_REGISTRY` 顺序执行**开关开启**的任务 |
@@ -274,7 +278,7 @@ Single_operation(task_key, console_signal=None)  # 单任务运行
 | 函数 | 职责 |
 | ---- | ---- |
 | `get_task(key)` | 按 key 查注册表条目，未登记返回 `None` |
-| `read_completions()` | 一次性只读 `Last_times.yml`，返回 `{账号: {任务键: datetime}}`；不创建文件、不写盘 |
+| `read_completions()` | 一次性只读 `Last_times.yml`，返回 `{账号: {任务键: datetime}}`；根节点不是映射时返回空映射，不创建文件、不写盘、不生成备份 |
 | `latest_completion(entry, completions=None)` | 取该任务在所有账号、所有状态键中的最新完成时间（行内「上次运行」） |
 | `completion_snapshot(entries=None)` | 记录各任务当前完成时间快照 |
 | `completion_advanced(before, after)` | 对比快照，返回 `{key: 是否推进}`，用于运行结果摘要 |
@@ -360,12 +364,13 @@ Single_operation(task_key, console_signal=None)  # 单任务运行
 
 | 类别 | 函数 | 职责 |
 | ---- | ---- | ---- |
-| 冷却 | `check_lasttime` | `Last_times.yml` 时间读取与缺失初始化 |
+| 冷却 | `check_lasttime` | `Last_times.yml` 时间读取、缺失初始化与旧标量节点规范化迁移 |
 | 冷却 | `ready_daily` / `ready_weekly` / `ready_after(hours)` / `skip_text` | 准入策略：当日冷却 / 周冷却 / 距上次满 N 小时；按策略生成 SKIP 日志文案 |
 | 编排 | `run_accounts_task` | **单账号任务固定流程**：分隔线 → 时间窗 → 遍历账号 → 取上次时间 → 准入判断 → 执行业务 → 写回时间。参数 `(name, ready, work, window=None, write_back=True)`；`ready=None` 表示硬跑（不读上次时间、不判断冷却与时间窗） |
 | 编排 | `run_shared_task` | **双账号协作任务固定流程**：两账号一起判定（任一未完成即执行），业务只执行一次，成功后主副账号双写。参数 `(name, pair, work, window=None)` |
-| 编排 | `write_task_time` / `write_task_time_pair` / `TASK_LINE_WIDTH` | 写回单个账号 / 双账号的完成时间；分隔线统一 84 字符 |
-| 账号 | `read_accounts` | 读取 `Last_times.yml` 的账号列表（保持文件顺序） |
+| 编排 | `write_task_time` / `write_task_time_pair` / `TASK_LINE_WIDTH` | 写回单个账号 / 双账号的完成时间，自动建立缺失的账号与任务节点；分隔线统一 84 字符 |
+| 账号 | `read_accounts` | 读取 `Setting.yml.启动项` 的账号列表（保持配置顺序；`Last_times.yml` 不决定账号清单） |
+| 账号 | `resolve_shared_accounts(pair)` | 校验 `pair()` 返回的主副账号映射：缺段、空值、重复或未在 `启动项` 登记时打印提示并返回 `None`，否则按 `0`/`1` 顺序返回主副账号 |
 | 结界养成 | `load_jiejie_settings` / `normalize_jiejie_card` / `normalize_jiejie_priority` / `jiejie_card_order` / `jiejie_priority_cards` / `jiejie_yield_cap` / `jiejie_card_type` / `JIEJIE_*` | 按账号读配置、校验与归一化、页签顺序与寄养顺序、收益封顶表 |
 
 #### 任务入口编写约定（PR2 起）
@@ -385,7 +390,7 @@ def MainTask_Fengmo():
 - 日志文案（开始/结束分隔线、读取上次时间、成功/失败/SKIP）全部由任务名与时间窗自动生成
 - 需要「硬跑」（跳过冷却与时间窗）时传 `ready=None`
 - 不写回时间的任务（如纸人奖励）传 `write_back=False`
-- 双账号协作任务用 `run_shared_task`
+- 双账号协作任务用 `run_shared_task`；真蛇与寮三十共用 `Task_Thirty._shared_pair`，经 `resolve_shared_accounts` 校验无效即跳过
 - 分隔线统一为 84 字符（`Task_Lib.TASK_LINE_WIDTH`）
 
 ### 5.5 中断机制（协作式）
@@ -744,11 +749,11 @@ TaskRow.config_button（ui/widgets.py）
 
 | 键 | 含义 |
 | ---- | ---- |
-| `启动项.<账号>.启动命令` | MuMu 启动命令；账号名为窗口标题关键字 |
+| `启动项.<账号>.启动命令` | MuMu 启动命令；账号名为窗口标题关键字；`启动项` 的 key 是单账号任务遍历的账号清单，也是双账号任务主副账号的登记候选池（主副账号必须在其中） |
 | `结界突破.<账号>.退出次数` / `开打勋章` | 结界突破策略参数 |
 | `结界养成.<账号>.优先结界卡` | 结界卡放置顺序：`太鼓` / `斗鱼`（哪个先耗尽再试另一个） |
 | `结界养成.<账号>.寄养优先级` | 结界寄养的 4 张卡顺序，越左越优先；取值见 §5.9 |
-| `寮三十.主账号` / `副账号` | 协作刷本的两个窗口，取值必须是 `启动项` 里存在的账号 |
+| `寮三十.主账号` / `副账号` | 寮三十与真蛇共用的主副账号（`0` 主、`1` 副），取值必须是 `启动项` 里存在且互不相同的账号；无效时寮三十与真蛇均跳过 |
 | `寮三十.副本` / `次数` | 按星期（一～日）配置的副本类型与次数，各 7 项 |
 | `模拟器.MuMuManager`（可选） | 显式指定 `MuMuManager.exe`；不写则从启动命令推导（见 §5.6） |
 
@@ -760,7 +765,11 @@ TaskRow.config_button（ui/widgets.py）
 
 ### 6.2 `state/Last_times.yml`（运行期状态）
 
+账号来源：单账号任务取 `Setting.yml.启动项` 的 key（保持配置顺序）；寮三十与真蛇只取 `Setting.yml.寮三十.主账号/副账号`。`Last_times.yml` 只存各账号的时间，不决定有哪些账号；`启动项` 中未配置为主副的账号即使有真蛇历史也不参与。GUI 的今日状态与上次运行时间只统计当前启动项账号，孤立账号的历史节点保留但不参与判定。
+
 结构：`<账号> -> <任务名> -> ISO 时间字符串`。
+
+**旧格式迁移**：若账号节点是单个时间字符串（如 `master: '2026-10-19 08:30:00'`），`check_lasttime` 会按本次任务键包装成 `{任务名: 旧时间}` 并立即写回，沿用原有 ruamel 配置保留引号与缩进；旧时间有效时照常返回，之后 `write_task_time` 可正常写回。
 
 常见任务键与冷却策略：
 
@@ -772,13 +781,12 @@ TaskRow.config_button（ui/widgets.py）
 | 送友情点 | 业务内判断 |
 | 结界养成 | ≥ 6 小时 |
 | 结界突破 | ≥ 1 小时，且在 7:00–23:00 |
-| 寮三十 | 两账号均已完成当日则跳过；限 9:00–23:00 |
-| 真蛇 | 按 ISO 周（`isocalendar` 周序号），非周末执行 |
+| 寮三十 | `寮三十` 配置的主副账号均已完成当日则跳过；限 9:00–23:00 |
+| 真蛇 | 与寮三十共用同一对配置主副账号；按 ISO 周（`isocalendar` 周序号），非周末执行 |
 
-`check_lasttime` 在键缺失时初始化为 `2000-01-01 00:00:00`。
+`check_lasttime` 在键缺失时初始化为 `2000-01-01 00:00:00`；`write_task_time` / `write_task_time_pair` 写回时会自动建立缺失的账号与任务节点（包括 `ready=None` 硬跑、不经过 `check_lasttime` 的场景）。
 
-**损坏保护**：文件整体解析失败时，重置前会先备份成 `Last_times.yml.corrupt-<时间戳>.bak`
-（与文件同目录），日志用 `WAIT-` 说明备份位置，避免冷却历史被静默清空。
+**损坏保护**：`check_lasttime`、`write_task_time`、`write_task_time_pair` 共用同一加载入口；YAML 语法损坏或根节点不是映射时，重置前先备份成 `Last_times.yml.corrupt-<时间戳>.bak`（与文件同目录），日志用 `WAIT-` 说明备份位置，避免冷却历史被静默清空。空文件与文件缺失不视为损坏，不生成备份；正常写回保留引号、缩进与注释。
 
 ### 6.3 `state/Gui_state.yml`（任务开关）
 
@@ -914,7 +922,8 @@ for step in range(30):
 
 ### 7.3 双账号协作（寮三十 / 真蛇）
 
-- 从 `Setting.yml` 取主/副账号与窗口句柄；
+- 主副账号只取 `Setting.yml.寮三十.主账号/副账号`，由 `resolve_shared_accounts` 校验后按配置顺序使用；缺段、空值、重复或未登记则提示并跳过，不读取 `Last_times.yml` 的 key 来凑账号；
+- 寮三十（`MainTask_Thirty`）与真蛇（`MainTask_Real_Snake`）共用 `Task_Thirty._shared_pair` 这一份 `pair` 回调；真蛇按配置主副顺序取窗口并交替执行，不依赖历史文件里的账号顺序或数量；
 - `team_preset` 切换对应副本编队；
 - 两窗口交替进入组队/挑战流程；
 - 真蛇额外处理「御魂装配」等前置状态，成功后写周时间。
