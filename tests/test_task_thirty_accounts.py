@@ -12,6 +12,14 @@ from libs import Basic_Lib
 OLD_TIME = "2000-01-03 00:00:00"
 
 
+class _FixedDatetime(datetime):
+    """把真蛇的「现在」固定在 2027-01-04（ISO 2027-W01）周一 12:00"""
+
+    @classmethod
+    def now(cls, tz=None):
+        return cls(2027, 1, 4, 12, 0, 0)
+
+
 def _setting():
     return {
         "启动项": {
@@ -134,3 +142,47 @@ def test_thirty_and_real_snake_share_pair_callback(tmp_config_dir, monkeypatch):
     assert captured == [
         ("寮三十", {0: "主号", 1: "副号"}, (time(9, 0), time(23, 0)))
     ]
+
+
+def test_real_snake_weekly_gate_uses_iso_year(tmp_config_dir, monkeypatch):
+    """跨年同周号（2026-W01 vs 2027-W01）应执行真蛇，而不是误判为本周已完成"""
+    Basic_Lib.write_config("./config/Setting.yml", _setting())
+    Basic_Lib.write_config(
+        "./state/Last_times.yml",
+        {
+            "主号": {"真蛇": "2026-01-01 00:00:00"},
+            "副号": {"真蛇": "2026-01-01 00:00:00"},
+        },
+    )
+    windows, calls = _install_snake_fakes(monkeypatch)
+    monkeypatch.setattr(Task_Thirty, "datetime", _FixedDatetime)
+
+    Task_Thirty.MainTask_Real_Snake()
+
+    assert windows == ["主号", "副号"]
+    assert len(calls) == 2
+    loaded = Basic_Lib.read_config("./state/Last_times.yml")
+    assert loaded["主号"]["真蛇"] == "2027-01-04 12:00:00"
+    assert loaded["副号"]["真蛇"] == "2027-01-04 12:00:00"
+
+
+def test_real_snake_weekly_gate_skips_same_iso_week(tmp_config_dir, monkeypatch):
+    """同一 ISO 年+周内已完成的真蛇仍应 SKIP，不重复执行"""
+    Basic_Lib.write_config("./config/Setting.yml", _setting())
+    Basic_Lib.write_config(
+        "./state/Last_times.yml",
+        {
+            "主号": {"真蛇": "2027-01-04 00:00:00"},
+            "副号": {"真蛇": "2027-01-04 00:00:00"},
+        },
+    )
+    windows, calls = _install_snake_fakes(monkeypatch)
+    monkeypatch.setattr(Task_Thirty, "datetime", _FixedDatetime)
+
+    Task_Thirty.MainTask_Real_Snake()
+
+    assert windows == ["主号", "副号"]
+    assert calls == []
+    loaded = Basic_Lib.read_config("./state/Last_times.yml")
+    assert loaded["主号"]["真蛇"] == "2027-01-04 00:00:00"
+    assert loaded["副号"]["真蛇"] == "2027-01-04 00:00:00"

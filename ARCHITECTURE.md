@@ -782,7 +782,7 @@ TaskRow.config_button（ui/widgets.py）
 | 结界养成 | ≥ 6 小时 |
 | 结界突破 | ≥ 1 小时，且在 7:00–23:00 |
 | 寮三十 | `寮三十` 配置的主副账号均已完成当日则跳过；限 9:00–23:00 |
-| 真蛇 | 与寮三十共用同一对配置主副账号；按 ISO 周（`isocalendar` 周序号），非周末执行 |
+| 真蛇 | 与寮三十共用同一对配置主副账号；按 ISO 年+周（`isocalendar()[:2]`，复用 `ready_weekly`），非周末执行 |
 
 `check_lasttime` 在键缺失时初始化为 `2000-01-01 00:00:00`；`write_task_time` / `write_task_time_pair` 写回时会自动建立缺失的账号与任务节点（包括 `ready=None` 硬跑、不经过 `check_lasttime` 的场景）。
 
@@ -926,7 +926,7 @@ for step in range(30):
 - 寮三十（`MainTask_Thirty`）与真蛇（`MainTask_Real_Snake`）共用 `Task_Thirty._shared_pair` 这一份 `pair` 回调；真蛇按配置主副顺序取窗口并交替执行，不依赖历史文件里的账号顺序或数量；
 - `team_preset` 切换对应副本编队；
 - 两窗口交替进入组队/挑战流程；
-- 真蛇额外处理「御魂装配」等前置状态，成功后写周时间。
+- 真蛇额外处理「御魂装配」等前置状态，成功后写周时间；周判定复用 `Task_Lib.ready_weekly`（ISO 年+周，跨年同周号不会误判为已完成）。
 
 ### 7.4 日志协议
 
