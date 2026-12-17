@@ -5,7 +5,7 @@
 关机才返回（本机实测约 4 秒）。放在主线程里界面会完全冻住，连倒计时弹窗的
 100ms 淡出动画都停在中间帧，表现为「半透明虚影 + 卡一下」。
 
-这里的用例不碰真实模拟器：把 `Lib.close_emulators` 换成「故意睡一会儿」的假实现，
+这里的用例不碰真实模拟器：把 `Device_Lib.close_emulators` 换成「故意睡一会儿」的假实现，
 验证主线程在等待期间仍然能处理事件。
 """
 
@@ -35,14 +35,14 @@ def _pump(ms):
 
 @pytest.fixture()
 def closer(monkeypatch):
-    """一个只跑 run() 的 CloseEmulatorThread，Lib.close_emulators 换成假实现"""
+    """一个只跑 run() 的 CloseEmulatorThread，Device_Lib.close_emulators 换成假实现"""
     from ui import window as window_module
 
     def fake_close():
         time.sleep(0.4)          # 模拟 MuMuManager 的阻塞
         return {"closed": ["master"], "missing": [], "stuck": []}
 
-    monkeypatch.setattr(window_module.Lib, "close_emulators", fake_close)
+    monkeypatch.setattr(window_module.Device_Lib, "close_emulators", fake_close)
     return window_module.CloseEmulatorThread
 
 
@@ -71,7 +71,7 @@ def test_线程异常不会静默退出(closer, monkeypatch):
     def boom():
         raise OSError("MuMuManager 不见了")
 
-    monkeypatch.setattr(window_module.Lib, "close_emulators", boom)
+    monkeypatch.setattr(window_module.Device_Lib, "close_emulators", boom)
     received = []
     thread = closer()
     thread.close_finished.connect(received.append)
@@ -100,7 +100,7 @@ def test_信号名不与QThread自带finished冲突():
 def test_主线程在关闭期间仍能处理事件(closer):
     """核心回归：关闭模拟器时主线程不能被占死
 
-    如果实现是同步的（直接调 Lib.close_emulators），这 0.4 秒里
+    如果实现是同步的（直接调 Device_Lib.close_emulators），这 0.4 秒里
     主线程什么都做不了，tick 计数会是 0。
     """
     thread = closer()
@@ -140,7 +140,7 @@ def test_同步实现会让心跳停摆(closer, monkeypatch):
     heartbeat.start()
 
     try:
-        window_module.Lib.close_emulators()   # 同步调用，阻塞 0.4 秒
+        window_module.Device_Lib.close_emulators()   # 同步调用，阻塞 0.4 秒
         mid_count = len(ticks)
     finally:
         heartbeat.stop()

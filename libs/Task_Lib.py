@@ -1,0 +1,541 @@
+"""任务编排层（L4）：账号任务/共享任务编排、冷却时间窗、结界设置规则。
+
+依赖 libs.Basic_Lib；不依赖界面步骤层。
+"""
+
+from datetime import datetime, timedelta
+import os
+import paths
+import ruamel.yaml
+from libs.Basic_Lib import _backup_corrupt_config, check_stop, read_config, write_config
+
+
+def check_lasttime(account, times_name):
+    """
+    检测上次运行的时间 如果文件或配置不存在则自动创建
+    使用ruamel.yaml处理YAML格式配置文件
+
+    配置损坏时会重置为初始值，但重置前会把原文件备份成 .corrupt-*.bak，
+    避免用户的历史记录被静默清空。
+    """
+    file_path = paths.LAST_TIMES
+
+    # 初始化ruamel.yaml
+    yaml = ruamel.yaml.YAML()
+    yaml.preserve_quotes = True
+    yaml.indent(mapping=2, sequence=4, offset=2)
+    CommentedMap = ruamel.yaml.comments.CommentedMap
+
+    # 确保状态目录存在（同时把旧布局 config/Last_times.yml 迁过来）
+    paths.ensure_state_dir()
+    config_dir = os.path.dirname(file_path)
+    if config_dir and not os.path.exists(config_dir):
+        try:
+            os.makedirs(config_dir, exist_ok=True)
+            print("创建配置目录: ", config_dir)
+        except OSError as e:
+            print("无法创建目录 ", config_dir, ":", e)
+            return datetime(2000, 1, 1, 0, 0)
+
+    # 检查文件是否存在 不存在则创建
+    if not os.path.exists(file_path):
+        print("配置文件不存在 创建新文件: ", file_path)
+        try:
+            # 创建空的CommentedMap以保留YAML结构
+            config = CommentedMap()
+            # 使用ruamel.yaml保存空配置
+            with open(file_path, "w", encoding="utf-8") as f:
+                yaml.dump(config, f)
+            config = CommentedMap()
+        except Exception as e:
+            print("创建配置文件失败: ", e)
+            return datetime(2000, 1, 1, 0, 0)
+    else:
+        # 文件存在 正常读取
+        try:
+            with open(file_path, "r", encoding="utf-8") as file:
+                content = file.read().strip()
+                if not content:  # 处理空文件情况
+                    config = CommentedMap()
+                else:
+                    config = yaml.load(content)
+                    if config is None:  # 处理YAML文件内容为null的情况
+                        config = CommentedMap()
+        except (OSError, UnicodeDecodeError, ruamel.yaml.YAMLError) as error:
+            print("        WAIT- ----- 读取配置文件失败:", str(error).splitlines()[0] if str(error) else type(error).__name__)
+            # 尝试使用更宽松的方式重新读取
+            try:
+                with open(file_path, "r", encoding="utf-8") as file:
+                    config = yaml.load(file) or CommentedMap()
+            except (OSError, UnicodeDecodeError, ruamel.yaml.YAMLError) as retry_error:
+                # 文件确实坏了：重置前先备份，否则历史记录会被静默清空
+                backup_path = _backup_corrupt_config(file_path)
+                print("        WAIT- ----- 配置文件格式错误，将重置为初始值")
+                if backup_path:
+                    print("        WAIT- ----- 原文件已备份:", backup_path)
+                else:
+                    print("        WAIT- ----- 备份失败，原文件内容将丢失")
+                print("        WAIT- ----- 原因:", str(retry_error).splitlines()[0] if str(retry_error) else type(retry_error).__name__)
+                config = CommentedMap()
+
+    # 确保配置是CommentedMap类型
+    if not isinstance(config, CommentedMap):
+        config = CommentedMap(config)
+
+    # 确保Account键存在
+    if account not in config:
+        config[account] = CommentedMap()
+
+    # 确保Account对应的值也是CommentedMap类型
+    if not isinstance(config[account], (dict, CommentedMap)):
+        config[account] = CommentedMap({times_name: config[account]})
+
+    Times_need_str = config[account].get(times_name, None)
+
+    # 解析时间字符串
+    if Times_need_str is not None:
+        try:
+            Times_need = datetime.fromisoformat(Times_need_str)
+        except (ValueError, TypeError):
+            print(f"时间格式错误: {Times_need_str}，将使用默认时间")
+            Times_need = None
+    else:
+        Times_need = None
+
+    if Times_need is not None:
+        print("        TIME- ----- ", Times_need.strftime("%Y-%m-%d %H:%M:%S"))
+        return Times_need
+    else:
+        print("        TIME- ----- 没有记录上次时间 已重置初始化值")
+        Initial_time = datetime(2000, 1, 1, 0, 0)
+        config[account][times_name] = Initial_time.isoformat()
+
+        # 安全写入配置
+        try:
+            with open(file_path, "w", encoding="utf-8") as f:
+                yaml.dump(config, f)
+            print("配置已更新并保存")
+        except Exception as e:
+            print("保存配置失败: ", e)
+
+        return Initial_time
+
+
+# ---- 结界养成配置（config/Setting.yml 的「结界养成」段）----
+# 段名与 run_accounts_task 的任务键同名，便于日志对照；段内每个账号一组配置。
+#
+# **为什么放这里而不是 ui/**：任务层不能 import ui/（ui → main → 任务模块会成环），
+# 根目录白名单也不允许新增顶层模块。枚举与归一化留在这里，界面层
+# （ui/jiejie_settings.py）反向复用它，从而保证「弹窗能选出来的」与
+# 「任务层能接受的」永远是同一套规则。
+
+JIEJIE_SECTION = "结界养成"
+JIEJIE_KEY_CARD = "优先结界卡"       # 太鼓 / 斗鱼
+JIEJIE_KEY_PRIORITY = "寄养优先级"   # 4 项，越靠左越优先
+
+JIEJIE_CARD_OPTIONS = ("太鼓", "斗鱼")
+JIEJIE_PRIORITY_OPTIONS = ("六星太鼓", "六星斗鱼", "五星太鼓", "五星斗鱼")
+JIEJIE_PRIORITY_COUNT = 4
+
+# 默认值 = 本次改动之前写死的行为，老配置缺段缺键时零迁移
+JIEJIE_DEFAULT_CARD = "太鼓"
+JIEJIE_DEFAULT_PRIORITY = ("六星太鼓", "六星斗鱼", "五星太鼓", "五星斗鱼")
+
+# 配置值就是模板文件名（pic/guild/ 下的同名图片），不另设显示名
+JIEJIE_PRIORITY_PICS = {
+    "六星太鼓": "./pic/guild/六星太鼓.png",
+    "六星斗鱼": "./pic/guild/六星斗鱼.png",
+    "五星太鼓": "./pic/guild/五星太鼓.png",
+    "五星斗鱼": "./pic/guild/五星斗鱼.png",
+}
+
+# 结界卡池的列表页签（放置结界卡时按优先顺序点开）
+JIEJIE_CARD_LIST_PICS = {
+    "太鼓": "./pic/guild/太鼓列表.png",
+    "斗鱼": "./pic/guild/斗鱼列表.png",
+}
+
+# 各档位的已知封顶收益（6 小时寄养，含 1.4 倍加成）
+# 太鼓六星满时率 9 勾/时 → 76；斗鱼六星满时率 18 体/时 → 151。
+# 扫到封顶值就说明本档不可能更好，可以提前结束这一档的剩余扫描。
+#
+# 键是「档位」（六星太鼓/五星斗鱼），不是「类型」（太鼓/斗鱼）：
+# 同一类型里六星与五星的上限并不相同——六星斗鱼能到 151，五星斗鱼最高
+# 只到 134；太鼓这边六星 67~76、五星 59~67。若按类型记，「五星斗鱼读到
+# 134」永远够不到斗鱼的 151，这一档的剩余行会被白点一遍。
+JIEJIE_YIELD_CAP = {
+    "六星太鼓": 76,
+    "五星太鼓": 67,
+    "六星斗鱼": 151,
+    "五星斗鱼": 134,
+}
+
+
+def jiejie_yield_cap(priority_name):
+    """取某个档位的收益上限：``六星太鼓`` → 76
+
+    :param priority_name: ``寄养优先级`` 的一项（六星太鼓 / 六星斗鱼 / 五星太鼓 / 五星斗鱼）
+    :return:              上限值；无法识别时返回 None（调用方按「没有上限」处理）
+    """
+    return JIEJIE_YIELD_CAP.get(str(priority_name))
+
+
+def jiejie_card_type(priority_name):
+    """从档位名取出类型：``六星太鼓`` → ``太鼓``
+
+    :param priority_name: ``寄养优先级`` 的一项（六星太鼓 / 六星斗鱼 / 五星太鼓 / 五星斗鱼）
+    :return:              类型名；无法识别时返回空串（调用方按「没有封顶」处理）
+    """
+    for name in JIEJIE_CARD_OPTIONS:
+        if name in str(priority_name):
+            return name
+    return ""
+
+
+def normalize_jiejie_card(value, warnings=None):
+    """把「优先结界卡」修成太鼓或斗鱼
+
+    只有两项，没有「不放置」这个第三态：「今天不放卡」是「结界卡未耗尽」这条
+    既有判据自己得出的结果，不需要用户配置。
+
+    :param value:    配置里的原始值
+    :param warnings: 可选列表，非法取值会追加一条回落原因
+    :return:         ``太鼓`` 或 ``斗鱼``
+    """
+    if isinstance(value, str) and value in JIEJIE_CARD_OPTIONS:
+        return value
+    if value is not None and warnings is not None:
+        warnings.append(
+            f"「{JIEJIE_KEY_CARD}」取值 {value!r} 不受支持，已按 {JIEJIE_DEFAULT_CARD!r} 执行"
+        )
+    return JIEJIE_DEFAULT_CARD
+
+
+def normalize_jiejie_priority(values, warnings=None):
+    """把「寄养优先级」修成恰好 4 项、互不相同、都在枚举内
+
+    规则：**先出现者保留**——后出现的重复项换成池中第一个还没被占用的值；
+    非法值视同缺位，同样按 ``JIEJIE_PRIORITY_OPTIONS`` 的顺序补。
+    输出永远是那 4 个卡名的一个排列。
+
+    弹窗的「撞车自动改派」也走这个函数：第 N 级抢了第 M 级（M > N）的值时，
+    第 M 级作为较后者被改派，效果正好是需求里的「后面的让位」。
+
+    :param values:   配置里的原始值（列表 / 元组 / 其它任意值）
+    :param warnings: 可选列表，回落原因会追加进去
+    :return:         长度恒为 4 的新列表
+    """
+    if values is None:
+        items = []
+    elif isinstance(values, (list, tuple)):
+        items = list(values)
+    else:
+        if warnings is not None:
+            warnings.append(
+                f"「{JIEJIE_KEY_PRIORITY}」不是列表，已按默认值执行"
+            )
+        items = []
+
+    if items and len(items) != JIEJIE_PRIORITY_COUNT and warnings is not None:
+        warnings.append(
+            f"「{JIEJIE_KEY_PRIORITY}」应为 {JIEJIE_PRIORITY_COUNT} 项，"
+            f"实际 {len(items)} 项，已按 {JIEJIE_PRIORITY_COUNT} 项执行"
+        )
+
+    result = [None] * JIEJIE_PRIORITY_COUNT
+    taken = set()
+    for index in range(JIEJIE_PRIORITY_COUNT):
+        if index >= len(items):
+            continue
+        value = items[index]
+        if not isinstance(value, str) or value not in JIEJIE_PRIORITY_OPTIONS:
+            if warnings is not None:
+                warnings.append(
+                    f"寄养优先级第 {index + 1} 项 {value!r} 不受支持，已按顺序补默认值"
+                )
+            continue
+        if value in taken:
+            if warnings is not None:
+                warnings.append(
+                    f"寄养优先级第 {index + 1} 项 {value!r} 与更靠前的项重复，已换成一个未占用的值"
+                )
+            continue
+        result[index] = value
+        taken.add(value)
+
+    # 空位按池序补齐：空位数恒等于池中剩余项数（4 个选项、4 个位置）
+    pool = [option for option in JIEJIE_PRIORITY_OPTIONS if option not in taken]
+    for index in range(JIEJIE_PRIORITY_COUNT):
+        if result[index] is None:
+            result[index] = pool.pop(0)
+    return result
+
+
+def jiejie_card_order(card):
+    """两张结界卡的尝试顺序：优先的那张在前
+
+    :param card: ``太鼓`` 或 ``斗鱼``（非法值按默认的太鼓处理）
+    :return:     二元组，如 ``("太鼓", "斗鱼")``
+    """
+    first = normalize_jiejie_card(card)
+    rest = [option for option in JIEJIE_CARD_OPTIONS if option != first]
+    return (first, rest[0])
+
+
+def jiejie_priority_cards(priority):
+    """把寄养优先级转成 ((卡名, 模板路径), ...)，顺序即尝试顺序
+
+    :param priority: 4 项配置值（会被归一化，非法/重复自动修正）
+    :return:         元组，每项 ``(卡名, "./pic/guild/<卡名>.png")``
+    """
+    return tuple(
+        (name, JIEJIE_PRIORITY_PICS[name])
+        for name in normalize_jiejie_priority(priority)
+    )
+
+
+def load_jiejie_settings(account=None, path=None):
+    """读取某账号的结界养成配置；任何异常都回落默认值，绝不抛
+
+    默认值就是本次改动之前写死的行为，所以老配置（没有「结界养成」段）
+    跑起来与以前完全一致。
+
+    :param Account: 账号名（「结界养成」段的子键，与「启动项」同名）；
+                    None 表示不区分账号，直接取默认值
+    :param path:    配置文件路径，默认 ``config/Setting.yml``
+    :return:        ``{"card": str, "priority": list[str], "warnings": [str]}``
+    """
+    warnings = []
+    try:
+        config = read_config(path or paths.SETTING)
+    except Exception as error:      # read_config 已兜住常见异常，这里只是不信任
+        config = {}
+        warnings.append(f"读取结界养成配置失败：{error}")
+
+    section = config.get(JIEJIE_SECTION) if isinstance(config, dict) else None
+    account_config = None
+    if isinstance(section, dict) and account is not None:
+        account_config = section.get(account)
+    if not isinstance(account_config, dict):
+        account_config = {}
+
+    return {
+        "card": normalize_jiejie_card(account_config.get(JIEJIE_KEY_CARD), warnings),
+        "priority": normalize_jiejie_priority(
+            account_config.get(JIEJIE_KEY_PRIORITY), warnings
+        ),
+        "warnings": warnings,
+    }
+
+
+# ---- 任务准入策略（供 run_accounts_task 使用）----
+# 每个策略接收 (上次完成时间, 当前时间)，返回 True 表示本次可以执行。
+
+
+def read_accounts():
+    """读取 Last_times.yml 中的账号列表，保持文件中的顺序"""
+    config_data = read_config(paths.LAST_TIMES)
+    return list(config_data.keys())
+
+
+def ready_daily(last_time, now):
+    """当日未完成才执行：上次完成时间不是今天"""
+    return last_time.date() != now.date()
+
+
+def ready_weekly(last_time, now):
+    """本周未完成才执行：按 ISO 周比较"""
+    return last_time.isocalendar()[1] != now.isocalendar()[1]
+
+
+def ready_after(hours):
+    """距上次完成满 N 小时才执行（工厂函数）
+
+    :param hours: 冷却小时数
+    :return:      准入判断函数，带 hours 属性供 skip_text 生成文案
+    """
+
+    def check(last_time, now):
+        return abs(now - last_time) >= timedelta(hours=hours)
+
+    check.hours = hours
+    return check
+
+
+def skip_text(name, ready):
+    """按准入策略生成 SKIP 日志文案
+
+    :param name:  任务名
+    :param ready: 准入判断函数（ready_daily / ready_weekly / ready_after 的产物）
+    """
+    if ready is ready_daily:
+        return "        SKIP- ----- 今日已完成" + name + "任务 跳过"
+    if ready is ready_weekly:
+        return "        SKIP- ----- 本周已完成" + name + "任务 跳过"
+    hours = getattr(ready, "hours", None)
+    if hours:
+        hours_cn = {1: "一小时", 6: "六小时"}.get(hours, str(hours) + "小时")
+        return "        SKIP- ----- " + name + "任务时间间隔未满" + hours_cn + " 跳过"
+    return "        SKIP- ----- " + name + "任务未到执行时间 跳过"
+
+
+def write_task_time(account, times_name):
+    """把某账号某任务的成功时间写回 Last_times.yml
+
+    :param Account:    账号名（Last_times.yml 的顶层键）
+    :param Times_name: 任务键（如「逢魔之时」「邮件领取」）
+    :return:           写入的时间字符串，便于调用方打印 TIME- 日志
+    """
+    config = read_config(paths.LAST_TIMES)
+    Now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    config[account][times_name] = Now
+    write_config(paths.LAST_TIMES, config)
+    return Now
+
+
+# ---- 单账号任务的固定流程 ----
+
+TASK_LINE_WIDTH = 84  # 任务分隔线总宽度（统一值）
+
+
+def _task_line(title):
+    """输出一条总宽 TASK_LINE_WIDTH 的 TASK- 分隔线"""
+    print("TASK- ----- " + title + " " + "-" * (TASK_LINE_WIDTH - 12 - len(title) - 1))
+
+
+def _fmt_window(window):
+    """把时间窗 (time, time) 格式化为 'HH:MM-HH:MM'"""
+    return window[0].strftime("%H:%M") + "-" + window[1].strftime("%H:%M")
+
+
+def run_accounts_task(name, ready, work, window=None, write_back=True):
+    """单账号任务的固定流程：时间窗 → 遍历账号 → 准入判断 → 执行业务 → 写回时间
+
+    所有日志文案由任务名与时间窗自动生成，调用方只需描述"这个任务是什么"。
+
+    :param name:       任务名（同时是 Last_times.yml 的任务键）
+    :param ready:      准入判断函数 (last_time, now) -> bool；
+                       None 表示硬跑：不读上次时间、不判断冷却与时间窗，直接执行
+    :param work:       业务执行函数 (Account) -> 真值表示成功
+    :param window:     时间窗 (begin, end)，None 表示不限；ready=None 时忽略
+    :param write_back: 成功后是否写回时间（纸人奖励不写回）
+    """
+    _task_line("开始" + name + "任务")
+
+    if ready is not None:
+        # ---- 按需跑：时间窗 + 读上次时间 + 冷却判断 ----
+        now = datetime.now()
+        if window is not None:
+            if not (window[0] <= now.time() <= window[1]):
+                print("TASK- ----- 当前时间不在" + _fmt_window(window) + "之间 跳过")
+                _task_line(name + "任务结束")
+                return
+            print("TASK- ----- 当前时间在" + _fmt_window(window) + "之间 开始执行" + name + "任务")
+
+        for Account in read_accounts():
+            check_stop()
+            print("    切换到 ", Account, " 账号")
+            print("        TIME- ----- 读取上次账号", Account, "完成" + name + "任务时间")
+            last_time = check_lasttime(Account, name)
+            now = datetime.now()
+            if ready(last_time, now):
+                if work(Account):
+                    Now = write_task_time(Account, name) if write_back else None
+                    if write_back:
+                        print("        TIME- ----- 本次" + name + "完成时间")
+                        print("        TIME- ----- ", Now)
+                    else:
+                        # 不写回的任务（如纸人奖励）只打印时间，不打印"本次…完成时间"
+                        print("        TIME- ----- ", datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
+                    print("        TASK- ----- " + name + "任务完成")
+                else:
+                    print("        TASK- ----- " + name + "任务执行过程中出现错误 中断任务")
+            else:
+                print(skip_text(name, ready))
+    else:
+        # ---- 硬跑：不读上次时间，直接执行 ----
+        for Account in read_accounts():
+            check_stop()
+            print("    切换到 ", Account, " 账号")
+            if work(Account):
+                Now = write_task_time(Account, name) if write_back else None
+                if write_back:
+                    print("        TIME- ----- 本次" + name + "完成时间")
+                    print("        TIME- ----- ", Now)
+                else:
+                    # 不写回的任务（如纸人奖励）只打印时间，不打印"本次…完成时间"
+                    print("        TIME- ----- ", datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
+                print("        TASK- ----- " + name + "任务完成")
+            else:
+                print("        TASK- ----- " + name + "任务执行过程中出现错误 中断任务")
+
+    _task_line(name + "任务结束")
+
+
+# ---- 双账号协作任务的固定流程 ----
+
+
+def write_task_time_pair(accounts, times_name):
+    """把同一时间写回多个账号（一次读、全部写、一次存）
+
+    :param Accounts:   账号容器，支持 Accounts[0] / Accounts[1] 索引
+                       （list 或 dict 均可，与 Task_Liao_30 的参数形式保持一致）
+    :param Times_name: 任务键
+    :return:           写入的时间字符串
+    """
+    config = read_config(paths.LAST_TIMES)
+    Now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    for i in range(len(accounts)):
+        config[accounts[i]][times_name] = Now
+    write_config(paths.LAST_TIMES, config)
+    return Now
+
+
+def run_shared_task(name, pair, work, window=None):
+    """双账号协作任务的固定流程：两账号一起判定，任一未完成则整体执行一次
+
+    与 run_accounts_task 的区别：
+    - 判定是「或」：任一账号未完成就执行
+    - 业务只执行一次（需要两个窗口同时操作）
+    - 成功时给主副账号都写回时间
+
+    :param name:   任务名（Last_times.yml 的任务键）
+    :param pair:   取主副账号的回调 () -> [主账号, 副账号]（通常来自 Setting.yml）
+    :param work:   业务执行函数 (Accounts) -> 真值表示成功
+    :param window: 时间窗 (begin, end)，None 表示不限
+    """
+    _task_line("开始" + name + "任务")
+
+    now = datetime.now()
+    if window is not None:
+        if not (window[0] <= now.time() <= window[1]):
+            print("TASK- ----- 时间不在" + _fmt_window(window) + "之间 跳过")
+            _task_line(name + "任务结束")
+            return
+        print("TASK- ----- 当前时间在" + _fmt_window(window) + "之间 可以执行" + name + "任务")
+
+    # 用 Last_times.yml 的账号判断「该不该跑」
+    Accounts = read_accounts()
+    Flag = {}
+    for i in range(2):
+        check_stop()
+        print("        TIME- ----- 读取上次账号", Accounts[i], "完成" + name + "任务时间")
+        last_time = check_lasttime(Accounts[i], name)
+        Flag[i] = now.date() == last_time.date()
+
+    if not (Flag[0] and Flag[1]):
+        # 用 Setting.yml 的主副账号决定「谁跟谁配对跑」
+        Pair = pair()
+        print("        TASK- ----- 开始执行" + name + "任务")
+        if work(Pair):
+            Now = write_task_time_pair(Pair, name)
+            print("        TIME- ----- 本次" + name + "完成时间")
+            print("        TIME- ----- ", Now)
+            print("        TASK- ----- " + name + "任务完成")
+        else:
+            print("        TASK- ----- " + name + "任务执行过程中出现错误 中断任务")
+    else:
+        for i in range(2):
+            print("        SKIP- ----- 今日账号", Accounts[i], "已完成" + name + "任务 跳过")
+
+    _task_line(name + "任务结束")

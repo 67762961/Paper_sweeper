@@ -11,7 +11,7 @@
 
 ## 功能概览
 
-完整运行（GUI「完整运行」或 `main.Full_operation()`）会按下列顺序依次尝试各任务，任务层会检查时间窗与冷却，未到条件会自动跳过。
+完整运行（GUI「完整运行」或 `app.main.Full_operation()`）会按下列顺序依次尝试各任务，任务层会检查时间窗与冷却，未到条件会自动跳过。
 
 | 模块 | 内容 | 典型门禁 |
 | ---- | ---- | ---- |
@@ -53,7 +53,7 @@ pip install -r requirements.txt
 
 1. **`config/Setting.yml`** —— 启动命令与任务参数（示例结构见下）。
 2. **`state/Last_times.yml`** —— 可为空；首次运行会按账号/任务自动初始化。
-3. **`runtime.py`（项目根目录）** —— 运行期停止标志模块，**已被 `.gitignore` 忽略、不在版本库中**；由 `ui/window.py` 与 `Lib.py` 在运行时 `import runtime`。最小内容：
+3. **`runtime.py`（项目根目录）** —— 运行期停止标志模块，**已被 `.gitignore` 忽略、不在版本库中**；由 `ui/window.py` 与 `libs/Basic_Lib.py` 在运行时 `import runtime`。最小内容：
 
    ```python
    stop_thread = False
@@ -162,21 +162,21 @@ python GUI.py
 ### 方式二：代码入口
 
 ```python
-from main import Full_operation, Single_operation
+from app.main import Full_operation, Single_operation
 
 Full_operation()                  # 完整运行：控制台 + logs/ 文件
 Single_operation("fengmo")        # 只跑「逢魔之时」，日志写 logs/<年-月>/<日期>/single_fengmo_*.log
 ```
 
 `Single_operation` 的 key 与左侧任务行一一对应：`signin` / `jiejieyangcheng` / `digui` /
-`thirty` / `jiejiefight` / `shouliezhan` / `fengmo`（完整列表见 `main.TASK_REGISTRY`）。
+`thirty` / `jiejiefight` / `shouliezhan` / `fengmo`（完整列表见 `app.main.TASK_REGISTRY`）。
 `Full_operation` / `Single_operation` 都会遵守冷却与时间窗；其中 `Full_operation` 还会读取
 `state/Gui_state.yml` 的任务开关，跳过被关闭的任务。
 
 脚本里也可以主动中断（等价于 GUI 的「中断运行」）：
 
 ```python
-from main import Full_operation, request_stop
+from app.main import Full_operation, request_stop
 import threading
 
 threading.Timer(30, request_stop).start()   # 30 秒后中断
@@ -188,7 +188,7 @@ result = Full_operation()                   # 被中断时 result["stopped"] 为
 在项目根目录的交互式 Python 中直接调用某一 `MainTask_*`，例如：
 
 ```python
-from Task_SignIn import MainTask_Signin
+from app.Task_SignIn import MainTask_Signin
 MainTask_Signin()
 ```
 
@@ -244,7 +244,7 @@ pip install -r requirements-dev.txt        # 改代码：pytest / 静态检查 /
 
 - `requirements.txt` —— 运行期依赖，**只列代码真正 import 的包**（精确版本，便于复现）
 - `requirements-dev.txt` —— 测试、静态检查、打包工具
-- `pyproject.toml` —— 工具配置（pytest 路径、ruff 规则）与项目元信息；本项目**不是**要 `pip install` 的库，源码直接放在根目录运行
+- `pyproject.toml` —— 工具配置（pytest 路径、ruff 规则）与项目元信息；本项目**不是**要 `pip install` 的库，源码直接从仓库根导入 `app/` 与 `libs/` 运行
 
 ### 自检三件套
 
@@ -252,7 +252,7 @@ pip install -r requirements-dev.txt        # 改代码：pytest / 静态检查 /
 
 ```powershell
 # 1. 语法检查（秒级）
-python -m compileall -q Lib.py main.py GUI.py build_exe.py paths.py Task_*.py ui tools tests
+python -m compileall -q libs app GUI.py build_exe.py paths.py ui tools tests
 
 # 2. 单元测试（秒级，不碰游戏窗口）
 python -m pytest
@@ -261,7 +261,7 @@ python -m pytest
 python tools/check_pics.py
 ```
 
-`pytest` 只覆盖**不依赖真实游戏窗口**的纯逻辑，当前有 676 个用例：
+`pytest` 只覆盖**不依赖真实游戏窗口**的纯逻辑，当前有 690 个用例：
 
 | 文件 | 用例数 | 覆盖内容 |
 |---|---|---|
@@ -273,7 +273,7 @@ python tools/check_pics.py
 | `tests/test_runtime.py` | 9 | **`runtime.py` 命名约定**：`stop_thread` 可被消费、`config/` 里不能有 `__init__.py`、全项目禁止 `import config` |
 | `tests/test_logs.py` | 16 | 日志按年月分层、`clean_logs.py` 的按月/按天清理计划（只碰 `YYYY-MM` 目录）、**日志与截图同 stamp 同目录**、收尾只多一行汇总、关闭时不建目录 |
 | `tests/test_check_pics.py` | 15 | `tools/check_pics.py` 自身的判定逻辑（失效引用、大小写不一致、死图、动态拼接豁免） |
-| `tests/test_emulator_close.py` | 46 | **关闭模拟器**：受控账号只来自 `启动项`、实例号解析、**MuMuManager 路径推导**（不写死安装路径）、两种子命令顺序的降级、找不到管理器时降级为关窗口、**关闭流程绝不调用会启动游戏的 `Find_windows`**；末尾还有**电源动作**：三种动作各走对 API、睡眠参数不是休眠、关机用 `EWX_POWEROFF`、不加强制标志位、未知动作/特权失败/返回 0/异常 |
+| `tests/test_emulator_close.py` | 46 | **关闭模拟器**：受控账号只来自 `启动项`、实例号解析、**MuMuManager 路径推导**（不写死安装路径）、两种子命令顺序的降级、找不到管理器时降级为关窗口、**关闭流程绝不调用会启动游戏的 `ensure_window`**；末尾还有**电源动作**：三种动作各走对 API、睡眠参数不是休眠、关机用 `EWX_POWEROFF`、不加强制标志位、未知动作/特权失败/返回 0/异常 |
 | `tests/test_prefs_after_run.py` | 34 | **完成动作偏好的读写与回落**：两个开关默认关闭、电源动作默认睡眠、三种动作可读回、7 种非法值回落、字符串 `"false"` / 数字 / `null` 都回落默认（不做校验会误触发睡眠）、开关与动作互不影响、保存不丢已有键 |
 | `tests/test_button_layout.py` | 13 | **按钮区顺序与两个齿轮的分工**：关闭模拟器 / 中断运行 / 完整运行 / 齿轮的先后、两个齿轮走不同信号、尺寸一致（不放大）、运行中只有中断可点 |
 | `tests/test_after_run_dialog.py` | 15 | **「完整运行设置」弹窗**（真实控件）：下拉框三项顺序与文案、默认选中睡眠、能读回已保存选择、**开关关闭时下拉框灰化**、切换时灰化跟着变、`values()` 三个键、标签是「电源动作」、走真实保存路径后重开保持选择 |
@@ -286,12 +286,14 @@ python tools/check_pics.py
 | `tests/test_jiejie_dialog.py` | 30 | **「结界养成设置」弹窗**（真实控件）：每账号一张卡片、放置下拉只有太鼓/斗鱼、四个优先级下拉**横排一行且标签在下拉框上方**（布局结构契约）、下拉与标签的**高度被钉死**（父窗口再矮也不被压扁）、纵向留白比库默认值收紧、**单向互斥**（第 N 级灰掉前 N-1 级的当前值、第 4 级天然锁定）、撞车时自动改派、`validate()` 成功写盘/失败返回 False 不关窗、齿轮已登记且提示语按任务区分、每个已登记弹窗都有自己的 `SAVED_MESSAGE`（不串台） |
 | `tests/test_jiejie_digit_primitives.py` | 19 | 结界养成的数字识别原语：模板切分、逐位匹配、脏输入回落 |
 | `tests/test_jiejie_yield.py` | 24 | 寄养收益计算：各星级/时长组合、非法输入、边界值 |
-| `tests/test_jiejie_yield_scan.py` | 65 | 寄养列表扫描：纵向聚类成行、`Match_models_rows` 的裁剪偏移、行内取最像、复核轮 |
-| `tests/test_lib_match_multi.py` | 30 | 多目标/多命中匹配原语：`Match_models_in_image` 取最像、`Match_models_in_image_all` 黑块迭代、`Match_models_rows` 聚行 |
+| `tests/test_jiejie_yield_scan.py` | 65 | 寄养列表扫描：纵向聚类成行、`match_models_rows` 的裁剪偏移、行内取最像、复核轮 |
+| `tests/test_lib_match_multi.py` | 30 | 多目标/多命中匹配原语：`match_models_in_image` 取最像、`match_models_in_image_all` 黑块迭代、`match_models_rows` 聚行 |
 | `tests/test_shots.py` | 43 | **调试截图**：三档开关与「参数 > `gui.json` > off」优先级（环境变量 `PAPER_SHOTS` 已废弃，有用例守着它不再生效）、命名与序号、`index.tsv` 十列、中文路径写盘、熔断、**四个匹配原语每次判定都留一张图**、未命中记最像的分数、`models_all` 存的是没涂黑的原始帧、裁剪偏移列、**收尾自动生成 `index.md`**（一张没存则不生成、渲染失败不影响收尾） |
+| `tests/test_lib_layers.py` | 10 | **`libs/` 四层依赖方向守卫**：L1 不依赖其它层、L2 只依赖 L1、L3 只依赖 L1/L2、L4 只依赖 L1；`libs/Lib.py` 门面不存在且无人 import；`libs/__init__.py` 不做 re-export；旧大驼峰函数名不残留；公共 API 归属层正确；只读 `find_window` 与会启动游戏的 `ensure_window` 分层隔离 |
+| `tests/test_step_lib_window.py` | 3 | 窗口保障（`ensure_window`）与登录（`log_in`）：找到窗口直接返回不启动、找不到最多启动 `attempts` 轮、`log_in` 启动后只找窗口不递归 |
 | `tests/test_prefs_shots.py` | 26 | **截图档位的读写与回落**：默认 `off`、三档往返、13 种非法值回落、不改动其它键、老配置缺键也能读 |
 | `tests/test_settings_dialog_shots.py` | 14 | **设置弹窗的截图下拉框**（真实控件）：三项顺序与 `VALID_SHOT_MODES` 一致、打开时回显已保存档位、`values()` 键集合、能真的写进 `state/gui.json`、带容量与语义提示 |
-| `tests/test_render_shots.py` | 35 | **截图渲染器**：读 `index.tsv` 十列、按 stamp 反推 `.log`、**LCS 对齐**（同分密集出现时不错位、不共用同一行）、区间切分（连续未对齐不劈开）、图文对照输出、连拍折叠只合并同模板、未对齐如实标注不编造上下文、`--miss-only` / `--by-template` / `--no-fold`、`iter_shot_dirs` 与 `resolve_targets` |
+| `tests/test_render_shots.py` | 36 | **截图渲染器**：读 `index.tsv` 十列、按 stamp 反推 `.log`、**LCS 对齐**（同分密集出现时不错位、不共用同一行）、区间切分（连续未对齐不劈开）、图文对照输出、连拍折叠只合并同模板、未对齐如实标注不编造上下文、`--miss-only` / `--by-template` / `--no-fold`、`iter_shot_dirs` 与 `resolve_targets` |
 | `tests/test_open_settings_save.py` | 8 | **设置保存路径**：成功时落盘并应用、**写盘失败弹提示且不应用改动**、取消时一次都不写、合并而非覆盖 |
 | `tests/test_示例_教学用.py` | 10 | 教学示例（不计入上表的覆盖统计，但会被 `pytest` 一起跑） |
 
@@ -319,7 +321,7 @@ python tools/check_pics.py
 # -*- coding: utf-8 -*-
 """一句话说明这个文件在测什么。"""
 
-import main
+from app import main
 
 
 def test_注册表有七个任务():
@@ -344,7 +346,7 @@ tests/test_我的功能.py::test_注册表有七个任务 PASSED   [100%]
 
 #### 第 2 步：不要碰真实配置（`tmp_path` + `monkeypatch`）
 
-问题：`Lib.read_config(paths.LAST_TIMES)` 里的路径是**相对路径**（`state/Last_times.yml`）。如果测试直接在项目里跑，会读到、甚至覆盖你真实的冷却历史。
+问题：`Basic_Lib.read_config(paths.LAST_TIMES)` 里的路径是**相对路径**（`state/Last_times.yml`）。如果测试直接在项目里跑，会读到、甚至覆盖你真实的冷却历史。
 
 解法：把工作目录临时切到一个空目录。`pytest` 自带两个工具：
 
@@ -354,16 +356,16 @@ tests/test_我的功能.py::test_注册表有七个任务 PASSED   [100%]
 ```python
 import os
 
-import Lib
+from libs.Basic_Lib import read_config, write_config
 
 
 def test_写进去能读出来(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)            # 工作目录 -> 临时目录
     os.makedirs("state", exist_ok=True)    # 建个空的 state/
 
-    Lib.write_config("./state/Test.yml", {"键": "值"})
+    write_config("./state/Test.yml", {"键": "值"})
 
-    assert Lib.read_config("./state/Test.yml")["键"] == "值"
+    assert read_config("./state/Test.yml")["键"] == "值"
 ```
 
 关键在于：**只要函数参数里写了 `tmp_path`，pytest 就会自动传一个临时目录给你**。不用自己创建，不用自己删除。
@@ -371,7 +373,7 @@ def test_写进去能读出来(tmp_path, monkeypatch):
 项目里还封装了一个更省事的夹具 `tmp_config_dir`（在 `tests/conftest.py`），它把上面两步都做了：
 
 ```python
-import main
+from app import main
 
 
 def test_默认全开(tmp_config_dir):
@@ -386,7 +388,7 @@ def test_默认全开(tmp_config_dir):
 
 ```python
 import pytest
-import main
+from app import main
 
 
 @pytest.mark.parametrize(
@@ -399,7 +401,7 @@ import main
     ],
 )
 def test_解析时间(raw, expected_hour):
-    moment = main._parse_time(raw)
+    moment = app.main._parse_time(raw)
     if expected_hour is None:
         assert moment is None
     else:
@@ -413,7 +415,7 @@ def test_解析时间(raw, expected_hour):
 有些函数不好直接测结果（比如它只负责把数据交给别的函数）。这时可以**临时替换掉被调用的函数**，看它收到了什么。
 
 ```python
-import main
+from app import main
 import paths
 
 
@@ -443,17 +445,17 @@ def test_开关写进了配置文件(tmp_path, monkeypatch):
 
 ```python
 import pytest
-import Lib
+from libs.Basic_Lib import TaskStopped, check_stop, request_stop, reset_stop
 
 
 def test_请求中断后检查点抛异常():
-    Lib.reset_stop()
-    Lib.request_stop()
+    reset_stop()
+    request_stop()
 
-    with pytest.raises(Lib.TaskStopped):
-        Lib.check_stop()
+    with pytest.raises(TaskStopped):
+        check_stop()
 
-    Lib.reset_stop()   # 清理，别影响下一个用例
+    reset_stop()   # 清理，别影响下一个用例
 ```
 
 `with pytest.raises(...)` 的意思是「这行代码**必须**抛出这个异常」。如果它没抛，用例就失败。
@@ -479,7 +481,7 @@ python -m pytest --lf                         # 只重跑上次失败的
 
 举个例子，想确认「寮三十今日判定只看寮三十」这条规则有没有被测住：
 
-1. 打开 `main.py`，找到 `("寮三十",)`
+1. 打开 `app/app.main.py`，找到 `("寮三十",)`
 2. 改成 `("寮三十", "真蛇")` —— 模拟手滑
 3. 跑 `python -m pytest tests/test_task_registry.py`
 4. **必须看到失败**。如果还是全绿，说明测试没接上线，得补用例
@@ -491,7 +493,7 @@ python -m pytest --lf                         # 只重跑上次失败的
 
 | 现象 | 原因 | 解决 |
 |---|---|---|
-| `ModuleNotFoundError: No module named 'main'` | 测试跑在别的目录 | 在项目根目录跑；或确认 `tests/conftest.py` 存在（它负责把根目录加进 `sys.path`） |
+| `ModuleNotFoundError: No module named 'app'` | 测试跑在别的目录 | 在项目根目录跑；或确认 `tests/conftest.py` 存在（它负责把根目录加进 `sys.path`） |
 | 测试改了你的真实 `config/` 或 `state/` | 忘了 `monkeypatch.chdir(tmp_path)` | 所有碰相对路径的用例都要加这个参数 |
 | 用例之间互相影响 | 上一个用例留下了状态 | 每个用例自己准备数据、自己清理；别依赖执行顺序 |
 | 中文函数名报编码错误 | 文件不是 UTF-8 | 文件头加 `# -*- coding: utf-8 -*-`，保存为 UTF-8 无 BOM |
@@ -511,13 +513,13 @@ python -m pytest --lf                         # 只重跑上次失败的
 - 鼠标点击、键盘输入
 - 界面渲染
 
-**不要为了凑覆盖率去测不该测的**。当前 283 个用例覆盖的都是「改错了会静默出错」的地方，这才是测试的价值所在。
+**不要为了凑覆盖率去测不该测的**。当前 690 个用例覆盖的都是「改错了会静默出错」的地方，这才是测试的价值所在。
 
 ---
 
 ### 改代码时的约定
 
-- **入口编排**：单账号任务用 `Lib.run_accounts_task`，双账号协作（寮三十）用 `Lib.run_shared_task`；不要在任务模块里手写分隔线/时间窗/遍历账号/冷却判断这套流程
+- **入口编排**：单账号任务用 `Task_Lib.run_accounts_task`，双账号协作（寮三十）用 `Task_Lib.run_shared_task`；不要在任务模块里手写分隔线/时间窗/遍历账号/冷却判断这套流程
 - **模板图**：目录用英文、文件名用中文；改动后必须跑 `tools/check_pics.py`，新增/改名后再跑 `tools/gen_pic_readme.py` 刷新索引
 - **行尾**：仓库统一 CRLF（见 `.gitattributes`），用编辑器保存时注意别改成 LF，否则会产生整文件 diff
 - **临时产物**：中间脚本、备份、诊断报告写到 `.dsh-scratch/`（已被 `.gitignore` 忽略），不要散落在项目根目录
@@ -571,17 +573,22 @@ Paper_sweeper/
 ├── GUI.py                 # 图形界面入口（环境变量 / 日志 / 异常钩子）
 ├── GUI.spec               # PyInstaller 打包配置
 ├── build_exe.py           # 一键打包脚本（调用 GUI.spec，产物输出到根目录）
-├── main.py                # 任务注册表、完整/单任务运行编排、任务开关与日志 Tee
-├── Lib.py                 # 识别、点击、界面状态机、配置、编队
 ├── paths.py               # 配置/状态文件路径常量 + 旧布局迁移
 ├── ui/                    # 界面层（theme → icons → widgets → panels → window）
-├── Task_SignIn.py         # 登录收菜
-├── Task_Jiejieyangcheng.py# 结界养成
-├── Task_Digui.py          # 地域鬼王
-├── Task_Thirty.py         # 寮三十与真蛇
-├── Task_JiejieFight.py    # 结界突破
-├── Task_Shouliezhan.py    # 狩猎战 / 阴界
-├── Task_Fengmo.py         # 逢魔之时
+├── app/                   # 应用编排层（任务注册表与 7 个 Task 模块）
+│   ├── app.main.py            # 任务注册表、完整/单任务运行编排、任务开关与日志 Tee
+│   ├── Task_SignIn.py     # 登录收菜
+│   ├── Task_Jiejieyangcheng.py # 结界养成
+│   ├── Task_Digui.py      # 地域鬼王
+│   ├── Task_Thirty.py     # 寮三十与真蛇
+│   ├── Task_JiejieFight.py# 结界突破
+│   ├── Task_Shouliezhan.py# 狩猎战 / 阴界
+│   └── Task_Fengmo.py     # 逢魔之时
+├── libs/                  # 自动化底层库（按依赖方向分四层，上层可 import 下层）
+│   ├── Basic_Lib.py       # L1 像素、窗口句柄、文件、时间、键鼠、配置读写、电源动作
+│   ├── Device_Lib.py      # L2 模拟器窗口、等待与弹窗（只依赖 L1）
+│   ├── Step_Lib.py        # L3 界面状态机、队伍预设（只依赖 L1/L2）
+│   └── Task_Lib.py        # L4 时间窗、冷却、账号与任务模板（只依赖 L1）
 ├── pic/                   # 界面模板图（目录英文、文件名中文，详见 pic/README.md）
 ├── tools/                 # 开发辅助脚本（不参与打包）
 │   ├── check_pics.py      # 模板图引用检查

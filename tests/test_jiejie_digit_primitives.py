@@ -10,7 +10,7 @@
 import numpy as np
 import pytest
 
-import Lib
+from libs import Basic_Lib
 
 
 # ---------------------------------------------------------------- 造字工具
@@ -49,7 +49,7 @@ def test_ink_mask_picks_dark_low_saturation():
     img[5:10, 5:10] = (60, 60, 60)                                # 灰黑字
     img[12:17, 5:10] = (30, 200, 30)                              # 高饱和绿色
 
-    mask = Lib._digit_ink_mask(img)
+    mask = Basic_Lib._digit_ink_mask(img)
 
     assert mask[7, 7], "灰黑字必须是墨迹"
     assert not mask[14, 7], "高饱和彩色不是墨迹"
@@ -62,7 +62,7 @@ def test_ink_mask_threshold_is_on_luminance():
     img[0:2, :] = 149
     img[2:4, :] = 151
 
-    mask = Lib._digit_ink_mask(img)
+    mask = Basic_Lib._digit_ink_mask(img)
 
     assert mask[0, 0] and mask[1, 0]
     assert not mask[2, 0] and not mask[3, 0]
@@ -82,7 +82,7 @@ def test_glyphs_filters_by_size_and_aspect():
     # 不合格：太矮（8x10）
     img[100:110, 20:28] = 60
 
-    glyphs = Lib._digit_glyphs(img, 0, 0)
+    glyphs = Basic_Lib._digit_glyphs(img, 0, 0)
     sizes = sorted((g[2], g[3]) for g in glyphs)
 
     assert (15, 24) in sizes, "合格字形必须留下"
@@ -95,7 +95,7 @@ def test_glyphs_returns_absolute_coordinates():
     img = np.full((200, 200, 3), (182, 192, 200), dtype=np.uint8)
     img[50:74, 20:35] = 60
 
-    glyphs = Lib._digit_glyphs(img, 10, 30)
+    glyphs = Basic_Lib._digit_glyphs(img, 10, 30)
 
     assert len(glyphs) == 1
     x, y, _w, _h, _mask = glyphs[0]
@@ -107,7 +107,7 @@ def test_glyphs_carries_bitmask():
     img = np.full((100, 100, 3), (182, 192, 200), dtype=np.uint8)
     img[50:74, 20:35] = 60
 
-    glyphs = Lib._digit_glyphs(img, 0, 0)
+    glyphs = Basic_Lib._digit_glyphs(img, 0, 0)
 
     x, y, w, h, mask = glyphs[0]
     assert mask.shape == (h, w)
@@ -121,7 +121,7 @@ def test_group_lines_splits_by_vertical_overlap():
     """纵向不重叠的字形要分成两行"""
     glyphs = [_glyph(10, 10, 15, 24), _glyph(30, 10, 15, 24), _glyph(10, 60, 15, 24)]
 
-    lines = Lib._digit_group_lines(glyphs)
+    lines = Basic_Lib._digit_group_lines(glyphs)
 
     assert len(lines) == 2
     assert len(lines[0]) == 2 and len(lines[1]) == 1
@@ -131,7 +131,7 @@ def test_group_lines_sorts_by_x():
     """行内要按 x 排序，否则右对齐取段会取错"""
     glyphs = [_glyph(50, 10, 15, 24), _glyph(10, 10, 15, 24), _glyph(30, 10, 15, 24)]
 
-    lines = Lib._digit_group_lines(glyphs)
+    lines = Basic_Lib._digit_group_lines(glyphs)
 
     assert [g[0] for g in lines[0]] == [10, 30, 50]
 
@@ -140,7 +140,7 @@ def test_group_lines_tolerates_small_vertical_jitter():
     """上下差几个像素仍算同一行（同一行数字不会绝对对齐）"""
     glyphs = [_glyph(10, 10, 15, 24), _glyph(30, 13, 15, 24)]
 
-    lines = Lib._digit_group_lines(glyphs)
+    lines = Basic_Lib._digit_group_lines(glyphs)
 
     assert len(lines) == 1
 
@@ -158,29 +158,29 @@ def test_rightmost_run_skips_left_fragments():
         _glyph(166, 100, 15, 25),    # 8
     ]
 
-    run = Lib._digit_rightmost_run(line)
+    run = Basic_Lib._digit_rightmost_run(line)
 
     assert [g[0] for g in run] == [140, 152, 166], "必须只取最右边连续那段"
 
 
 def test_rightmost_run_returns_empty_for_single_glyph():
     """只有一个字形时不算数字段（可能是标点或 `+` 的残片）"""
-    assert Lib._digit_rightmost_run([_glyph(100, 100, 15, 25)]) == []
+    assert Basic_Lib._digit_rightmost_run([_glyph(100, 100, 15, 25)]) == []
 
 
 def test_rightmost_run_returns_empty_for_empty_line():
-    assert Lib._digit_rightmost_run([]) == []
+    assert Basic_Lib._digit_rightmost_run([]) == []
 
 
 def test_rightmost_run_gap_threshold_scales_with_height():
     """切段阈值跟着字高走：字越大，允许的字间距越大"""
     # 字高 24，阈值 = max(6, 12) = 12，间距 10 仍算同一段
     line = [_glyph(0, 0, 15, 24), _glyph(25, 0, 15, 24)]
-    assert len(Lib._digit_rightmost_run(line)) == 2
+    assert len(Basic_Lib._digit_rightmost_run(line)) == 2
 
     # 同样间距 10，但字高只有 10 时阈值 = max(6, 5) = 6，就该断开
     small = [_glyph(0, 0, 6, 10), _glyph(16, 0, 6, 10)]
-    assert Lib._digit_rightmost_run(small) == [], "断开后每段只有 1 个字，不算数字段"
+    assert Basic_Lib._digit_rightmost_run(small) == [], "断开后每段只有 1 个字，不算数字段"
 
 
 # ------------------------------------------------------- 画布归一化
@@ -188,7 +188,7 @@ def test_rightmost_run_gap_threshold_scales_with_height():
 
 def test_canvas_shape_and_range():
     """画布尺寸固定、取值在 0/1 之间"""
-    canvas = Lib._digit_canvas(_glyph(0, 0, 15, 24))
+    canvas = Basic_Lib._digit_canvas(_glyph(0, 0, 15, 24))
 
     assert canvas.shape == (32, 28)
     assert canvas.dtype == np.float32
@@ -200,15 +200,15 @@ def test_canvas_preserves_aspect_ratio():
 
     如果拉伸铺满，`1` 和 `0` 就会长得一样，数字 1 再也认不出来。
     """
-    narrow = Lib._digit_canvas(_glyph(0, 0, 8, 24))
-    wide = Lib._digit_canvas(_glyph(0, 0, 16, 24))
+    narrow = Basic_Lib._digit_canvas(_glyph(0, 0, 8, 24))
+    wide = Basic_Lib._digit_canvas(_glyph(0, 0, 16, 24))
 
     assert narrow[:, :].sum() < wide[:, :].sum(), "窄字占的像素必须更少"
 
 
 def test_canvas_centers_horizontally():
     """字形要水平居中，否则位移容忍会被白白吃掉"""
-    canvas = Lib._digit_canvas(_glyph(0, 0, 8, 24))
+    canvas = Basic_Lib._digit_canvas(_glyph(0, 0, 8, 24))
     cols = np.nonzero(canvas.any(axis=0))[0]
 
     left_margin = cols[0]
@@ -218,8 +218,8 @@ def test_canvas_centers_horizontally():
 
 def test_canvas_is_invariant_to_glyph_origin():
     """字形在源图里的位置不影响画布内容（画布只看局部掩码）"""
-    a = Lib._digit_canvas((0, 0, 15, 24, np.ones((24, 15), bool)))
-    b = Lib._digit_canvas((100, 200, 15, 24, np.ones((24, 15), bool)))
+    a = Basic_Lib._digit_canvas((0, 0, 15, 24, np.ones((24, 15), bool)))
+    b = Basic_Lib._digit_canvas((100, 200, 15, 24, np.ones((24, 15), bool)))
 
     assert np.array_equal(a, b)
 
@@ -228,8 +228,8 @@ def test_canvas_is_invariant_to_glyph_origin():
 
 
 def test_distance_zero_for_identical_canvas():
-    canvas = Lib._digit_canvas(_glyph(0, 0, 15, 24))
-    assert Lib._digit_distance(canvas, canvas) == 0.0
+    canvas = Basic_Lib._digit_canvas(_glyph(0, 0, 15, 24))
+    assert Basic_Lib._digit_distance(canvas, canvas) == 0.0
 
 
 def test_distance_tolerates_one_pixel_shift():
@@ -239,8 +239,8 @@ def test_distance_tolerates_one_pixel_shift():
     注意纵向只容忍 1 像素：字形本身占满画布高度，再多就会真的丢掉笔画，
     所以这里断言的是「远小于阈值」而不是「精确为 0」。
     """
-    canvas = Lib._digit_canvas(_glyph(0, 0, 15, 24))
-    limit = Lib.JIEJIE_DIGIT_THRESHOLD * 0.5
+    canvas = Basic_Lib._digit_canvas(_glyph(0, 0, 15, 24))
+    limit = Basic_Lib.JIEJIE_DIGIT_THRESHOLD * 0.5
 
     for dx in (-2, -1, 1, 2):
         shifted = np.zeros_like(canvas)
@@ -248,7 +248,7 @@ def test_distance_tolerates_one_pixel_shift():
             shifted[:, dx:] = canvas[:, :-dx]
         else:
             shifted[:, :dx] = canvas[:, -dx:]
-        assert Lib._digit_distance(canvas, shifted) < 1e-6, f"横移 {dx} 应被完全吸收"
+        assert Basic_Lib._digit_distance(canvas, shifted) < 1e-6, f"横移 {dx} 应被完全吸收"
 
     for dy in (-1, 1):
         shifted = np.zeros_like(canvas)
@@ -256,7 +256,7 @@ def test_distance_tolerates_one_pixel_shift():
             shifted[dy:, :] = canvas[:-dy, :]
         else:
             shifted[:dy, :] = canvas[-dy:, :]
-        distance = Lib._digit_distance(canvas, shifted)
+        distance = Basic_Lib._digit_distance(canvas, shifted)
         assert distance < limit, f"纵移 {dy} 的残差 {distance} 必须远小于阈值 {limit}"
 
 
@@ -265,4 +265,4 @@ def test_distance_detects_real_difference():
     lit = np.ones((32, 28), dtype=np.float32)
     dark = np.zeros((32, 28), dtype=np.float32)
 
-    assert Lib._digit_distance(lit, dark) == pytest.approx(1.0, abs=0.05)
+    assert Basic_Lib._digit_distance(lit, dark) == pytest.approx(1.0, abs=0.05)

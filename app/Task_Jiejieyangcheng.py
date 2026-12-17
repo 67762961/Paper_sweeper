@@ -1,24 +1,6 @@
 from datetime import datetime, timedelta
-from Lib import (
-    Find_windows,
-    Find_in_windows_Matchs,
-    Find_Click_windows,
-    Itface_Host,
-    Itface_guild,
-    read_config,
-    write_config,
+from libs.Task_Lib import (
     check_lasttime,
-    Scroll_print,
-    Esc_print,
-    Sleep_print,
-    Sleep_quiet,
-    Move_to_range,
-    Click,
-    Screenshot_window,
-    Match_models_in_image,
-    Match_models_in_image_all,
-    Match_models_rows,
-    jiejie_read_yield,
     run_accounts_task,
     ready_after,
     load_jiejie_settings,
@@ -27,6 +9,22 @@ from Lib import (
     JIEJIE_CARD_LIST_PICS,
     jiejie_yield_cap,
     jiejie_card_type,
+)
+from libs.Step_Lib import ensure_window, itface_host, itface_guild, press_esc
+from libs.Device_Lib import wait_and_dismiss, jiejie_read_yield
+from libs.Basic_Lib import (
+    find_match_in_window,
+    find_and_click_window,
+    read_config,
+    write_config,
+    scroll_wheel,
+    sleep_quietly,
+    move_to_range,
+    click,
+    screenshot_window,
+    match_models_in_image,
+    match_models_in_image_all,
+    match_models_rows,
 )
 
 
@@ -37,11 +35,11 @@ def MainTask_Jiejieyangcheng():
     run_accounts_task(
         "结界养成",
         ready_after(6),
-        work=lambda Account: Jiejieyangcheng("庭院界面", Find_windows(Account), Account),
+        work=lambda Account: Jiejieyangcheng("庭院界面", ensure_window(Account), Account),
     )
 
 
-# 寄养列表每次滚动的档位（Scroll_print 的单位是「滚轮格」，一屏约 4 行）。
+# 寄养列表每次滚动的档位（scroll_wheel 的单位是「滚轮格」，一屏约 4 行）。
 # 取 6 而不是 3：3 格时相邻两屏有较大重叠，同一行会被反复匹配、重复点开，
 # 既慢又浪费。6 格能保证每行都完整经过一次视窗，重叠又比 5 格少。
 JIEJIE_SCROLL_STEP = 6
@@ -109,9 +107,9 @@ def Jiejieyangcheng(current_state, Hwnd, Account=None):
             case "庭院界面":
                 # 先进入阴阳寮界面
                 print("        INFO- ----- 尝试前往寮界面")
-                Itface_guild(Hwnd)
+                itface_guild(Hwnd)
                 for Wait in range(3):
-                    Find, Matchs = Find_in_windows_Matchs(Hwnd, "./pic/guild/结界.png", 0.05, 0)
+                    Find, Matchs = find_match_in_window(Hwnd, "./pic/guild/结界.png", 0.05, 0)
                     if Find:
                         print("        INFO-", Matchs, "检测到结界入口 已经进入寮界面")
                         print("        STEP- vvvvv 跳转寮界面")
@@ -120,11 +118,11 @@ def Jiejieyangcheng(current_state, Hwnd, Account=None):
                     else:
                         print("        INFO-", Matchs, "未检测到结界入口")
                         print("        WAIT- wwwww 等待进入寮界面 已等待 {waittime} 秒".format(waittime=Wait))
-                        Sleep_print(1)
+                        wait_and_dismiss(1)
                 if not Find:
-                    Find = Find_Click_windows(Hwnd, "./pic/guild/关闭弹窗.png", 0.05, "点击关闭弹窗", "未检测到弹窗")
+                    Find = find_and_click_window(Hwnd, "./pic/guild/关闭弹窗.png", 0.05, "点击关闭弹窗", "未检测到弹窗")
                     if Find:
-                        Sleep_print(1)
+                        wait_and_dismiss(1)
                         print("        STEP- vvvvv 跳转寮界面")
                         current_state = "寮界面"
                     else:
@@ -133,14 +131,14 @@ def Jiejieyangcheng(current_state, Hwnd, Account=None):
 
             case "寮界面":
                 for i in range(5):
-                    Find, Matchs = Find_in_windows_Matchs(Hwnd, "./pic/guild/结界.png", 0.05, 0)
+                    Find, Matchs = find_match_in_window(Hwnd, "./pic/guild/结界.png", 0.05, 0)
                     if Find:
                         print("        INFO-", Matchs, "检测到结界入口")
                         Work_Salary(Hwnd)
-                        Find = Find_Click_windows(Hwnd, "./pic/guild/结界.png", 0.05, "点击进入结界", "未检测到结界图标")
+                        Find = find_and_click_window(Hwnd, "./pic/guild/结界.png", 0.05, "点击进入结界", "未检测到结界图标")
                         if Find:
                             print("        STEP- vvvvv 跳转结界界面")
-                            Sleep_print(3)
+                            wait_and_dismiss(3)
                             current_state = "结界界面"
                             break
                         else:
@@ -148,9 +146,9 @@ def Jiejieyangcheng(current_state, Hwnd, Account=None):
                             current_state = "异常退出"
                             break
                     else:
-                        Find = Find_Click_windows(Hwnd, "./pic/guild/关闭弹窗.png", 0.05, "点击关闭弹窗", "未检测到弹窗")
+                        Find = find_and_click_window(Hwnd, "./pic/guild/关闭弹窗.png", 0.05, "点击关闭弹窗", "未检测到弹窗")
                         if Find:
-                            Sleep_print(1)
+                            wait_and_dismiss(1)
                             print("        STEP- vvvvv 跳转寮界面")
                             current_state = "寮界面"
                             break
@@ -182,7 +180,7 @@ def Jiejieyangcheng(current_state, Hwnd, Account=None):
                     flag_Jiejieka = Jiejieka(Hwnd, card_order)
                 else:
                     # 新增结界卡运行判据 防止一直不填结界卡
-                    Range, Matchs = Find_in_windows_Matchs(Hwnd, "./pic/guild/结界卡运行中.png", 0.05, 0)
+                    Range, Matchs = find_match_in_window(Hwnd, "./pic/guild/结界卡运行中.png", 0.05, 0)
                     if Range:
                         print("        INFO-", Matchs, "结界卡依旧生效")
                     else:
@@ -198,22 +196,22 @@ def Jiejieyangcheng(current_state, Hwnd, Account=None):
                     current_state = "异常退出"
 
             case "结束":
-                Itface_Host(Hwnd)
+                itface_host(Hwnd)
                 return 1
 
             case "异常退出":
-                Esc_print(Hwnd)
-                Sleep_print(2)
+                press_esc(Hwnd)
+                wait_and_dismiss(2)
                 for i in range(5):
-                    Find = Find_Click_windows(Hwnd, "./pic/common/退出标志2.png", 0.05, "点击退出寮界面", "未检测到寮退出图标")
+                    Find = find_and_click_window(Hwnd, "./pic/common/退出标志2.png", 0.05, "点击退出寮界面", "未检测到寮退出图标")
                     if Find:
-                        Sleep_print(1)
+                        wait_and_dismiss(1)
                         break
                     else:
-                        Sleep_print(3)
+                        wait_and_dismiss(3)
                         if i > 3:
-                            Esc_print(Hwnd)
-                Itface_Host(Hwnd)
+                            press_esc(Hwnd)
+                itface_host(Hwnd)
                 return 0
 
 
@@ -223,61 +221,61 @@ def Work_Salary(Hwnd):
     :param Hwnd:    窗口句柄
     """
     # 领取工资奖励
-    if Find_Click_windows(Hwnd, "./pic/guild/金币工资.png", 0.05, "点击工资", "未检测到工资"):
+    if find_and_click_window(Hwnd, "./pic/guild/金币工资.png", 0.05, "点击工资", "未检测到工资"):
 
-        if Find_Click_windows(Hwnd, "./pic/guild/领取.png", 0.05, "领取工资", "领取工资异常"):
-            Find, Matchs = Find_in_windows_Matchs(Hwnd, "./pic/common/获得奖励.png", 0.05, 0)
+        if find_and_click_window(Hwnd, "./pic/guild/领取.png", 0.05, "领取工资", "领取工资异常"):
+            Find, Matchs = find_match_in_window(Hwnd, "./pic/common/获得奖励.png", 0.05, 0)
             if Find:
                 print("        INFO-", Matchs, "领取体力工资成功")
-                Esc_print(Hwnd)
-                Sleep_print(1)
+                press_esc(Hwnd)
+                wait_and_dismiss(1)
 
-    if Find_Click_windows(Hwnd, "./pic/guild/体力工资.png", 0.05, "领取体力工资", "未检测到体力工资"):
-        Find, Matchs = Find_in_windows_Matchs(Hwnd, "./pic/common/获得奖励.png", 0.05, 0)
+    if find_and_click_window(Hwnd, "./pic/guild/体力工资.png", 0.05, "领取体力工资", "未检测到体力工资"):
+        Find, Matchs = find_match_in_window(Hwnd, "./pic/common/获得奖励.png", 0.05, 0)
         if Find:
             print("        INFO-", Matchs, "领取体力工资成功")
-            Esc_print(Hwnd)
-            Sleep_print(1)
+            press_esc(Hwnd)
+            wait_and_dismiss(1)
 
-    Sleep_print(1)
+    wait_and_dismiss(1)
 
 
 def Jiyangjiangli(Hwnd):
     # 检测寄养奖励
     for i in range(1):
-        if not Find_Click_windows(Hwnd, "./pic/guild/寄养经验.png", 0.05, "检测到寄养奖励", "未检测到寄养奖励"):
+        if not find_and_click_window(Hwnd, "./pic/guild/寄养经验.png", 0.05, "检测到寄养奖励", "未检测到寄养奖励"):
             break
-        Find, Matchs = Find_in_windows_Matchs(Hwnd, "./pic/common/获得奖励.png", 0.05, 0)
+        Find, Matchs = find_match_in_window(Hwnd, "./pic/common/获得奖励.png", 0.05, 0)
         if Find:
             print("        INFO-", Matchs, "寄养奖励领取成功")
-            Sleep_print(1)
-            Esc_print(Hwnd)
-            Sleep_print(1)
+            wait_and_dismiss(1)
+            press_esc(Hwnd)
+            wait_and_dismiss(1)
         else:
             print("        INFO-", Matchs, "寄养奖励领取失败")
 
 
 def Tilishihe(Hwnd):
-    Sleep_print(0.5)
+    wait_and_dismiss(0.5)
     # 检测体力食盒
     for i in range(1):
-        if not Find_Click_windows(Hwnd, "./pic/guild/体力食盒.png", 0.05, "检测到体力食盒", "未检测到体力食盒溢出"):
+        if not find_and_click_window(Hwnd, "./pic/guild/体力食盒.png", 0.05, "检测到体力食盒", "未检测到体力食盒溢出"):
             break
 
-        Find_Click_windows(Hwnd, "./pic/guild/取出.png", 0.05, "取出体力食盒", "取出体力食盒异常")
-        Sleep_print(1)
-        Find, Matchs = Find_in_windows_Matchs(Hwnd, "./pic/common/获得奖励.png", 0.05, 0)
+        find_and_click_window(Hwnd, "./pic/guild/取出.png", 0.05, "取出体力食盒", "取出体力食盒异常")
+        wait_and_dismiss(1)
+        Find, Matchs = find_match_in_window(Hwnd, "./pic/common/获得奖励.png", 0.05, 0)
         if Find:
             print("        INFO-", Matchs, "体力食盒领取成功")
-            Esc_print(Hwnd)
-            Sleep_print(1)
-            Esc_print(Hwnd)
-            Sleep_print(1)
+            press_esc(Hwnd)
+            wait_and_dismiss(1)
+            press_esc(Hwnd)
+            wait_and_dismiss(1)
             return 1
         else:
             print("        INFO-", Matchs, "体力食盒领取失败")
-            Esc_print(Hwnd)
-            Sleep_print(1)
+            press_esc(Hwnd)
+            wait_and_dismiss(1)
             return 0
 
 
@@ -285,45 +283,45 @@ def Jinyanjiuhu(Hwnd):
     # 提取函数
     def Tiqu(Range, Matchs):
         if Range:
-            Esc_print(Hwnd)
-            Sleep_print(1)
+            press_esc(Hwnd)
+            wait_and_dismiss(1)
             print("        INFO-", Matchs, "经验酒壶提取上限")
             return 0
         else:
             print("        INFO-", Matchs, "经验酒壶提取未到上限")
-            Find_Click_windows(Hwnd, "./pic/guild/确定.png", 0.05, "育成有满级式神 强行提取", "经验酒壶提取成功")
+            find_and_click_window(Hwnd, "./pic/guild/确定.png", 0.05, "育成有满级式神 强行提取", "经验酒壶提取成功")
             return 1
 
-    Sleep_print(1)
+    wait_and_dismiss(1)
     # 满经验酒壶情况
-    if Find_Click_windows(Hwnd, "./pic/guild/经验酒壶满.png", 0.05, "检测到经验酒壶满", "经验酒壶未满"):
-        Find_Click_windows(Hwnd, "./pic/guild/提取.png", 0.05, "提取满的经验酒壶", "提取满的经验酒壶失败")
-        Range, Matchs = Find_in_windows_Matchs(Hwnd, "./pic/guild/提取.png", 0.05, 0)
+    if find_and_click_window(Hwnd, "./pic/guild/经验酒壶满.png", 0.05, "检测到经验酒壶满", "经验酒壶未满"):
+        find_and_click_window(Hwnd, "./pic/guild/提取.png", 0.05, "提取满的经验酒壶", "提取满的经验酒壶失败")
+        Range, Matchs = find_match_in_window(Hwnd, "./pic/guild/提取.png", 0.05, 0)
         return Tiqu(Range, Matchs)
     else:
         # 不满经验酒壶情况
-        if Find_Click_windows(Hwnd, "./pic/guild/经验酒壶.png", 0.05, "检测到有经验酒壶", "未检测到经验酒壶"):
-            Find_Click_windows(Hwnd, "./pic/guild/提取.png", 0.05, "提取经验酒壶", "提取经验酒壶失败")
-            Range, Matchs = Find_in_windows_Matchs(Hwnd, "./pic/guild/提取.png", 0.05, 0)
+        if find_and_click_window(Hwnd, "./pic/guild/经验酒壶.png", 0.05, "检测到有经验酒壶", "未检测到经验酒壶"):
+            find_and_click_window(Hwnd, "./pic/guild/提取.png", 0.05, "提取经验酒壶", "提取经验酒壶失败")
+            Range, Matchs = find_match_in_window(Hwnd, "./pic/guild/提取.png", 0.05, 0)
             return Tiqu(Range, Matchs)
         else:
             return 0
 
 
 def Jiejiekajiangli(Hwnd):
-    Sleep_print(1)
+    wait_and_dismiss(1)
     # 检测结界卡奖励
     for i in range(1):
-        if Find_Click_windows(Hwnd, "./pic/guild/结界卡奖励.png", 0.05, "检测到结界卡奖励 点击领取", "未检测到结界卡结束奖励"):
-            Sleep_print(0.5)
-            Find, Matchs = Find_in_windows_Matchs(Hwnd, "./pic/common/获得奖励.png", 0.05, 0)
+        if find_and_click_window(Hwnd, "./pic/guild/结界卡奖励.png", 0.05, "检测到结界卡奖励 点击领取", "未检测到结界卡结束奖励"):
+            wait_and_dismiss(0.5)
+            Find, Matchs = find_match_in_window(Hwnd, "./pic/common/获得奖励.png", 0.05, 0)
             if Find:
                 print("        INFO-", Matchs, "结界卡奖励领取成功")
             else:
                 print("        INFO-", Matchs, "结界卡奖励领取失败")
             return 0
         else:
-            Find_Click_windows(Hwnd, "./pic/guild/结界卡运行中.png", 0.05, "检测到结界卡依旧运行 点击领取", "未检测到结界卡依旧运行")
+            find_and_click_window(Hwnd, "./pic/guild/结界卡运行中.png", 0.05, "检测到结界卡依旧运行 点击领取", "未检测到结界卡依旧运行")
             return 1
 
 
@@ -334,45 +332,45 @@ def Jiejieka(Hwnd, card_order=("太鼓", "斗鱼")):
     :param card_order:  结界卡的尝试顺序，来自配置「优先结界卡」，
                         默认值与改动前一致（优先太鼓，耗尽再斗鱼）
     """
-    Sleep_print(1)
+    wait_and_dismiss(1)
     # 进入结界卡界面
     for Wait in range(10):
-        Find = Find_Click_windows(Hwnd, "./pic/guild/结界卡.png", 0.07, "进入结界卡界面", "未进入结界卡界面")
+        Find = find_and_click_window(Hwnd, "./pic/guild/结界卡.png", 0.07, "进入结界卡界面", "未进入结界卡界面")
         if Find:
             break
         else:
             print("        WAIT- wwwww 等待进入结界卡界面 已等待 {waittime} 秒".format(waittime=Wait + 1))
-            Sleep_print(1)
+            wait_and_dismiss(1)
 
-    Sleep_print(1)
+    wait_and_dismiss(1)
     # 放置结界卡
     for i in range(1):
-        Find, Matchs = Find_in_windows_Matchs(Hwnd, "./pic/guild/结界卡槽.png", 0.05, 0)
+        Find, Matchs = find_match_in_window(Hwnd, "./pic/guild/结界卡槽.png", 0.05, 0)
         if not Find:
             print("        INFO-", Matchs, "结界卡未耗尽")
-            Esc_print(Hwnd)
-            Sleep_print(0.5)
+            press_esc(Hwnd)
+            wait_and_dismiss(0.5)
             return 1
         else:
             print("        INFO-", Matchs, "结界卡已经耗尽")
 
             # 按配置的顺序逐张尝试：前一张没库存就换下一张，
-            # 顺序由 Lib.jiejie_card_order 决定，这里不再写死太鼓在前。
+            # 顺序由 Task_Lib.jiejie_card_order 决定，这里不再写死太鼓在前。
             placed = 0
             sorted_once = False
             for card in card_order:
-                if not Find_Click_windows(Hwnd, "./pic/guild/结界卡列表.png", 0.05, "打开结界卡列表", "打开结界卡列表异常"):
+                if not find_and_click_window(Hwnd, "./pic/guild/结界卡列表.png", 0.05, "打开结界卡列表", "打开结界卡列表异常"):
                     break
-                if not Find_Click_windows(Hwnd, JIEJIE_CARD_LIST_PICS[card], 0.05, "点击" + card + "列表", "点击" + card + "列表异常"):
+                if not find_and_click_window(Hwnd, JIEJIE_CARD_LIST_PICS[card], 0.05, "点击" + card + "列表", "点击" + card + "列表异常"):
                     print("        INFO- ----- 未找到" + card + "页签 尝试下一张")
                     continue
                 # 星级降序只需点一次：切家族不会重置排序（已确认真机行为），
                 # 而重复点击是切换型按钮，第二次会把降序翻回升序拿到低星卡。
                 if not sorted_once:
-                    if not Find_Click_windows(Hwnd, "./pic/guild/星级降序.png", 0.05, "点击星级降序", "点击星级降序异常"):
+                    if not find_and_click_window(Hwnd, "./pic/guild/星级降序.png", 0.05, "点击星级降序", "点击星级降序异常"):
                         break
                     sorted_once = True
-                if not Find_Click_windows(Hwnd, "./pic/guild/首张结界卡.png", 0.05, "点击首张结界卡", "点击首张结界卡异常"):
+                if not find_and_click_window(Hwnd, "./pic/guild/首张结界卡.png", 0.05, "点击首张结界卡", "点击首张结界卡异常"):
                     print("        INFO- ----- 没有可用的" + card + "结界卡 尝试下一张")
                     continue
                 placed = 1
@@ -382,14 +380,14 @@ def Jiejieka(Hwnd, card_order=("太鼓", "斗鱼")):
                 print("        INFO- ----- 配置的结界卡都没有库存 放弃放置")
                 return 0
 
-            if not Find_Click_windows(Hwnd, "./pic/guild/激活.png", 0.05, "点击激活", "点击激活异常"):
+            if not find_and_click_window(Hwnd, "./pic/guild/激活.png", 0.05, "点击激活", "点击激活异常"):
                 return 0
-            Range, Matchs = Find_in_windows_Matchs(Hwnd, "./pic/guild/邀请.png", 0.05, 0)
+            Range, Matchs = find_match_in_window(Hwnd, "./pic/guild/邀请.png", 0.05, 0)
             if Range:
                 print("        INFO-", Matchs, "结界卡激活成功")
-                Sleep_print(1)
-                Esc_print(Hwnd)
-                Sleep_print(0.5)
+                wait_and_dismiss(1)
+                press_esc(Hwnd)
+                wait_and_dismiss(0.5)
                 return 1
             else:
                 print("        INFO-", Matchs, "结界卡激活失败")
@@ -406,65 +404,65 @@ def Yucheng(current_state, Hwnd, priority_cards=None):
     """
     if priority_cards is None:
         priority_cards = jiejie_priority_cards(None)
-    Sleep_print(1)
+    wait_and_dismiss(1)
     # 进入结界育成
     print("        STEP- vvvvv 从{First_state}开始育成任务".format(First_state=current_state))
     for step in range(30):
         match current_state:
             case "结界界面":
                 for Wait in range(10):
-                    Range, Matchs = Find_in_windows_Matchs(Hwnd, "./pic/guild/式神育成.png", 0.05, 0)
+                    Range, Matchs = find_match_in_window(Hwnd, "./pic/guild/式神育成.png", 0.05, 0)
                     if Range:
                         print("        INFO-", Matchs, "检测到结界育成界面")
-                        Move_to_range(Hwnd, Range)
-                        Click(Hwnd, Range, 1)
+                        move_to_range(Hwnd, Range)
+                        click(Hwnd, Range, 1)
                         print("        STEP- vvvvv 跳转育成界面")
                         current_state = "育成界面"
                         break
                     else:
                         print("        WAIT- wwwww 等待育成界面检测 已等待 {waittime} 秒".format(waittime=Wait + 1))
-                        Sleep_print(1)
+                        wait_and_dismiss(1)
                 if not Range:
                     print("        STEP- vvvvv 跳转异常退出界面")
-                    Sleep_print(1)
+                    wait_and_dismiss(1)
                     return 0
 
             case "育成界面":
                 # 放出满级式神
                 for i in range(10):
-                    if Find_Click_windows(Hwnd, "./pic/guild/满级达摩.png", 0.07, "检测到有满级式神", "未检测到有满级式神"):
-                        Sleep_print(0.5)
+                    if find_and_click_window(Hwnd, "./pic/guild/满级达摩.png", 0.07, "检测到有满级式神", "未检测到有满级式神"):
+                        wait_and_dismiss(0.5)
                     else:
                         break
-                        Sleep_print(0.5)
+                        wait_and_dismiss(0.5)
 
-                Find = Find_Click_windows(Hwnd, "./pic/guild/放入式神.png", 0.05, "检测到有空位", "育成池已经放满")
+                Find = find_and_click_window(Hwnd, "./pic/guild/放入式神.png", 0.05, "检测到有空位", "育成池已经放满")
                 if Find:
                     # 进入素材列表
-                    if Find_Click_windows(Hwnd, "./pic/guild/全部.png", 0.05, "进入全部式神列表", "正处在素材列表中"):
-                        Sleep_print(0.5)
-                        Find_Click_windows(Hwnd, "./pic/guild/素材.png", 0.05, "选择素材列表", "选择素材列表异常")
+                    if find_and_click_window(Hwnd, "./pic/guild/全部.png", 0.05, "进入全部式神列表", "正处在素材列表中"):
+                        wait_and_dismiss(0.5)
+                        find_and_click_window(Hwnd, "./pic/guild/素材.png", 0.05, "选择素材列表", "选择素材列表异常")
 
                     for j in range(10):
-                        Sleep_print(0.5)
-                        Range, Matchs = Find_in_windows_Matchs(Hwnd, "./pic/guild/奉为达摩.png", 0.07, 0)
+                        wait_and_dismiss(0.5)
+                        Range, Matchs = find_match_in_window(Hwnd, "./pic/guild/奉为达摩.png", 0.07, 0)
                         if Range:
                             print("        INFO-", Matchs, "放上去一个奉为达摩")
-                            Move_to_range(Hwnd, Range)
-                            Click(Hwnd, Range, 1)
+                            move_to_range(Hwnd, Range)
+                            click(Hwnd, Range, 1)
                             break
                         else:
                             print("        INFO-", Matchs, "未找到奉为达摩")
-                            Range, Matchs = Find_in_windows_Matchs(Hwnd, "./pic/guild/育成列表框.png", 0.05, 0)
+                            Range, Matchs = find_match_in_window(Hwnd, "./pic/guild/育成列表框.png", 0.05, 0)
                             print("        INFO-", Matchs, "进入翻页区域")
-                            Move_to_range(Hwnd, Range)
-                            Scroll_print(Hwnd, -3)
+                            move_to_range(Hwnd, Range)
+                            scroll_wheel(Hwnd, -3)
                 else:
                     print("        STEP- vvvvv 跳转寄养任务")
                     current_state = "寄养任务"
 
             case "寄养任务":
-                Find = Find_Click_windows(Hwnd, "./pic/guild/寄养入口.png", 0.05, "检测到寄养空位", "已经有寄养")
+                Find = find_and_click_window(Hwnd, "./pic/guild/寄养入口.png", 0.05, "检测到寄养空位", "已经有寄养")
                 if Find:
                     # 四档优先级在 Jiyang 内部一趟扫完再统一裁决，
                     # 所以这里只调一次，不再按优先级逐个重扫全表。
@@ -472,19 +470,19 @@ def Yucheng(current_state, Hwnd, priority_cards=None):
 
                     if Finish:
                         print("        STEP- vvvvv 结束育成")
-                        Sleep_print(1)
-                        Esc_print(Hwnd)
-                        Sleep_print(1)
+                        wait_and_dismiss(1)
+                        press_esc(Hwnd)
+                        wait_and_dismiss(1)
                         return 1
                     else:
                         print("        STEP- vvvvv 跳转异常退出界面")
-                        Sleep_print(1)
+                        wait_and_dismiss(1)
                         return 0
                 else:
                     print("        STEP- vvvvv 结束育成")
-                    Sleep_print(1)
-                    Esc_print(Hwnd)
-                    Sleep_print(1)
+                    wait_and_dismiss(1)
+                    press_esc(Hwnd)
+                    wait_and_dismiss(1)
                     return 1
 
 
@@ -594,13 +592,13 @@ def Jiyang_read_panel(Hwnd):
     数字是滚动动画，点开后立刻截图会截到中间帧。所以读两次，
     两次一致才算数；不一致再等一帧，仍不一致就当作读不出。
     """
-    First = jiejie_read_yield(Screenshot_window(Hwnd))
-    Sleep_quiet(0.15)
-    Second = jiejie_read_yield(Screenshot_window(Hwnd))
+    First = jiejie_read_yield(screenshot_window(Hwnd))
+    sleep_quietly(0.15)
+    Second = jiejie_read_yield(screenshot_window(Hwnd))
     if First == Second:
         return First
-    Sleep_quiet(0.2)
-    Third = jiejie_read_yield(Screenshot_window(Hwnd))
+    sleep_quietly(0.2)
+    Third = jiejie_read_yield(screenshot_window(Hwnd))
     return Third if Third == Second else None
 
 
@@ -615,15 +613,15 @@ def Jiyang_after_scroll(Hwnd):
 
     :return: 滚动之后的整窗截图（调用方直接用它，不必再截一次）
     """
-    Sleep_quiet(JIEJIE_SCROLL_WAIT)
-    return Screenshot_window(Hwnd)
+    sleep_quietly(JIEJIE_SCROLL_WAIT)
+    return screenshot_window(Hwnd)
 
 
 def Jiyang_row_type(Img, row, priority_cards):
     """在原来那一行原地重新判一次卡面类型
 
     只裁这一行附近（外扩 `JIEJIE_RECHECK_MARGIN` 像素），四张模板一起送进
-    `Match_models_rows` 做行内裁决，与扫描时用的是同一把尺子。
+    `match_models_rows` 做行内裁决，与扫描时用的是同一把尺子。
     裁得窄有两个好处：一是快，二是不会把右侧详情面板里那张放大卡面
     也当成列表里的一行。
 
@@ -640,7 +638,7 @@ def Jiyang_row_type(Img, row, priority_cards):
 
     Models = [(card_name, card_pic) for card_name, card_pic in priority_cards]
     # 传 (X0, Y0)：这一帧是裁过的，调试截图要靠这个偏移知道它在整屏的哪里
-    Found = Match_models_rows(Img[Y0:Y1, X0:X1], Models, 0.05, max_matches=8,
+    Found = match_models_rows(Img[Y0:Y1, X0:X1], Models, 0.05, max_matches=8,
                               origin_offset=(X0, Y0))
     if not Found:
         return None
@@ -668,14 +666,14 @@ def Jiyang_click_row(Hwnd, row):
     上一张卡上，于是 `Jiyang_read_panel` 读到的是上一张卡的收益。
     第二次点击时重绘已经结束，一定点得中。
 
-    `Click` 内部自己会 `Move_to_range`，这里不必再移一次鼠标。
+    `click` 内部自己会 `move_to_range`，这里不必再移一次鼠标。
 
     扫描与回滚（`Jiyang_goto`）共用这一个原语：两条路径都会落空，
     而回滚落空的后果更重——它返回 True 之后紧接着就是点「进入结界」，
     把上一张卡的数字误认成目标行就等于寄养错卡。
     """
     for _ in range(JIEJIE_CLICK_TIMES):
-        Click(Hwnd, row, JIEJIE_CLICK_WAIT)
+        click(Hwnd, row, JIEJIE_CLICK_WAIT)
 
 
 def Jiyang_scan_list(Hwnd, priority_cards):
@@ -699,14 +697,14 @@ def Jiyang_scan_list(Hwnd, priority_cards):
     # 也不会变成死循环。与改动前的轮次上限一致。
     for screen in range(100):
         if Img is None:
-            Img = Screenshot_window(Hwnd)
+            Img = screenshot_window(Hwnd)
 
         Clicked_here = False
         Redone = 0
         # 复核发现这一屏的卡面在点开时还在变，就把这一屏重新识别一遍。
         # 正常情况下这里只会跑一轮。
         while True:
-            # 本屏四档一起找：同一帧上把四张模板一起送进 Match_models_rows，
+            # 本屏四档一起找：同一帧上把四张模板一起送进 match_models_rows，
             # 由它按行聚类、在行内比分数裁决类型。
             #
             # 为什么不能逐张模板各找各的：四张结界卡共用同一个金色托盘与同一排橙色星点，
@@ -720,7 +718,7 @@ def Jiyang_scan_list(Hwnd, priority_cards):
             Models = [(card_name, card_pic) for card_name, card_pic in priority_cards]
             Pic_of = {card_name: card_pic for card_name, card_pic in Models}
             Rows = []
-            for card_name, row, _score in Match_models_rows(Img, Models, 0.05, max_matches=8):
+            for card_name, row, _score in match_models_rows(Img, Models, 0.05, max_matches=8):
                 Rows.append((row[0][1], card_name, Pic_of[card_name], row))
 
             # 从上到下依次点，与人的阅读顺序一致，也避免上下反复跳
@@ -742,7 +740,7 @@ def Jiyang_scan_list(Hwnd, priority_cards):
                 # 滚轮翻页会让游戏重绘整列列表，同一行的结界卡可能被刷新成
                 # 另一种（太鼓 ↔ 斗鱼）；扫描用的那一帧若是重绘中间态，
                 # 类型就记错了。这里用点开之后的实时画面复核，比干等重绘更快。
-                Now = Jiyang_row_type(Screenshot_window(Hwnd), row, priority_cards)
+                Now = Jiyang_row_type(screenshot_window(Hwnd), row, priority_cards)
                 if Now != card_name:
                     if Redone < JIEJIE_RECHECK_TRIES:
                         print("        INFO- ----- 第 {n} 屏 {old} 复核成 {new}，这一屏重新识别".format(
@@ -800,7 +798,7 @@ def Jiyang_scan_list(Hwnd, priority_cards):
             # 这一屏还在刷，重新截一张再认一遍。重识别期间点过的行会重新匹配，
             # 但 Best / Fallback 里已经记下的结果不受影响（同分取后发现的）。
             Redone += 1
-            Img = Screenshot_window(Hwnd)
+            Img = screenshot_window(Hwnd)
 
         # 首选档位已经拿到封顶值，整表收工：它排在所有档位最前面，
         # 后面扫出什么都不可能比它更优先，继续往下翻纯属浪费。
@@ -815,7 +813,7 @@ def Jiyang_scan_list(Hwnd, priority_cards):
         # 到底判定：寄养列表末尾.png 命中的是「有头像但没有结界卡图」的空白格子，
         # 与有卡行的得分差一个数量级。必须放在处理完本屏候选之后：
         # 列表不满一屏时首页就露出空白格，若先判到底，第一屏的卡会被跳过。
-        End_hit = Match_models_in_image(Img, [("末尾", "./pic/guild/寄养列表末尾.png")], 0.001)
+        End_hit = match_models_in_image(Img, [("末尾", "./pic/guild/寄养列表末尾.png")], 0.001)
         if End_hit:
             print("        INFO-", End_hit[0][2], "已经到寄养列表末尾")
             break
@@ -828,11 +826,11 @@ def Jiyang_scan_list(Hwnd, priority_cards):
         # 的某处，或者停在点过的卡上但那一行已经滚出视窗）时，才把鼠标
         # 放回列表上。这既省掉一次匹配，也避免了「找不到列表就滚不动」。
         if not Clicked_here:
-            List_hit = Match_models_in_image(Img, [("列表", "./pic/guild/寄养列表.png")], 0.05)
+            List_hit = match_models_in_image(Img, [("列表", "./pic/guild/寄养列表.png")], 0.05)
             if List_hit:
-                Move_to_range(Hwnd, List_hit[0][1])
+                move_to_range(Hwnd, List_hit[0][1])
 
-        Scroll_print(Hwnd, -JIEJIE_SCROLL_STEP)
+        scroll_wheel(Hwnd, -JIEJIE_SCROLL_STEP)
         # 滚完只等一下滚轮生效，不等列表重绘：重绘慢时干等太拖时间。
         # 重绘途中若把某一行换了卡面，点开之后的原地复核会把它纠回来。
         # 交回来的那一帧就是下一屏要用的画面，不必再截一次。
@@ -879,21 +877,21 @@ def Jiyang_goto(Hwnd, Target, priority_cards=None):
         # 否则鼠标停在详情面板上，回滚是滚不动的。
         # 归位只需要做一次——滚动不会移动鼠标，只要第一下落在列表上，
         # 后面几轮就都还在列表上。
-        List_hit = Match_models_in_image(Screenshot_window(Hwnd),
+        List_hit = match_models_in_image(screenshot_window(Hwnd),
                                          [("列表", "./pic/guild/寄养列表.png")], 0.05)
         if List_hit:
-            Move_to_range(Hwnd, List_hit[0][1])
+            move_to_range(Hwnd, List_hit[0][1])
     for _ in range(Steps):
-        Scroll_print(Hwnd, JIEJIE_SCROLL_STEP)
-        Sleep_quiet(0.1)
+        scroll_wheel(Hwnd, JIEJIE_SCROLL_STEP)
+        sleep_quietly(0.1)
     if Steps:
         # 回滚也是滚动，同样会重绘。这里只等滚轮生效，落点对不对
         # 交给下面点开后的复核——与扫描时同一套判据。
         Img = Jiyang_after_scroll(Hwnd)
     else:
-        Img = Screenshot_window(Hwnd)
+        Img = screenshot_window(Hwnd)
 
-    Hits = Match_models_in_image_all(Img, Target["pic"], 0.05, 8)
+    Hits = match_models_in_image_all(Img, Target["pic"], 0.05, 8)
     if not Hits:
         Hits = [Target["row"]]
 
@@ -906,7 +904,7 @@ def Jiyang_goto(Hwnd, Target, priority_cards=None):
         # 点开之后先认一次类型，类型对不上就不必再读数字，
         # 继续试下一个候选行（不直接放弃：候选可能不止一行）。
         Models = list(priority_cards) if priority_cards else [(Target["name"], Target["pic"])]
-        Now = Jiyang_row_type(Screenshot_window(Hwnd), row, Models)
+        Now = Jiyang_row_type(screenshot_window(Hwnd), row, Models)
         if Now != Target["name"]:
             continue
         Value = Jiyang_read_panel(Hwnd)
@@ -932,37 +930,37 @@ def Jiyang_refresh(Hwnd):
 
     :return: True 表示两步都点到了
     """
-    if not Find_Click_windows(Hwnd, "./pic/guild/跨区.png", 0.05, "点击跨区", "点击跨区异常"):
+    if not find_and_click_window(Hwnd, "./pic/guild/跨区.png", 0.05, "点击跨区", "点击跨区异常"):
         return False
-    Sleep_quiet(2)
-    if not Find_Click_windows(Hwnd, "./pic/guild/好友.png", 0.05, "点击好友", "点击好友异常"):
+    sleep_quietly(2)
+    if not find_and_click_window(Hwnd, "./pic/guild/好友.png", 0.05, "点击好友", "点击好友异常"):
         return False
-    Sleep_quiet(1)
+    sleep_quietly(1)
     return True
 
 
 def Jiyang(current_state, Hwnd, priority_cards):
     print("        STEP- vvvvv 从{First_state}开始寄养任务".format(First_state=current_state))
     for step in range(30):
-        Sleep_print(1)
+        wait_and_dismiss(1)
         match current_state:
             case "结界界面":
                 for Wait in range(10):
-                    Find = Find_Click_windows(Hwnd, "./pic/guild/式神育成.png", 0.05, "检测到进入结界育成界面", "未检测到进入结界育成界面")
+                    Find = find_and_click_window(Hwnd, "./pic/guild/式神育成.png", 0.05, "检测到进入结界育成界面", "未检测到进入结界育成界面")
                     if Find:
                         print("        STEP- vvvvv 跳转育成界面")
                         current_state = "育成界面"
                         break
                     else:
                         print("        WAIT- wwwww 等待育成界面检测 已等待 {waittime} 秒".format(waittime=Wait + 1))
-                        Sleep_print(1)
+                        wait_and_dismiss(1)
                 if not Find:
                     print("        STEP- vvvvv 跳转异常退出界面")
-                    Sleep_print(1)
+                    wait_and_dismiss(1)
                     return 0
 
             case "育成界面":
-                Find = Find_Click_windows(Hwnd, "./pic/guild/寄养入口.png", 0.05, "检测到寄养空位", "已经有寄养")
+                Find = find_and_click_window(Hwnd, "./pic/guild/寄养入口.png", 0.05, "检测到寄养空位", "已经有寄养")
                 if Find:
                     print("        STEP- vvvvv 跳转寄养列表")
                     current_state = "寄养列表"
@@ -1003,39 +1001,39 @@ def Jiyang(current_state, Hwnd, priority_cards):
                         name=Selected["name"], value=Selected["value"]
                     )
                 )
-                if Find_Click_windows(Hwnd, "./pic/guild/进入结界.png", 0.05, "点击进入结界", "点击进入结界异常"):
-                    Sleep_print(2)
+                if find_and_click_window(Hwnd, "./pic/guild/进入结界.png", 0.05, "点击进入结界", "点击进入结界异常"):
+                    wait_and_dismiss(2)
                     print("        STEP- vvvvv 跳转寄养结界")
                     current_state = "寄养结界"
                 else:
                     print("        STEP- vvvvv 跳转异常退出界面")
-                    Sleep_print(1)
+                    wait_and_dismiss(1)
                     return 0
 
             case "寄养结界":
-                Find = Find_Click_windows(Hwnd, "./pic/guild/有寄养位.png", 0.05, "有寄养位", "结界已被占用")
+                Find = find_and_click_window(Hwnd, "./pic/guild/有寄养位.png", 0.05, "有寄养位", "结界已被占用")
                 if not Find:
-                    Esc_print(Hwnd)
-                    Sleep_print(0.5)
-                    Esc_print(Hwnd)
-                    Sleep_print(2)
+                    press_esc(Hwnd)
+                    wait_and_dismiss(0.5)
+                    press_esc(Hwnd)
+                    wait_and_dismiss(2)
                     return Jiyang("结界界面", Hwnd, priority_cards)
                 else:
                     # 进入素材列表
-                    if Find_Click_windows(Hwnd, "./pic/guild/全部.png", 0.05, "进入全部式神列表", "正处在素材列表中"):
-                        Sleep_print(0.5)
-                        Find_Click_windows(Hwnd, "./pic/guild/素材.png", 0.05, "选择素材列表", "选择素材列表异常")
+                    if find_and_click_window(Hwnd, "./pic/guild/全部.png", 0.05, "进入全部式神列表", "正处在素材列表中"):
+                        wait_and_dismiss(0.5)
+                        find_and_click_window(Hwnd, "./pic/guild/素材.png", 0.05, "选择素材列表", "选择素材列表异常")
 
                     for j in range(10):
-                        if not Find_Click_windows(Hwnd, "./pic/guild/奉为达摩.png", 0.07, "放上去一个奉为达摩", "未检测到达摩素材"):
-                            Range, Matchs = Find_in_windows_Matchs(Hwnd, "./pic/guild/育成列表框.png", 0.05, 0)
+                        if not find_and_click_window(Hwnd, "./pic/guild/奉为达摩.png", 0.07, "放上去一个奉为达摩", "未检测到达摩素材"):
+                            Range, Matchs = find_match_in_window(Hwnd, "./pic/guild/育成列表框.png", 0.05, 0)
                             print("        INFO-", Matchs, "进入翻页区域")
-                            Move_to_range(Hwnd, Range)
-                            Scroll_print(Hwnd, -3)
+                            move_to_range(Hwnd, Range)
+                            scroll_wheel(Hwnd, -3)
                         else:
-                            Find_Click_windows(Hwnd, "./pic/guild/确定.png", 0.05, "点击确定", "点击确定异常")
-                            Esc_print(Hwnd)
-                            Sleep_print(2)
-                            Esc_print(Hwnd)
-                            Sleep_print(2)
+                            find_and_click_window(Hwnd, "./pic/guild/确定.png", 0.05, "点击确定", "点击确定异常")
+                            press_esc(Hwnd)
+                            wait_and_dismiss(2)
+                            press_esc(Hwnd)
+                            wait_and_dismiss(2)
                             return Jiyang("结界界面", Hwnd, priority_cards)

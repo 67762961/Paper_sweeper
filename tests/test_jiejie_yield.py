@@ -17,7 +17,7 @@ import cv2
 import numpy as np
 import pytest
 
-import Lib
+from libs import Basic_Lib, Device_Lib
 
 
 # ---------------------------------------------------------------- 拼图工具
@@ -32,17 +32,17 @@ PLUS_W = 19          # `+` 号宽度，宽/高≈0.90，必须被过滤掉
 
 @pytest.fixture(autouse=True)
 def _reset_caches():
-    Lib.clear_template_cache()
-    Lib.clear_digit_cache()
+    Basic_Lib.clear_template_cache()
+    Basic_Lib.clear_digit_cache()
     yield
-    Lib.clear_template_cache()
-    Lib.clear_digit_cache()
+    Basic_Lib.clear_template_cache()
+    Basic_Lib.clear_digit_cache()
 
 
 def _digit_image(digit):
     """取原型灰度图（32x28，0~1），裁成只有笔画的最小外接块"""
-    Lib._digit_prototypes()      # 先载入，保证缓存里有
-    proto = Lib._DIGIT_PROTOTYPES[digit]
+    Basic_Lib._digit_prototypes()      # 先载入，保证缓存里有
+    proto = Basic_Lib._DIGIT_PROTOTYPES[digit]
     # 原型是平均后的灰度画布，笔画处接近 1；阈值取 0.4 保住细笔画（比如 1）
     ink = (proto > 0.4).astype(np.uint8) * 255
     cols = np.nonzero(ink.any(axis=0))[0]
@@ -98,27 +98,27 @@ def _make_panel(exp_value, yield_value, width=600, height=400):
 def test_reads_yield_from_last_line():
     """两行数字时读下面那行，不能把式神经验当成收益"""
     panel = _make_panel(exp_value=23520, yield_value=118)
-    assert Lib.jiejie_read_yield(panel) == 118
+    assert Device_Lib.jiejie_read_yield(panel) == 118
 
 
 @pytest.mark.parametrize("value", [42, 50, 59, 67, 76, 118, 134, 151])
 def test_reads_each_known_yield_value(value):
     """收益表里出现过的值都要能读出来（含四星太鼓的 42、四星斗鱼的 50）"""
     panel = _make_panel(exp_value=23520, yield_value=value)
-    assert Lib.jiejie_read_yield(panel) == value
+    assert Device_Lib.jiejie_read_yield(panel) == value
 
 
 @pytest.mark.parametrize("value", [10, 99, 100, 202, 999])
 def test_reads_arbitrary_values(value):
     """逐位识别对任意数值成立，不依赖「预先知道的 7 个值」"""
     panel = _make_panel(exp_value=6720, yield_value=value)
-    assert Lib.jiejie_read_yield(panel) == value
+    assert Device_Lib.jiejie_read_yield(panel) == value
 
 
 def test_long_experience_number_does_not_leak():
     """式神经验是 5 位数，不能被当成收益读出来"""
     panel = _make_panel(exp_value=13440, yield_value=42)
-    assert Lib.jiejie_read_yield(panel) == 42
+    assert Device_Lib.jiejie_read_yield(panel) == 42
 
 
 # ------------------------------------------------------------ 认不出时
@@ -127,14 +127,14 @@ def test_long_experience_number_does_not_leak():
 def test_blank_image_returns_none():
     """空白画面没有任何字形，必须返回 None 而不是 0"""
     blank = np.full((400, 600, 3), (182, 192, 200), dtype=np.uint8)
-    assert Lib.jiejie_read_yield(blank) is None
+    assert Device_Lib.jiejie_read_yield(blank) is None
 
 
 def test_single_line_returns_none():
     """只有一行数字时结构不对，返回 None（宁可漏也不猜）"""
     canvas = np.full((400, 600, 3), (182, 192, 200), dtype=np.uint8)
     _draw_digits(canvas, 250, 560, "118")
-    assert Lib.jiejie_read_yield(canvas) is None
+    assert Device_Lib.jiejie_read_yield(canvas) is None
 
 
 def test_unknown_glyph_returns_none():
@@ -143,13 +143,13 @@ def test_unknown_glyph_returns_none():
     # 把收益行的最后一个数字涂成一个方块（既不像 0~9 任何一个）
     h, w = panel.shape[0:2]
     panel[h - 120:h - 120 + GLYPH_H, w - 60:w - 40] = 60
-    assert Lib.jiejie_read_yield(panel) is None
+    assert Device_Lib.jiejie_read_yield(panel) is None
 
 
 def test_box_out_of_range_returns_none():
     """裁剪区落在画面外时不抛异常，返回 None"""
     panel = _make_panel(exp_value=23520, yield_value=118)
-    assert Lib.jiejie_read_yield(panel, Box=(5000, 5000, 100, 100)) is None
+    assert Device_Lib.jiejie_read_yield(panel, box=(5000, 5000, 100, 100)) is None
 
 
 # ------------------------------------------------------- 右对齐与切段
@@ -164,18 +164,18 @@ def test_rightmost_run_skips_left_fragments():
         (152, 100, 9, 24, np.ones((24, 9), bool)),      # 1
         (166, 100, 15, 25, np.ones((25, 15), bool)),    # 8
     ]
-    run = Lib._digit_rightmost_run(line)
+    run = Basic_Lib._digit_rightmost_run(line)
     assert [g[0] for g in run] == [140, 152, 166], "必须只取最右边连续那段"
 
 
 def test_rightmost_run_returns_empty_for_single_glyph():
     """只有一个字形时不算数字段（可能是标点或 `+` 的残片）"""
     line = [(100, 100, 15, 25, np.ones((25, 15), bool))]
-    assert Lib._digit_rightmost_run(line) == []
+    assert Basic_Lib._digit_rightmost_run(line) == []
 
 
 def test_rightmost_run_returns_empty_for_empty_line():
-    assert Lib._digit_rightmost_run([]) == []
+    assert Basic_Lib._digit_rightmost_run([]) == []
 
 
 # ------------------------------------------------------------- 模板缓存
@@ -183,7 +183,7 @@ def test_rightmost_run_returns_empty_for_empty_line():
 
 def test_prototypes_cover_all_ten_digits():
     """0~9 必须齐全，缺一个就会把那个数字读成别的"""
-    protos = Lib._digit_prototypes()
+    protos = Basic_Lib._digit_prototypes()
     assert sorted(protos) == list(range(10))
     for digit, canvas in protos.items():
         assert canvas.shape == (32, 28), f"{digit} 的画布尺寸不对"
@@ -191,6 +191,6 @@ def test_prototypes_cover_all_ten_digits():
 
 def test_digit_pics_are_literal_paths():
     """10 条路径必须是字面量，否则 check_pics.py 会把目录整体豁免"""
-    for digit, path in Lib.JIEJIE_DIGIT_PICS.items():
+    for digit, path in Basic_Lib.JIEJIE_DIGIT_PICS.items():
         assert isinstance(path, str) and "{" not in path
         assert path == f"./pic/guild/收益数字{digit}.png"

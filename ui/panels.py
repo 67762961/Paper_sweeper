@@ -28,7 +28,7 @@ from qfluentwidgets import (
 )
 from qfluentwidgets.common import setCustomStyleSheet
 
-from main import TASK_REGISTRY, entry_done_today, latest_completion, read_completions, read_task_switches
+from app.main import TASK_REGISTRY, entry_done_today, latest_completion, read_completions, read_task_switches
 from . import prefs as ui_prefs
 from . import theme
 from .widgets import TaskRow, ToggleSwitch

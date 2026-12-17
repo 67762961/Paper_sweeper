@@ -282,7 +282,7 @@ def test_睡眠失败时给出明确提示(monkeypatch):
         "error",
         lambda title, content, **kwargs: bars.append((title, content)),
     )
-    monkeypatch.setattr(window_module.Lib, "power_action", lambda action: False)
+    monkeypatch.setattr(window_module.Basic_Lib, "power_action", lambda action: False)
 
     fake = FakeWindow()
     fake._sleep_system = window_module.MainWindow._sleep_system.__get__(fake)
@@ -302,7 +302,7 @@ def test_睡眠成功时不报错(monkeypatch):
         "error",
         lambda title, content, **kwargs: bars.append(title),
     )
-    monkeypatch.setattr(window_module.Lib, "power_action", lambda action: True)
+    monkeypatch.setattr(window_module.Basic_Lib, "power_action", lambda action: True)
 
     fake = FakeWindow()
     fake._sleep_system = window_module.MainWindow._sleep_system.__get__(fake)
@@ -393,7 +393,7 @@ def test_电源动作失败时提示用对应名字(monkeypatch):
         "error",
         lambda title, content, **kwargs: bars.append(title),
     )
-    monkeypatch.setattr(window_module.Lib, "power_action", lambda action: False)
+    monkeypatch.setattr(window_module.Basic_Lib, "power_action", lambda action: False)
 
     fake = FakeWindow()
     fake._sleep_system = window_module.MainWindow._sleep_system.__get__(fake)

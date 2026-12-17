@@ -18,7 +18,7 @@ from qfluentwidgets import (
     SubtitleLabel,
 )
 
-import Lib
+from libs import Task_Lib
 
 from . import jiejie_settings as js
 from . import theme
@@ -138,7 +138,7 @@ class _AccountCard(QWidget):
     def _on_priority_changed(self):
         """任一级变化后：归一化 → 回填四个下拉 → 重算每级的可选项
 
-        归一化与任务层共用 ``Lib.normalize_jiejie_priority``：先出现者保留，
+        归一化与任务层共用 ``Task_Lib.normalize_jiejie_priority``：先出现者保留，
         撞车的那个让位给池中第一个空闲值。界面与运行时的规则完全一致，
         所以「界面上能摆出来的」必然「程序能接受」。
         """
@@ -147,7 +147,7 @@ class _AccountCard(QWidget):
         self._syncing = True
         try:
             current = [combo.currentText() for combo in self.priority_combos]
-            normalized = Lib.normalize_jiejie_priority(current, self._warnings)
+            normalized = Task_Lib.normalize_jiejie_priority(current, self._warnings)
             for combo, value in zip(self.priority_combos, normalized):
                 if combo.currentText() != value:
                     combo.setCurrentText(value)

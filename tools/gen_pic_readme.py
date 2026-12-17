@@ -10,9 +10,10 @@ import collections
 
 PROJ = r"D:\WORKS\Python\Paper_sweeper"
 PIC = os.path.join(PROJ, "pic")
-FILES = ["Lib.py", "Task_SignIn.py", "Task_Fengmo.py", "Task_Digui.py",
-         "Task_Jiejieyangcheng.py", "Task_JiejieFight.py",
-         "Task_Shouliezhan.py", "Task_Thirty.py"]
+FILES = ["libs/Basic_Lib.py", "libs/Device_Lib.py", "libs/Step_Lib.py", "libs/Task_Lib.py",
+         "app/Task_SignIn.py", "app/Task_Fengmo.py", "app/Task_Digui.py",
+         "app/Task_Jiejieyangcheng.py", "app/Task_JiejieFight.py",
+         "app/Task_Shouliezhan.py", "app/Task_Thirty.py"]
 
 # 目录说明
 DIR_DESC = {
@@ -25,7 +26,7 @@ DIR_DESC = {
     "fengmo": "逢魔之时",
     "hunt": "狩猎战：麒麟、阴界之门",
     "thirty": "寮三十：御魂协作刷本与真蛇",
-    "team": "编队：预设编组与编队（部分由 Team_Preset 动态拼接）",
+    "team": "编队：预设编组与编队（部分由 team_preset 动态拼接）",
 }
 
 # 目录排序
@@ -138,7 +139,8 @@ def collect_refs():
     refs = collections.defaultdict(set)
     for f in FILES:
         src = open(os.path.join(PROJ, f), encoding="utf-8").read()
-        mod = os.path.splitext(f)[0]
+        # 只取文件名：FILES 是包内相对路径（libs/Step_Lib.py），索引里只显示模块名
+        mod = os.path.splitext(os.path.basename(f))[0]
         for m in re.finditer(r'"(\./pic/[^"]+)"', src):
             refs[m.group(1)].add(mod)
     return refs
@@ -196,9 +198,9 @@ def main():
     lines.append("")
     lines.append("- **新增图片**：放进对应业务目录，文件名用中文；在代码里引用后运行 `python tools/check_pics.py`。")
     lines.append("- **改名/移动**：用 `git mv` 保留历史，同步修改代码引用，再跑 `check_pics.py`。")
-    lines.append("- **动态拼接**：`team/` 目录下的编队图由 `Lib.Team_Preset()` 用 f-string 拼接，")
+    lines.append("- **动态拼接**：`team/` 目录下的编队图由 `Step_Lib.team_preset()` 用 f-string 拼接，")
     lines.append("  路径形如 `./pic/team/{Preset_name}.png`，`check_pics.py` 会跳过该目录的死图判定。")
-    lines.append("- **中文文件名**：读取走 `Lib.Img_read_ch()`（`np.frombuffer` + `cv2.imdecode`），支持任意编码路径。")
+    lines.append("- **中文文件名**：读取走 `Basic_Lib.read_image()`（`np.frombuffer` + `cv2.imdecode`），支持任意编码路径。")
     lines.append("")
 
     out = os.path.join(PIC, "README.md")

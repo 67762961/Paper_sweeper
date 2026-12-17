@@ -297,7 +297,7 @@ def test_副本保持单行flow(tmp_config_dir):
 
 
 def test_引号保持(tmp_config_dir):
-    """Lib.read_config 不带 preserve_quotes，引号会丢；本模块必须自己保住"""
+    """Basic_Lib.read_config 不带 preserve_quotes，引号会丢；本模块必须自己保住"""
     _write_setting()
 
     ts.save_thirty_settings("slaves", "master", ["魂虚"] * 7, [30] * 7)
@@ -319,7 +319,7 @@ def test_注释保持(tmp_config_dir):
 
 
 def test_长命令不被折行(tmp_config_dir):
-    """Lib.write_config 不设 width（默认 80），会把启动命令折成两行"""
+    """Basic_Lib.write_config 不设 width（默认 80），会把启动命令折成两行"""
     _write_setting()
 
     ts.save_thirty_settings("master", "slaves", ["魂虚"] * 7, [30] * 7)

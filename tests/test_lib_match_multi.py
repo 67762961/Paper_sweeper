@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""一帧多用原语：Screenshot_window / Match_models_in_image / 画面指纹。
+"""一帧多用原语：screenshot_window / match_models_in_image / 画面指纹。
 
 这三个原语是为了把「识别几次就截几次图」拆成「截一次、用多次」，
 所以测试的重点不是「模板匹配准不准」（那是 cv2 的事），而是：
@@ -16,7 +16,7 @@ import cv2
 import numpy as np
 import pytest
 
-import Lib
+from libs import Basic_Lib
 
 
 # ---------------------------------------------------------------- 合成图工具
@@ -37,7 +37,7 @@ def _crop(scene, x, y, w, h):
 
 
 def _write_template(tmp_path, name, patch):
-    """把模板写到临时目录。项目里 Img_read_ch 走 imdecode，能读中文路径"""
+    """把模板写到临时目录。项目里 read_image 走 imdecode，能读中文路径"""
     path = tmp_path / name
     ok, buf = cv2.imencode(".png", patch)
     assert ok
@@ -53,12 +53,12 @@ def scene():
 @pytest.fixture(autouse=True)
 def _reset_template_cache():
     """每个用例前后都清缓存，避免用例之间互相影响"""
-    Lib.clear_template_cache()
+    Basic_Lib.clear_template_cache()
     yield
-    Lib.clear_template_cache()
+    Basic_Lib.clear_template_cache()
 
 
-# ---------------------------------------------------- Match_models_in_image
+# ---------------------------------------------------- match_models_in_image
 
 
 def test_multi_match_finds_each_template(tmp_path, scene):
@@ -66,7 +66,7 @@ def test_multi_match_finds_each_template(tmp_path, scene):
     a = _write_template(tmp_path, "a.png", _crop(scene, 40, 50, 50, 40))
     b = _write_template(tmp_path, "b.png", _crop(scene, 150, 120, 50, 40))
 
-    results = Lib.Match_models_in_image(scene, [("A", a), ("B", b)], 0.05)
+    results = Basic_Lib.match_models_in_image(scene, [("A", a), ("B", b)], 0.05)
 
     assert [r[0] for r in results] == ["A", "B"]
     by_name = {r[0]: r for r in results}
@@ -75,16 +75,18 @@ def test_multi_match_finds_each_template(tmp_path, scene):
 
 
 def test_multi_match_matches_single_match(tmp_path, scene):
-    """拆开之后的结果必须和原来的 Match_model 逐字段一致"""
+    """拆开之后的结果必须和原来的 match_model 逐字段一致"""
     path = _write_template(tmp_path, "a.png", _crop(scene, 40, 50, 50, 40))
 
-    alone, alone_score = Lib.Match_model(scene, path, 0.05, 0)
-    multi = Lib.Match_models_in_image(scene, [("A", path)], 0.05)
+    alone, alone_score = Basic_Lib.match_model(scene, path, 0.05, 0)
+    multi = Basic_Lib.match_models_in_image(scene, [("A", path)], 0.05)
 
     assert len(multi) == 1
     _name, box, score = multi[0]
     assert box == alone
     assert score == alone_score
+    assert isinstance(alone_score, float), "match_model 的得分必须是 float"
+    assert isinstance(score, float), "match_models_in_image 的得分必须是 float"
 
 
 def test_multi_match_sorted_by_score(tmp_path, scene):
@@ -94,29 +96,29 @@ def test_multi_match_sorted_by_score(tmp_path, scene):
     noisy = np.clip(noisy + 12, 0, 255).astype(np.uint8)
     near = _write_template(tmp_path, "near.png", noisy)
 
-    results = Lib.Match_models_in_image(scene, [("near", near), ("exact", exact)], 0.5)
+    results = Basic_Lib.match_models_in_image(scene, [("near", near), ("exact", exact)], 0.5)
 
     assert [r[0] for r in results][0] == "exact", "完全一致的那张必须排在前面"
-    scores = [float(r[2]) for r in results]
+    scores = [r[2] for r in results]
     assert scores == sorted(scores)
 
 
 def test_multi_match_threshold_is_inclusive_like_match_model(tmp_path, scene):
-    """阈值语义与 Match_model 一致：得分大于阈值才算失败"""
+    """阈值语义与 match_model 一致：得分大于阈值才算失败"""
     path = _write_template(tmp_path, "a.png", _crop(scene, 40, 50, 50, 40))
 
     # 阈值 0 时，只有逐像素完全相同的才可能通过（合成图里正是这种情况）
-    hit = Lib.Match_models_in_image(scene, [("A", path)], 0.0)
+    hit = Basic_Lib.match_models_in_image(scene, [("A", path)], 0.0)
     assert len(hit) == 1
 
     # 阈值给负值必然全部落空，用来确认「过滤」真的生效而不是永远返回
-    miss = Lib.Match_models_in_image(scene, [("A", path)], -1.0)
+    miss = Basic_Lib.match_models_in_image(scene, [("A", path)], -1.0)
     assert miss == []
 
 
 def test_multi_match_empty_models(scene):
     """空模板列表返回空结果，不抛异常"""
-    assert Lib.Match_models_in_image(scene, [], 0.05) == []
+    assert Basic_Lib.match_models_in_image(scene, [], 0.05) == []
 
 
 def test_multi_match_skips_template_larger_than_image(tmp_path):
@@ -125,18 +127,18 @@ def test_multi_match_skips_template_larger_than_image(tmp_path):
     path = _write_template(tmp_path, "big.png", big)
     small_scene = np.zeros((40, 40, 3), dtype=np.uint8)
 
-    assert Lib.Match_models_in_image(small_scene, [("big", path)], 0.9) == []
+    assert Basic_Lib.match_models_in_image(small_scene, [("big", path)], 0.9) == []
 
 
 def test_multi_match_raises_on_missing_template(scene, tmp_path):
     """模板文件不存在时明确报错，而不是静默当成未命中
 
-    Img_read_ch 用 open() 读文件，文件不存在时抛的是 FileNotFoundError；
+    read_image 用 open() 读文件，文件不存在时抛的是 FileNotFoundError；
     它对「解不出来」返回 None，那一路才由这里补成 ValueError。
     """
     missing = str(tmp_path / "nope.png")
     with pytest.raises((ValueError, FileNotFoundError)):
-        Lib.Match_models_in_image(scene, [("X", missing)], 0.05)
+        Basic_Lib.match_models_in_image(scene, [("X", missing)], 0.05)
 
 
 # ------------------------------------------------------------ 模板缓存
@@ -147,16 +149,16 @@ def test_template_cache_reuses_decoded_image(tmp_path, scene, monkeypatch):
     path = _write_template(tmp_path, "a.png", _crop(scene, 40, 50, 50, 40))
 
     calls = []
-    original = Lib.Img_read_ch
+    original = Basic_Lib.read_image
 
     def counting_read(p):
         calls.append(p)
         return original(p)
 
-    monkeypatch.setattr(Lib, "Img_read_ch", counting_read)
+    monkeypatch.setattr(Basic_Lib, "read_image", counting_read)
 
-    Lib.Match_models_in_image(scene, [("A", path)], 0.05)
-    Lib.Match_models_in_image(scene, [("A", path)], 0.05)
+    Basic_Lib.match_models_in_image(scene, [("A", path)], 0.05)
+    Basic_Lib.match_models_in_image(scene, [("A", path)], 0.05)
 
     assert calls == [path], "第二次必须命中缓存"
 
@@ -164,20 +166,20 @@ def test_template_cache_reuses_decoded_image(tmp_path, scene, monkeypatch):
 def test_template_cache_invalidates_when_file_changes(tmp_path, scene, monkeypatch):
     """模板图被替换后必须重新读，不能继续用旧图"""
     path = _write_template(tmp_path, "a.png", _crop(scene, 40, 50, 50, 40))
-    Lib.Match_models_in_image(scene, [("A", path)], 0.05)
+    Basic_Lib.match_models_in_image(scene, [("A", path)], 0.05)
 
     calls = []
-    original = Lib.Img_read_ch
+    original = Basic_Lib.read_image
 
     def counting_read(p):
         calls.append(p)
         return original(p)
 
-    monkeypatch.setattr(Lib, "Img_read_ch", counting_read)
+    monkeypatch.setattr(Basic_Lib, "read_image", counting_read)
 
     # 改写文件：内容不同，mtime 与大小都可能变
     _write_template(tmp_path, "a.png", _crop(scene, 150, 120, 50, 40))
-    Lib.Match_models_in_image(scene, [("A", path)], 0.05)
+    Basic_Lib.match_models_in_image(scene, [("A", path)], 0.05)
 
     assert calls == [path], "文件变了就必须重新解码"
 
@@ -185,23 +187,23 @@ def test_template_cache_invalidates_when_file_changes(tmp_path, scene, monkeypat
 def test_clear_template_cache_forces_reread(tmp_path, scene, monkeypatch):
     """clear_template_cache 之后必然重新解码"""
     path = _write_template(tmp_path, "a.png", _crop(scene, 40, 50, 50, 40))
-    Lib.Match_models_in_image(scene, [("A", path)], 0.05)
+    Basic_Lib.match_models_in_image(scene, [("A", path)], 0.05)
 
-    Lib.clear_template_cache()
+    Basic_Lib.clear_template_cache()
     calls = []
-    original = Lib.Img_read_ch
+    original = Basic_Lib.read_image
 
     def counting_read(p):
         calls.append(p)
         return original(p)
 
-    monkeypatch.setattr(Lib, "Img_read_ch", counting_read)
-    Lib.Match_models_in_image(scene, [("A", path)], 0.05)
+    monkeypatch.setattr(Basic_Lib, "read_image", counting_read)
+    Basic_Lib.match_models_in_image(scene, [("A", path)], 0.05)
 
     assert calls == [path]
 
 
-# ------------------------------------------------- Match_models_in_image_all
+# ------------------------------------------------- match_models_in_image_all
 
 
 def _make_list_scene(rows):
@@ -217,11 +219,11 @@ def _make_list_scene(rows):
 
 
 def test_multi_all_finds_every_row(tmp_path):
-    """一屏四行同款卡面时，必须四行全都找出来（Match_models_in_image 只给一行）"""
+    """一屏四行同款卡面时，必须四行全都找出来（match_models_in_image 只给一行）"""
     scene, patch = _make_list_scene([20, 120, 220, 320])
     path = _write_template(tmp_path, "card.png", patch)
 
-    boxes = Lib.Match_models_in_image_all(scene, path, 0.05, max_matches=8)
+    boxes = Basic_Lib.match_models_in_image_all(scene, path, 0.05, max_matches=8)
 
     assert len(boxes) == 4
     assert [b[0][1] for b in boxes] == [20, 120, 220, 320], "按从上到下排序"
@@ -232,7 +234,7 @@ def test_multi_all_respects_max_matches(tmp_path):
     scene, patch = _make_list_scene([20, 120, 220, 320])
     path = _write_template(tmp_path, "card.png", patch)
 
-    boxes = Lib.Match_models_in_image_all(scene, path, 0.05, max_matches=2)
+    boxes = Basic_Lib.match_models_in_image_all(scene, path, 0.05, max_matches=2)
 
     assert len(boxes) == 2
 
@@ -242,7 +244,7 @@ def test_multi_all_does_not_repeat_same_row(tmp_path):
     scene, patch = _make_list_scene([20, 120])
     path = _write_template(tmp_path, "card.png", patch)
 
-    boxes = Lib.Match_models_in_image_all(scene, path, 0.05, max_matches=8)
+    boxes = Basic_Lib.match_models_in_image_all(scene, path, 0.05, max_matches=8)
 
     assert len(boxes) == 2
     assert len({tuple(b[0]) for b in boxes}) == 2
@@ -254,7 +256,7 @@ def test_multi_all_returns_empty_when_absent(tmp_path):
     other = np.full((60, 80, 3), 255, dtype=np.uint8)
     path = _write_template(tmp_path, "other.png", other)
 
-    assert Lib.Match_models_in_image_all(scene, path, 0.05) == []
+    assert Basic_Lib.match_models_in_image_all(scene, path, 0.05) == []
 
 
 def test_multi_all_skips_template_larger_than_image(tmp_path):
@@ -262,7 +264,7 @@ def test_multi_all_skips_template_larger_than_image(tmp_path):
     big = np.zeros((80, 80, 3), dtype=np.uint8)
     path = _write_template(tmp_path, "big.png", big)
 
-    assert Lib.Match_models_in_image_all(np.zeros((40, 40, 3), dtype=np.uint8), path, 0.05) == []
+    assert Basic_Lib.match_models_in_image_all(np.zeros((40, 40, 3), dtype=np.uint8), path, 0.05) == []
 
 
 def test_multi_all_does_not_modify_input(tmp_path):
@@ -271,12 +273,12 @@ def test_multi_all_does_not_modify_input(tmp_path):
     path = _write_template(tmp_path, "card.png", patch)
     before = scene.copy()
 
-    Lib.Match_models_in_image_all(scene, path, 0.05)
+    Basic_Lib.match_models_in_image_all(scene, path, 0.05)
 
     assert np.array_equal(scene, before), "调用方的图必须原样"
 
 
-# ------------------------------------------------------------ Match_models_rows
+# ------------------------------------------------------------ match_models_rows
 
 
 def _make_card_patch(seed, color):
@@ -322,7 +324,7 @@ def test_rows_picks_best_template_per_row(tmp_path):
     """
     scene, path_a, path_b, path_near = _make_two_card_scene(tmp_path)
 
-    rows = Lib.Match_models_rows(
+    rows = Basic_Lib.match_models_rows(
         scene, [("真A", path_a), ("近A", path_near), ("真B", path_b)], 0.05, max_matches=8
     )
 
@@ -334,24 +336,24 @@ def test_rows_sorted_top_to_bottom(tmp_path):
     """结果按纵向排序：调用方按人的阅读顺序从上往下点"""
     scene, path_a, path_b, _near = _make_two_card_scene(tmp_path)
 
-    rows = Lib.Match_models_rows(scene, [("真B", path_b), ("真A", path_a)], 0.05)
+    rows = Basic_Lib.match_models_rows(scene, [("真B", path_b), ("真A", path_a)], 0.05)
 
     ys = [r[1][0][1] for r in rows]
     assert ys == sorted(ys)
 
 
 def test_rows_returns_named_boxes(tmp_path):
-    """返回值的形状要能直接喂给 Move_to_range / Click"""
+    """返回值的形状要能直接喂给 move_to_range / click"""
     scene, path_a, _path_b, _near = _make_two_card_scene(tmp_path)
 
-    rows = Lib.Match_models_rows(scene, [("真A", path_a)], 0.05)
+    rows = Basic_Lib.match_models_rows(scene, [("真A", path_a)], 0.05)
 
     assert len(rows) == 1
     name, box, score = rows[0]
     assert name == "真A"
     assert len(box) == 2 and len(box[0]) == 2 and len(box[1]) == 2
     assert box[0][0] < box[1][0] and box[0][1] < box[1][1]
-    assert isinstance(score, str)
+    assert isinstance(score, float)
 
 
 def test_rows_drops_row_when_winner_too_weak(tmp_path):
@@ -363,9 +365,9 @@ def test_rows_drops_row_when_winner_too_weak(tmp_path):
     scene, _path_a, _path_b, path_near = _make_two_card_scene(tmp_path)
 
     # 近似模板在默认阈值下能命中（分数约 0.02）
-    assert len(Lib.Match_models_rows(scene, [("近A", path_near)], 0.05)) == 1
+    assert len(Basic_Lib.match_models_rows(scene, [("近A", path_near)], 0.05)) == 1
     # 阈值收到比它更严时，这一行就不该算命中
-    assert Lib.Match_models_rows(scene, [("近A", path_near)], 0.001) == []
+    assert Basic_Lib.match_models_rows(scene, [("近A", path_near)], 0.001) == []
 
 
 def test_rows_returns_empty_when_absent(tmp_path):
@@ -374,7 +376,7 @@ def test_rows_returns_empty_when_absent(tmp_path):
     blank = np.full((70, 90, 3), 255, dtype=np.uint8)
     other = _write_template(tmp_path, "other.png", blank)
 
-    assert Lib.Match_models_rows(scene, [("别的", other)], 0.05) == []
+    assert Basic_Lib.match_models_rows(scene, [("别的", other)], 0.05) == []
 
 
 def test_rows_skips_template_larger_than_image(tmp_path):
@@ -382,7 +384,7 @@ def test_rows_skips_template_larger_than_image(tmp_path):
     big = np.zeros((500, 500, 3), dtype=np.uint8)
     path = _write_template(tmp_path, "big.png", big)
 
-    assert Lib.Match_models_rows(np.zeros((40, 40, 3), dtype=np.uint8), [("大", path)], 0.05) == []
+    assert Basic_Lib.match_models_rows(np.zeros((40, 40, 3), dtype=np.uint8), [("大", path)], 0.05) == []
 
 
 def test_rows_does_not_modify_input(tmp_path):
@@ -390,7 +392,7 @@ def test_rows_does_not_modify_input(tmp_path):
     scene, path_a, path_b, _near = _make_two_card_scene(tmp_path)
     before = scene.copy()
 
-    Lib.Match_models_rows(scene, [("真A", path_a), ("真B", path_b)], 0.05)
+    Basic_Lib.match_models_rows(scene, [("真A", path_a), ("真B", path_b)], 0.05)
 
     assert np.array_equal(scene, before), "调用方的图必须原样"
 
@@ -399,7 +401,7 @@ def test_rows_handles_empty_models(tmp_path):
     """一张模板都不给时返回空列表"""
     scene, _a, _b, _near = _make_two_card_scene(tmp_path)
 
-    assert Lib.Match_models_rows(scene, [], 0.05) == []
+    assert Basic_Lib.match_models_rows(scene, [], 0.05) == []
 
 
 # ------------------------------------------------------- 画面指纹
@@ -407,17 +409,17 @@ def test_rows_handles_empty_models(tmp_path):
 
 def test_fingerprint_shape(scene):
     """指纹尺寸要稳定，才能每屏都算一次"""
-    fp = Lib.Image_fingerprint(scene)
+    fp = Basic_Lib.image_fingerprint(scene)
     assert fp.shape == (18, 32)
 
-    fp2 = Lib.Image_fingerprint(scene, size=(16, 9))
+    fp2 = Basic_Lib.image_fingerprint(scene, size=(16, 9))
     assert fp2.shape == (9, 16)
 
 
 def test_fingerprint_stable_for_same_image(scene):
     """同一帧算两次，差必须为 0"""
-    assert Lib.Fingerprint_diff(Lib.Image_fingerprint(scene), Lib.Image_fingerprint(scene)) == 0.0
-    assert Lib.Fingerprint_same(Lib.Image_fingerprint(scene), Lib.Image_fingerprint(scene))
+    assert Basic_Lib.fingerprint_diff(Basic_Lib.image_fingerprint(scene), Basic_Lib.image_fingerprint(scene)) == 0.0
+    assert Basic_Lib.fingerprint_same(Basic_Lib.image_fingerprint(scene), Basic_Lib.image_fingerprint(scene))
 
 
 def test_fingerprint_tolerates_compression_noise(scene):
@@ -425,40 +427,40 @@ def test_fingerprint_tolerates_compression_noise(scene):
     rng = np.random.default_rng(7)
     noisy = np.clip(scene.astype(np.int16) + rng.integers(-3, 4, scene.shape), 0, 255).astype(np.uint8)
 
-    fp_a = Lib.Image_fingerprint(scene)
-    fp_b = Lib.Image_fingerprint(noisy)
+    fp_a = Basic_Lib.image_fingerprint(scene)
+    fp_b = Basic_Lib.image_fingerprint(noisy)
 
-    diff = Lib.Fingerprint_diff(fp_a, fp_b)
+    diff = Basic_Lib.fingerprint_diff(fp_a, fp_b)
     assert diff < 3.0, f"噪声后的平均差 {diff} 应该远小于容差"
-    assert Lib.Fingerprint_same(fp_a, fp_b)
+    assert Basic_Lib.fingerprint_same(fp_a, fp_b)
 
 
 def test_fingerprint_detects_scroll(scene):
     """内容真的滚动了，必须判成「变了」——这是「还没到底」的判据"""
     scrolled = np.roll(scene, 40, axis=0)
 
-    fp_a = Lib.Image_fingerprint(scene)
-    fp_b = Lib.Image_fingerprint(scrolled)
+    fp_a = Basic_Lib.image_fingerprint(scene)
+    fp_b = Basic_Lib.image_fingerprint(scrolled)
 
-    diff = Lib.Fingerprint_diff(fp_a, fp_b)
+    diff = Basic_Lib.fingerprint_diff(fp_a, fp_b)
     assert diff > 10.0, f"滚动后的平均差 {diff} 应该远大于容差"
-    assert not Lib.Fingerprint_same(fp_a, fp_b)
+    assert not Basic_Lib.fingerprint_same(fp_a, fp_b)
 
 
 def test_fingerprint_tolerance_is_tunable(scene):
     """容差可调：给 0 时连噪声都判成不同，给很大时什么都算相同"""
     rng = np.random.default_rng(7)
     noisy = np.clip(scene.astype(np.int16) + rng.integers(-3, 4, scene.shape), 0, 255).astype(np.uint8)
-    fp_a = Lib.Image_fingerprint(scene)
-    fp_b = Lib.Image_fingerprint(noisy)
+    fp_a = Basic_Lib.image_fingerprint(scene)
+    fp_b = Basic_Lib.image_fingerprint(noisy)
 
-    assert not Lib.Fingerprint_same(fp_a, fp_b, Tolerance=0.0)
-    assert Lib.Fingerprint_same(fp_a, fp_b, Tolerance=255.0)
+    assert not Basic_Lib.fingerprint_same(fp_a, fp_b, tolerance=0.0)
+    assert Basic_Lib.fingerprint_same(fp_a, fp_b, tolerance=255.0)
 
 
 def test_fingerprint_rejects_shape_mismatch(scene):
     """尺寸不一致时明确报错，而不是悄悄算出一个错误的差值"""
-    fp_a = Lib.Image_fingerprint(scene)
-    fp_b = Lib.Image_fingerprint(scene, size=(16, 9))
+    fp_a = Basic_Lib.image_fingerprint(scene)
+    fp_b = Basic_Lib.image_fingerprint(scene, size=(16, 9))
     with pytest.raises(ValueError):
-        Lib.Fingerprint_diff(fp_a, fp_b)
+        Basic_Lib.fingerprint_diff(fp_a, fp_b)

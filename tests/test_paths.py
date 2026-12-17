@@ -18,8 +18,8 @@ import os
 
 import pytest
 
-import Lib
-import main
+from libs import Basic_Lib, Task_Lib
+from app import main
 import paths
 from ui import prefs
 
@@ -132,12 +132,12 @@ def test_check_lasttime_reads_migrated_history(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     os.makedirs("config")
     # 用 write_config 造旧文件，与真实写盘格式一致（时间值带引号，读回来是字符串）
-    Lib.write_config(
+    Basic_Lib.write_config(
         os.path.join("config", "Last_times.yml"),
         {"master": {"邮件领取": "2026-10-19 08:30:00"}},
     )
 
-    moment = Lib.check_lasttime("master", "邮件领取")
+    moment = Task_Lib.check_lasttime("master", "邮件领取")
 
     assert moment.strftime("%Y-%m-%d %H:%M:%S") == "2026-10-19 08:30:00"
 
@@ -145,7 +145,7 @@ def test_check_lasttime_reads_migrated_history(tmp_path, monkeypatch):
 def test_read_completions_reads_migrated_history(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     os.makedirs("config")
-    Lib.write_config(
+    Basic_Lib.write_config(
         os.path.join("config", "Last_times.yml"),
         {"master": {"邮件领取": "2026-10-19 09:15:00"}},
     )

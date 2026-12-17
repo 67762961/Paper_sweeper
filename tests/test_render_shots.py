@@ -120,6 +120,18 @@ def test_align按顺序往后找(tmp_path):
     assert positions == [1, 3]
 
 
+def test_align短小数得分也能对齐(tmp_path):
+    """得分是 float 后日志里会出现 0.3、0.05 这样的短小数，必须和 index.tsv 的得分列对得上"""
+    rows = render_shots.parse_index(write_shot_dir(
+        tmp_path,
+        [row(1, "hit", "主界面", "0.3"), row(2, "miss", "太鼓", "0.05")],
+        log_lines=["INFO- 0.3 检测到进入庭院", "INFO- 0.05 未找到太鼓"],
+    ))
+    log_path = render_shots.find_log(os.path.join(str(tmp_path), render_shots.SHOT_PREFIX + STAMP))
+    positions = render_shots.align_rows(rows, render_shots.read_log(log_path))
+    assert positions == [0, 1]
+
+
 def test_align不回头复用同一行(tmp_path):
     """两帧同分时：第二帧必须落到后一处，不能两帧共用第一行"""
     rows = render_shots.parse_index(write_shot_dir(

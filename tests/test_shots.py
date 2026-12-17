@@ -18,11 +18,11 @@ import cv2
 import numpy as np
 import pytest
 
-import Lib
+from libs import Basic_Lib
 
 # 真正的偏好读取函数：autouse 夹具会把它换成「永远没有配置」的替身，
 # 需要验真实读盘逻辑的用例从这里取回原件（模块导入时抓一次，之后不受 setattr 影响）。
-_REAL_READ_SHOT_PREF = Lib._read_shot_pref
+_REAL_READ_SHOT_PREF = Basic_Lib._read_shot_pref
 
 
 @pytest.fixture(autouse=True)
@@ -35,20 +35,20 @@ def _reset_shot_state(monkeypatch):
     用例不能依赖「跑测试时工作目录里碰巧没有 gui.json」这种外部条件。
     """
     # 把偏好读取固定成「没有配置」，与真实读盘解耦
-    monkeypatch.setattr(Lib, "_read_shot_pref", lambda: None)
-    Lib._SHOT_MODE = "off"
-    Lib._SHOT_DIR = None
-    Lib._SHOT_SEQ = 0
-    Lib._SHOT_SAVED = 0
-    Lib._SHOT_BYTES = 0
-    Lib._SHOT_FAILS = 0
-    Lib._SHOT_INDEX = None
-    Lib._SHOT_LIMIT = 8000
+    monkeypatch.setattr(Basic_Lib, "_read_shot_pref", lambda: None)
+    Basic_Lib._SHOT_MODE = "off"
+    Basic_Lib._SHOT_DIR = None
+    Basic_Lib._SHOT_SEQ = 0
+    Basic_Lib._SHOT_SAVED = 0
+    Basic_Lib._SHOT_BYTES = 0
+    Basic_Lib._SHOT_FAILS = 0
+    Basic_Lib._SHOT_INDEX = None
+    Basic_Lib._SHOT_LIMIT = 8000
     yield
-    if Lib._SHOT_INDEX is not None:
-        Lib._SHOT_INDEX.close()
-        Lib._SHOT_INDEX = None
-    Lib._SHOT_MODE = "off"
+    if Basic_Lib._SHOT_INDEX is not None:
+        Basic_Lib._SHOT_INDEX.close()
+        Basic_Lib._SHOT_INDEX = None
+    Basic_Lib._SHOT_MODE = "off"
 
 
 def _frame(width=160, height=120):
@@ -63,8 +63,8 @@ def _log_path(tmp_path):
 
 
 def _start(tmp_path, mode, log_path=None):
-    Lib.begin_shots(log_path or _log_path(tmp_path), mode=mode)
-    return Lib._SHOT_DIR
+    Basic_Lib.begin_shots(log_path or _log_path(tmp_path), mode=mode)
+    return Basic_Lib._SHOT_DIR
 
 
 # --------------------------------------------------------------- 档位开关
@@ -72,32 +72,32 @@ def _start(tmp_path, mode, log_path=None):
 
 def test_默认档位不产生目录(tmp_path):
     """mode 缺省且没有环境变量、没有 gui.json 时，应保持 off 且不建任何目录"""
-    Lib.begin_shots(_log_path(tmp_path))
-    assert Lib._SHOT_MODE == "off"
-    assert Lib._SHOT_DIR is None
+    Basic_Lib.begin_shots(_log_path(tmp_path))
+    assert Basic_Lib._SHOT_MODE == "off"
+    assert Basic_Lib._SHOT_DIR is None
     assert os.listdir(tmp_path) == []
 
 
 def test_非法档位一律回落off(tmp_path):
     _start(tmp_path, "随便写的值")
-    assert Lib._SHOT_MODE == "off"
-    assert Lib._SHOT_DIR is None
+    assert Basic_Lib._SHOT_MODE == "off"
+    assert Basic_Lib._SHOT_DIR is None
 
 
 def test_off档调用record_shot不写盘(tmp_path):
     frame = _frame()
-    Lib.begin_shots(_log_path(tmp_path))  # 不传 mode ⇒ off
-    Lib._record_shot(frame, "match_model", "./pic/common/确定.png", 0.3, 0.05, True,
-                     Left_up=(10, 10), Right_down=(50, 50))
-    assert Lib._SHOT_SAVED == 0
+    Basic_Lib.begin_shots(_log_path(tmp_path))  # 不传 mode ⇒ off
+    Basic_Lib._record_shot(frame, "match_model", "./pic/common/确定.png", 0.3, 0.05, True,
+                     left_up=(10, 10), right_down=(50, 50))
+    assert Basic_Lib._SHOT_SAVED == 0
     assert os.listdir(tmp_path) == []
 
 
 def test_显式参数优先于gui_json(tmp_path, monkeypatch):
     """begin_shots(mode=...) 是单次运行的临时覆盖，要压过 gui.json"""
-    monkeypatch.setattr(Lib, "_read_shot_pref", lambda: "all")
-    Lib.begin_shots(_log_path(tmp_path), mode="off")
-    assert Lib._SHOT_MODE == "off"
+    monkeypatch.setattr(Basic_Lib, "_read_shot_pref", lambda: "all")
+    Basic_Lib.begin_shots(_log_path(tmp_path), mode="off")
+    assert Basic_Lib._SHOT_MODE == "off"
 
 
 def test_不再读PAPER_SHOTS环境变量(tmp_path, monkeypatch):
@@ -107,26 +107,26 @@ def test_不再读PAPER_SHOTS环境变量(tmp_path, monkeypatch):
     环境变量曾排在 gui.json 前面，且不给任何提示，用户无从察觉。
     """
     monkeypatch.setenv("PAPER_SHOTS", "all")
-    monkeypatch.setattr(Lib, "_read_shot_pref", lambda: "off")
-    Lib.begin_shots(_log_path(tmp_path))
-    assert Lib._SHOT_MODE == "off"
-    assert Lib._SHOT_DIR is None
+    monkeypatch.setattr(Basic_Lib, "_read_shot_pref", lambda: "off")
+    Basic_Lib.begin_shots(_log_path(tmp_path))
+    assert Basic_Lib._SHOT_MODE == "off"
+    assert Basic_Lib._SHOT_DIR is None
 
 
 def test_gui_json可以开档(tmp_path, monkeypatch):
     """没有显式参数时，读 state/gui.json 的 debug_shots"""
-    monkeypatch.setattr(Lib, "_read_shot_pref", lambda: "all")
-    Lib.begin_shots(_log_path(tmp_path))
-    assert Lib._SHOT_MODE == "all"
-    assert os.path.isdir(Lib._SHOT_DIR)
+    monkeypatch.setattr(Basic_Lib, "_read_shot_pref", lambda: "all")
+    Basic_Lib.begin_shots(_log_path(tmp_path))
+    assert Basic_Lib._SHOT_MODE == "all"
+    assert os.path.isdir(Basic_Lib._SHOT_DIR)
 
 
 def test_gui_json的非法档位回落off(tmp_path, monkeypatch):
     """写坏了也不该开截图——gui.json 是用户能手改的"""
-    monkeypatch.setattr(Lib, "_read_shot_pref", lambda: "随便写的值")
-    Lib.begin_shots(_log_path(tmp_path))
-    assert Lib._SHOT_MODE == "off"
-    assert Lib._SHOT_DIR is None
+    monkeypatch.setattr(Basic_Lib, "_read_shot_pref", lambda: "随便写的值")
+    Basic_Lib.begin_shots(_log_path(tmp_path))
+    assert Basic_Lib._SHOT_MODE == "off"
+    assert Basic_Lib._SHOT_DIR is None
 
 
 def test_gui_json坏掉时静默回落off(tmp_path, monkeypatch):
@@ -134,15 +134,15 @@ def test_gui_json坏掉时静默回落off(tmp_path, monkeypatch):
 
     这里用真实的 `_read_shot_pref`（不是替身），验的是它自己的 try/except。
     """
-    monkeypatch.setattr(Lib, "_read_shot_pref", _REAL_READ_SHOT_PREF)
+    monkeypatch.setattr(Basic_Lib, "_read_shot_pref", _REAL_READ_SHOT_PREF)
     monkeypatch.chdir(tmp_path)
     os.makedirs("state", exist_ok=True)
     with open(os.path.join("state", "gui.json"), "w", encoding="utf-8") as handle:
         handle.write('{"debug_shots": ')
 
-    Lib.begin_shots(_log_path(tmp_path))
-    assert Lib._SHOT_MODE == "off"
-    assert Lib._SHOT_DIR is None
+    Basic_Lib.begin_shots(_log_path(tmp_path))
+    assert Basic_Lib._SHOT_MODE == "off"
+    assert Basic_Lib._SHOT_DIR is None
 
 
 def test_真实gui_json能把档位带进来(tmp_path, monkeypatch):
@@ -150,15 +150,15 @@ def test_真实gui_json能把档位带进来(tmp_path, monkeypatch):
 
     这条与上面几条不同——它不替换 _read_shot_pref，直接验路径拼接与 JSON 解析。
     """
-    monkeypatch.setattr(Lib, "_read_shot_pref", _REAL_READ_SHOT_PREF)
+    monkeypatch.setattr(Basic_Lib, "_read_shot_pref", _REAL_READ_SHOT_PREF)
     monkeypatch.chdir(tmp_path)
     os.makedirs("state", exist_ok=True)
     with open(os.path.join("state", "gui.json"), "w", encoding="utf-8") as handle:
         handle.write('{"debug_shots": "all"}')
 
-    Lib.begin_shots(_log_path(tmp_path))
-    assert Lib._SHOT_MODE == "all"
-    assert os.path.isdir(Lib._SHOT_DIR)
+    Basic_Lib.begin_shots(_log_path(tmp_path))
+    assert Basic_Lib._SHOT_MODE == "all"
+    assert os.path.isdir(Basic_Lib._SHOT_DIR)
 
 
 # ----------------------------------------------------------- miss / all 语义
@@ -167,13 +167,13 @@ def test_真实gui_json能把档位带进来(tmp_path, monkeypatch):
 def test_miss档只存未命中(tmp_path):
     frame = _frame()
     _start(tmp_path, "miss")
-    Lib._record_shot(frame, "match_model", "./pic/common/确定.png", 0.300, 0.05, True,
-                     Left_up=(10, 10), Right_down=(50, 50))
-    assert Lib._SHOT_SAVED == 0, "命中不该存档"
-    Lib._record_shot(frame, "match_model", "./pic/common/确定.png", 0.900, 0.05, False,
-                     Left_up=(10, 10), Right_down=(50, 50))
-    assert Lib._SHOT_SAVED == 1
-    files = [n for n in os.listdir(Lib._SHOT_DIR) if n.endswith(".jpg")]
+    Basic_Lib._record_shot(frame, "match_model", "./pic/common/确定.png", 0.300, 0.05, True,
+                     left_up=(10, 10), right_down=(50, 50))
+    assert Basic_Lib._SHOT_SAVED == 0, "命中不该存档"
+    Basic_Lib._record_shot(frame, "match_model", "./pic/common/确定.png", 0.900, 0.05, False,
+                     left_up=(10, 10), right_down=(50, 50))
+    assert Basic_Lib._SHOT_SAVED == 1
+    files = [n for n in os.listdir(Basic_Lib._SHOT_DIR) if n.endswith(".jpg")]
     assert len(files) == 1
     assert "_miss_" in files[0]
 
@@ -183,15 +183,15 @@ def test_all档每次匹配都出一张(tmp_path):
     frame = _frame()
     _start(tmp_path, "all")
     for _ in range(5):
-        Lib._record_shot(frame, "match_model", "./pic/common/确定.png", 0.300, 0.05, True,
-                         Left_up=(10, 10), Right_down=(50, 50))
+        Basic_Lib._record_shot(frame, "match_model", "./pic/common/确定.png", 0.300, 0.05, True,
+                         left_up=(10, 10), right_down=(50, 50))
 
-    assert Lib._SHOT_SAVED == 5, "不做去重，5 次调用必须留 5 张"
-    jpgs = sorted(n for n in os.listdir(Lib._SHOT_DIR) if n.endswith(".jpg"))
+    assert Basic_Lib._SHOT_SAVED == 5, "不做去重，5 次调用必须留 5 张"
+    jpgs = sorted(n for n in os.listdir(Basic_Lib._SHOT_DIR) if n.endswith(".jpg"))
     assert len(jpgs) == 5
     assert [n[:6] for n in jpgs] == ["000001", "000002", "000003", "000004", "000005"]
 
-    lines = open(os.path.join(Lib._SHOT_DIR, "index.tsv"), encoding="utf-8").read().splitlines()
+    lines = open(os.path.join(Basic_Lib._SHOT_DIR, "index.tsv"), encoding="utf-8").read().splitlines()
     assert len(lines) == 6
     assert lines[0].split("\t")[0] == "序号"
     assert [line.split("\t")[0] for line in lines[1:]] == ["1", "2", "3", "4", "5"]
@@ -202,9 +202,9 @@ def test_不留每张图的log行(tmp_path, capsys):
     frame = _frame()
     _start(tmp_path, "all")
     for _ in range(3):
-        Lib._record_shot(frame, "match_model", "./pic/common/确定.png", 0.300, 0.05, True,
-                         Left_up=(10, 10), Right_down=(50, 50))
-    Lib.end_shots()
+        Basic_Lib._record_shot(frame, "match_model", "./pic/common/确定.png", 0.300, 0.05, True,
+                         left_up=(10, 10), right_down=(50, 50))
+    Basic_Lib.end_shots()
 
     out = capsys.readouterr().out
     assert "SHOT- #" not in out, "逐张明细行已取消，图片清单只落 index.tsv"
@@ -219,19 +219,19 @@ def test_不留每张图的log行(tmp_path, capsys):
 def test_达到上限后停止(tmp_path, monkeypatch):
     frame = _frame()
     _start(tmp_path, "all")
-    Lib._SHOT_LIMIT = 3
+    Basic_Lib._SHOT_LIMIT = 3
     for _ in range(6):
-        Lib._record_shot(frame, "match_model", "./pic/common/确定.png", 0.300, 0.05, True,
-                         Left_up=(10, 10), Right_down=(50, 50))
-    assert Lib._SHOT_SAVED == 3
-    assert len([n for n in os.listdir(Lib._SHOT_DIR) if n.endswith(".jpg")]) == 3
+        Basic_Lib._record_shot(frame, "match_model", "./pic/common/确定.png", 0.300, 0.05, True,
+                         left_up=(10, 10), right_down=(50, 50))
+    assert Basic_Lib._SHOT_SAVED == 3
+    assert len([n for n in os.listdir(Basic_Lib._SHOT_DIR) if n.endswith(".jpg")]) == 3
 
 
 # --------------------------------------------------------------- 命名与写盘
 
 
 def test_模板名里的非法字符被替换(tmp_path):
-    name = Lib._shot_name("match_model", './pic/common/寄养/入:口?*.png', 0.312, False)
+    name = Basic_Lib._shot_name("match_model", './pic/common/寄养/入:口?*.png', 0.312, False)
     assert name.endswith("_miss_.jpg") or "_miss_" in name
     for bad in '\\/:*?"<>|':
         assert bad not in name
@@ -240,10 +240,10 @@ def test_模板名里的非法字符被替换(tmp_path):
 def test_index_tsv列数与时间格式(tmp_path):
     frame = _frame(320, 240)
     _start(tmp_path, "all")
-    Lib._record_shot(frame, "models_rows", "./pic/team/确定.png", 0.123, 0.05, True,
-                     Left_up=None, Offset=(100, 50))
+    Basic_Lib._record_shot(frame, "models_rows", "./pic/team/确定.png", 0.123, 0.05, True,
+                     left_up=None, offset=(100, 50))
 
-    line = open(os.path.join(Lib._SHOT_DIR, "index.tsv"), encoding="utf-8").read().splitlines()[1]
+    line = open(os.path.join(Basic_Lib._SHOT_DIR, "index.tsv"), encoding="utf-8").read().splitlines()[1]
     cols = line.split("\t")
     assert len(cols) == 10, "列数与表头必须一致"
     assert cols[0] == "1"
@@ -258,9 +258,9 @@ def test_index_tsv列数与时间格式(tmp_path):
 
 def test_裁剪偏移缺省写短横(tmp_path):
     _start(tmp_path, "all")
-    Lib._record_shot(_frame(), "match_model", "./pic/common/确定.png", 0.300, 0.05, True,
-                     Left_up=(10, 10), Right_down=(50, 50))
-    line = open(os.path.join(Lib._SHOT_DIR, "index.tsv"), encoding="utf-8").read().splitlines()[1]
+    Basic_Lib._record_shot(_frame(), "match_model", "./pic/common/确定.png", 0.300, 0.05, True,
+                     left_up=(10, 10), right_down=(50, 50))
+    line = open(os.path.join(Basic_Lib._SHOT_DIR, "index.tsv"), encoding="utf-8").read().splitlines()[1]
     assert line.split("\t")[8] == "-"
 
 
@@ -269,8 +269,8 @@ def test_不画框时原图不被修改(tmp_path):
     frame = _frame()
     before = frame.copy()
     _start(tmp_path, "all")
-    Lib._record_shot(frame, "models_rows", "./pic/team/确定.png", 0.300, 0.05, True,
-                     Left_up=None, Offset=(0, 0))
+    Basic_Lib._record_shot(frame, "models_rows", "./pic/team/确定.png", 0.300, 0.05, True,
+                     left_up=None, offset=(0, 0))
     assert np.array_equal(frame, before)
 
 
@@ -278,8 +278,8 @@ def test_有框时会画在副本上(tmp_path):
     frame = _frame()
     before = frame.copy()
     _start(tmp_path, "all")
-    Lib._record_shot(frame, "match_model", "./pic/common/确定.png", 0.300, 0.05, True,
-                     Left_up=(10, 10), Right_down=(50, 50))
+    Basic_Lib._record_shot(frame, "match_model", "./pic/common/确定.png", 0.300, 0.05, True,
+                     left_up=(10, 10), right_down=(50, 50))
     assert np.array_equal(frame, before), "画框必须画在副本上"
 
 
@@ -287,17 +287,17 @@ def test_中文路径能真的写盘(tmp_path):
     """cv2.imwrite 遇中文路径会静默返回 False，这里验证走的是 imencode+tofile"""
     target = tmp_path / "中文目录" / "截图.jpg"
     target.parent.mkdir()
-    assert Lib.Img_write_ch(str(target), _frame()) is True
+    assert Basic_Lib.write_image(str(target), _frame()) is True
     assert target.exists() and target.stat().st_size > 0
 
 
 def test_写盘内容能被读回(tmp_path):
     frame = _frame(200, 100)
     _start(tmp_path, "all")
-    Lib._record_shot(frame, "match_model", "./pic/common/确定.png", 0.300, 0.05, True,
-                     Left_up=(10, 10), Right_down=(50, 50))
-    jpg = os.path.join(Lib._SHOT_DIR, [n for n in os.listdir(Lib._SHOT_DIR) if n.endswith(".jpg")][0])
-    back = Lib.Img_read_ch(jpg)
+    Basic_Lib._record_shot(frame, "match_model", "./pic/common/确定.png", 0.300, 0.05, True,
+                     left_up=(10, 10), right_down=(50, 50))
+    jpg = os.path.join(Basic_Lib._SHOT_DIR, [n for n in os.listdir(Basic_Lib._SHOT_DIR) if n.endswith(".jpg")][0])
+    back = Basic_Lib.read_image(jpg)
     assert back is not None
     assert back.shape == frame.shape
 
@@ -307,19 +307,19 @@ def test_写盘内容能被读回(tmp_path):
 
 def test_连续写盘失败三次熔断(tmp_path, monkeypatch):
     _start(tmp_path, "all")
-    monkeypatch.setattr(Lib, "Img_write_ch", lambda *a, **k: False)
+    monkeypatch.setattr(Basic_Lib, "write_image", lambda *a, **k: False)
     for _ in range(4):
-        Lib._record_shot(_frame(), "match_model", "./pic/common/确定.png", 0.300, 0.05, True,
-                         Left_up=(10, 10), Right_down=(50, 50))
-    assert Lib._SHOT_MODE == "off", "连续失败 3 次后必须自关"
-    assert Lib._SHOT_SAVED == 0
+        Basic_Lib._record_shot(_frame(), "match_model", "./pic/common/确定.png", 0.300, 0.05, True,
+                         left_up=(10, 10), right_down=(50, 50))
+    assert Basic_Lib._SHOT_MODE == "off", "连续失败 3 次后必须自关"
+    assert Basic_Lib._SHOT_SAVED == 0
 
 
 def test_成功一次就清零失败计数(tmp_path, monkeypatch):
     """熔断只针对「连续」失败，中间成功过一次就不该被累计"""
     _start(tmp_path, "all")
     calls = {"n": 0}
-    real = Lib.Img_write_ch
+    real = Basic_Lib.write_image
 
     def flaky(path, img, quality=80):
         calls["n"] += 1
@@ -327,25 +327,25 @@ def test_成功一次就清零失败计数(tmp_path, monkeypatch):
             return False
         return real(path, img, quality)
 
-    monkeypatch.setattr(Lib, "Img_write_ch", flaky)
+    monkeypatch.setattr(Basic_Lib, "write_image", flaky)
     for _ in range(6):
-        Lib._record_shot(_frame(), "match_model", "./pic/common/确定.png", 0.300, 0.05, True,
-                         Left_up=(10, 10), Right_down=(50, 50))
-    assert Lib._SHOT_MODE == "all", "隔次失败不该熔断"
-    assert Lib._SHOT_SAVED == 3
+        Basic_Lib._record_shot(_frame(), "match_model", "./pic/common/确定.png", 0.300, 0.05, True,
+                         left_up=(10, 10), right_down=(50, 50))
+    assert Basic_Lib._SHOT_MODE == "all", "隔次失败不该熔断"
+    assert Basic_Lib._SHOT_SAVED == 3
 
 
 def test_TaskStopped不被吃掉(tmp_path, monkeypatch):
-    """中断必须一路抛到 main.py，不能被兜底 except 吞掉"""
+    """中断必须一路抛到 app/main.py，不能被兜底 except 吞掉"""
     _start(tmp_path, "all")
 
     def boom(*a, **k):
-        raise Lib.TaskStopped()
+        raise Basic_Lib.TaskStopped()
 
-    monkeypatch.setattr(Lib, "_draw_boxes", boom)
-    with pytest.raises(Lib.TaskStopped):
-        Lib._record_shot(_frame(), "match_model", "./pic/common/确定.png", 0.300, 0.05, True,
-                         Left_up=(10, 10), Right_down=(50, 50))
+    monkeypatch.setattr(Basic_Lib, "_draw_boxes", boom)
+    with pytest.raises(Basic_Lib.TaskStopped):
+        Basic_Lib._record_shot(_frame(), "match_model", "./pic/common/确定.png", 0.300, 0.05, True,
+                         left_up=(10, 10), right_down=(50, 50))
 
 
 def test_普通异常不影响匹配结果(tmp_path, monkeypatch):
@@ -354,20 +354,20 @@ def test_普通异常不影响匹配结果(tmp_path, monkeypatch):
     def boom(*a, **k):
         raise RuntimeError("磁盘炸了")
 
-    monkeypatch.setattr(Lib, "_draw_boxes", boom)
+    monkeypatch.setattr(Basic_Lib, "_draw_boxes", boom)
     # 不抛异常 = 匹配流程不会被截图拖垮
-    Lib._record_shot(_frame(), "match_model", "./pic/common/确定.png", 0.300, 0.05, True,
-                     Left_up=(10, 10), Right_down=(50, 50))
-    assert Lib._SHOT_SAVED == 0
-    assert Lib._SHOT_FAILS == 1
+    Basic_Lib._record_shot(_frame(), "match_model", "./pic/common/确定.png", 0.300, 0.05, True,
+                     left_up=(10, 10), right_down=(50, 50))
+    assert Basic_Lib._SHOT_SAVED == 0
+    assert Basic_Lib._SHOT_FAILS == 1
 
 
 def test_必然miss的探测也照存(tmp_path):
     """不给自己开后门：连「点完看它还在不在」这种必然 miss 的探测也留图"""
     _start(tmp_path, "all")
-    Lib._record_shot(_frame(), "match_model", "./pic/common/拒绝协作.png", 0.900, 0.01, False,
-                     Left_up=(10, 10), Right_down=(50, 50))
-    assert Lib._SHOT_SAVED == 1
+    Basic_Lib._record_shot(_frame(), "match_model", "./pic/common/拒绝协作.png", 0.900, 0.01, False,
+                     left_up=(10, 10), right_down=(50, 50))
+    assert Basic_Lib._SHOT_SAVED == 1
 
 
 # -------------------------------------------------------------- 与 log 的绑定
@@ -375,19 +375,19 @@ def test_必然miss的探测也照存(tmp_path):
 
 def test_截图目录名沿用日志时间戳(tmp_path):
     log_path = str(tmp_path / "console_output_2026-11-05_10-30-00.log")
-    Lib.begin_shots(log_path, mode="all")
-    assert os.path.basename(Lib._SHOT_DIR) == "shots_2026-11-05_10-30-00"
-    assert os.path.dirname(Lib._SHOT_DIR) == str(tmp_path)
+    Basic_Lib.begin_shots(log_path, mode="all")
+    assert os.path.basename(Basic_Lib._SHOT_DIR) == "shots_2026-11-05_10-30-00"
+    assert os.path.dirname(Basic_Lib._SHOT_DIR) == str(tmp_path)
 
 
 def test_end_shots可重复调用(tmp_path):
     _start(tmp_path, "all")
-    Lib._record_shot(_frame(), "match_model", "./pic/common/确定.png", 0.300, 0.05, True,
-                     Left_up=(10, 10), Right_down=(50, 50))
-    Lib.end_shots()
-    Lib.end_shots()  # 再调一次不该炸，也不该重复打汇总
-    assert Lib._SHOT_MODE == "off"
-    assert Lib._SHOT_INDEX is None
+    Basic_Lib._record_shot(_frame(), "match_model", "./pic/common/确定.png", 0.300, 0.05, True,
+                     left_up=(10, 10), right_down=(50, 50))
+    Basic_Lib.end_shots()
+    Basic_Lib.end_shots()  # 再调一次不该炸，也不该重复打汇总
+    assert Basic_Lib._SHOT_MODE == "off"
+    assert Basic_Lib._SHOT_INDEX is None
 
 
 # ------------------------------------------------ 收尾自动生成图文对照
@@ -398,11 +398,11 @@ def test_收尾自动生成index_md(tmp_path):
     frame = _frame()
     _start(tmp_path, "all")
     for _ in range(2):
-        Lib._record_shot(frame, "match_model", "./pic/common/确定.png", 0.300, 0.05, True,
-                         Left_up=(10, 10), Right_down=(50, 50))
-    Lib.end_shots()
+        Basic_Lib._record_shot(frame, "match_model", "./pic/common/确定.png", 0.300, 0.05, True,
+                         left_up=(10, 10), right_down=(50, 50))
+    Basic_Lib.end_shots()
 
-    index_md = os.path.join(Lib._SHOT_DIR, "index.md")
+    index_md = os.path.join(Basic_Lib._SHOT_DIR, "index.md")
     assert os.path.isfile(index_md), "收尾应自动生成 index.md"
     content = open(index_md, encoding="utf-8").read()
     assert "![](" in content, "要有图片引用"
@@ -412,8 +412,8 @@ def test_收尾自动生成index_md(tmp_path):
 def test_一张图都没存时不生成index_md(tmp_path, capsys):
     """开了档位却一张没存（比如任务直接跳过），不该留下空文档"""
     _start(tmp_path, "all")
-    Lib.end_shots()
-    assert not os.path.exists(os.path.join(Lib._SHOT_DIR, "index.md"))
+    Basic_Lib.end_shots()
+    assert not os.path.exists(os.path.join(Basic_Lib._SHOT_DIR, "index.md"))
     out = capsys.readouterr().out
     assert "图文对照已生成" not in out
 
@@ -421,23 +421,23 @@ def test_一张图都没存时不生成index_md(tmp_path, capsys):
 def test_收尾打两行SHOT提示(tmp_path, capsys):
     """收尾只多两行 SHOT-：一行汇总、一行指路；路径另起缩进行"""
     _start(tmp_path, "all")
-    Lib._record_shot(_frame(), "match_model", "./pic/common/确定.png", 0.300, 0.05, True,
-                     Left_up=(10, 10), Right_down=(50, 50))
-    Lib.end_shots()
+    Basic_Lib._record_shot(_frame(), "match_model", "./pic/common/确定.png", 0.300, 0.05, True,
+                     left_up=(10, 10), right_down=(50, 50))
+    Basic_Lib.end_shots()
 
     out = capsys.readouterr().out
     # 注意别用「图文对照」当过滤词：tmp_path 目录名本身就含这几个字
     hint_lines = [line for line in out.splitlines() if line.startswith("SHOT- ----- 图文对照")]
     assert len(hint_lines) == 1, f"只该有一行指路，实际 {hint_lines}"
     assert "index.md" not in hint_lines[0], "路径另起一行缩进，不挤在标题里"
-    assert f"        -> {os.path.join(Lib._SHOT_DIR, 'index.md')}" in out
+    assert f"        -> {os.path.join(Basic_Lib._SHOT_DIR, 'index.md')}" in out
 
 
 def test_渲染失败不影响收尾(tmp_path, capsys, monkeypatch):
     """排查工具坏了也不能把任务收尾搞崩，汇总行照打"""
     _start(tmp_path, "all")
-    Lib._record_shot(_frame(), "match_model", "./pic/common/确定.png", 0.300, 0.05, True,
-                     Left_up=(10, 10), Right_down=(50, 50))
+    Basic_Lib._record_shot(_frame(), "match_model", "./pic/common/确定.png", 0.300, 0.05, True,
+                     left_up=(10, 10), right_down=(50, 50))
 
     import tools.render_shots as render_shots
 
@@ -445,19 +445,19 @@ def test_渲染失败不影响收尾(tmp_path, capsys, monkeypatch):
         raise RuntimeError("渲染器炸了")
 
     monkeypatch.setattr(render_shots, "render_run", boom)
-    Lib.end_shots()  # 不该抛
+    Basic_Lib.end_shots()  # 不该抛
 
     out = capsys.readouterr().out
     assert "本次共保存 1 张" in out, "汇总行必须照打"
     assert "图文对照生成失败" in out, "失败要如实提示，且不改变档位状态"
-    assert Lib._SHOT_MODE == "off"
+    assert Basic_Lib._SHOT_MODE == "off"
 
 
 def test_目录建不出来时自关(tmp_path, monkeypatch):
     """建目录失败不能让整场运行挂掉，只需关掉截图继续跑"""
-    monkeypatch.setattr(Lib.os, "makedirs", lambda *a, **k: (_ for _ in ()).throw(OSError("没权限")))
-    Lib.begin_shots(_log_path(tmp_path), mode="all")
-    assert Lib._SHOT_MODE == "off"
+    monkeypatch.setattr(Basic_Lib.os, "makedirs", lambda *a, **k: (_ for _ in ()).throw(OSError("没权限")))
+    Basic_Lib.begin_shots(_log_path(tmp_path), mode="all")
+    assert Basic_Lib._SHOT_MODE == "off"
 
 
 # ------------------------------------------------- 四个匹配原语的钩子真的挂着
@@ -487,7 +487,7 @@ def scene_and_template(tmp_path):
     assert ok
     miss_path.write_bytes(buf.tobytes())
 
-    Lib.clear_template_cache()
+    Basic_Lib.clear_template_cache()
     return scene, str(hit_path), str(miss_path)
 
 
@@ -495,10 +495,10 @@ def test_钩子_match_model_命中与未命中各一张(tmp_path, scene_and_temp
     scene, hit, miss = scene_and_template
     _start(tmp_path, "all")
 
-    Lib.Match_model(scene, hit, 0.05, False)
-    Lib.Match_model(scene, miss, 0.05, False)
+    Basic_Lib.match_model(scene, hit, 0.05, False)
+    Basic_Lib.match_model(scene, miss, 0.05, False)
 
-    rows = open(os.path.join(Lib._SHOT_DIR, "index.tsv"), encoding="utf-8").read().splitlines()[1:]
+    rows = open(os.path.join(Basic_Lib._SHOT_DIR, "index.tsv"), encoding="utf-8").read().splitlines()[1:]
     assert len(rows) == 2, "两次判定必须两张图"
     assert [r.split("\t")[2] for r in rows] == ["hit", "miss"]
     assert all(r.split("\t")[3] == "match_model" for r in rows)
@@ -511,9 +511,9 @@ def test_钩子_models_in_image_未命中记最像的分数(tmp_path, scene_and_
     scene, _hit, miss = scene_and_template
     _start(tmp_path, "all")
 
-    assert Lib.Match_models_in_image(scene, [("确定", miss)], 0.05) == []
+    assert Basic_Lib.match_models_in_image(scene, [("确定", miss)], 0.05) == []
 
-    cols = open(os.path.join(Lib._SHOT_DIR, "index.tsv"), encoding="utf-8").read().splitlines()[1].split("\t")
+    cols = open(os.path.join(Basic_Lib._SHOT_DIR, "index.tsv"), encoding="utf-8").read().splitlines()[1].split("\t")
     assert cols[2] == "miss"
     assert cols[3] == "models_in_image"
     assert cols[4] == "确定"
@@ -524,9 +524,9 @@ def test_钩子_models_all_未命中记最像的分数(tmp_path, scene_and_templ
     scene, _hit, miss = scene_and_template
     _start(tmp_path, "all")
 
-    assert Lib.Match_models_in_image_all(scene, miss, 0.05) == []
+    assert Basic_Lib.match_models_in_image_all(scene, miss, 0.05) == []
 
-    cols = open(os.path.join(Lib._SHOT_DIR, "index.tsv"), encoding="utf-8").read().splitlines()[1].split("\t")
+    cols = open(os.path.join(Basic_Lib._SHOT_DIR, "index.tsv"), encoding="utf-8").read().splitlines()[1].split("\t")
     assert cols[2] == "miss"
     assert cols[3] == "models_all"
     assert 0.05 < float(cols[5]) < 1.0
@@ -536,9 +536,9 @@ def test_钩子_models_rows_未命中记最像的分数(tmp_path, scene_and_temp
     scene, _hit, miss = scene_and_template
     _start(tmp_path, "all")
 
-    assert Lib.Match_models_rows(scene, [("确定", miss)], 0.05) == []
+    assert Basic_Lib.match_models_rows(scene, [("确定", miss)], 0.05) == []
 
-    cols = open(os.path.join(Lib._SHOT_DIR, "index.tsv"), encoding="utf-8").read().splitlines()[1].split("\t")
+    cols = open(os.path.join(Basic_Lib._SHOT_DIR, "index.tsv"), encoding="utf-8").read().splitlines()[1].split("\t")
     assert cols[2] == "miss"
     assert cols[3] == "models_rows"
     assert 0.05 < float(cols[5]) < 1.0
@@ -550,9 +550,9 @@ def test_钩子_命中时记的是命中那次的分数(tmp_path, scene_and_temp
     _start(tmp_path, "all")
 
     # 用一个偏松的阈值把它变成命中：约 0.072 的那张在 0.2 下算命中
-    assert Lib.Match_models_in_image(scene, [("接近", near)], 0.2) != []
+    assert Basic_Lib.match_models_in_image(scene, [("接近", near)], 0.2) != []
 
-    cols = open(os.path.join(Lib._SHOT_DIR, "index.tsv"), encoding="utf-8").read().splitlines()[1].split("\t")
+    cols = open(os.path.join(Basic_Lib._SHOT_DIR, "index.tsv"), encoding="utf-8").read().splitlines()[1].split("\t")
     assert cols[2] == "hit"
     assert 0.05 < float(cols[5]) < 0.2, "命中的分数应是真实相似度"
 
@@ -562,8 +562,8 @@ def test_钩子_一次调用一张图(tmp_path, scene_and_template):
     scene, hit, _miss = scene_and_template
     _start(tmp_path, "all")
 
-    Lib.Match_models_in_image(scene, [("A", hit), ("B", hit)], 0.05)
-    assert Lib._SHOT_SAVED == 1, "models_in_image 一次调用只出一张"
+    Basic_Lib.match_models_in_image(scene, [("A", hit), ("B", hit)], 0.05)
+    assert Basic_Lib._SHOT_SAVED == 1, "models_in_image 一次调用只出一张"
 
 
 def test_钩子_models_rows_把所有命中行画在一起(tmp_path, scene_and_template):
@@ -574,11 +574,11 @@ def test_钩子_models_rows_把所有命中行画在一起(tmp_path, scene_and_t
     scene[150:190, 40:90] = scene[50:90, 40:90]
     _start(tmp_path, "all")
 
-    results = Lib.Match_models_rows(scene, [("确定", hit)], 0.05)
+    results = Basic_Lib.match_models_rows(scene, [("确定", hit)], 0.05)
     assert len(results) >= 2, "同一帧应能找出两个位置"
 
-    jpg = [n for n in os.listdir(Lib._SHOT_DIR) if n.endswith(".jpg")][0]
-    shot = Lib.Img_read_ch(os.path.join(Lib._SHOT_DIR, jpg))
+    jpg = [n for n in os.listdir(Basic_Lib._SHOT_DIR) if n.endswith(".jpg")][0]
+    shot = Basic_Lib.read_image(os.path.join(Basic_Lib._SHOT_DIR, jpg))
     # 两处都画了红框 ⇒ 上下两个 y 区间都应出现纯红像素
     red = ((shot[:, :, 2] > 200) & (shot[:, :, 0] < 60) & (shot[:, :, 1] < 60))
     ys = np.where(red.any(axis=1))[0]
@@ -593,9 +593,9 @@ def test_钩子_models_all_存的是没涂黑的原始帧(tmp_path, scene_and_te
     scene[150:190, 40:90] = scene[50:90, 40:90]
     _start(tmp_path, "all")
 
-    Lib.Match_models_in_image_all(scene, hit, 0.05)
-    jpg = [n for n in os.listdir(Lib._SHOT_DIR) if n.endswith(".jpg")][0]
-    shot = Lib.Img_read_ch(os.path.join(Lib._SHOT_DIR, jpg))
+    Basic_Lib.match_models_in_image_all(scene, hit, 0.05)
+    jpg = [n for n in os.listdir(Basic_Lib._SHOT_DIR) if n.endswith(".jpg")][0]
+    shot = Basic_Lib.read_image(os.path.join(Basic_Lib._SHOT_DIR, jpg))
 
     # 涂黑块是 (0,0,0) 的实心矩形，原始帧里那块亮色不该消失
     assert shot[70, 65].max() > 100, "命中区域不该是黑的"
@@ -607,14 +607,14 @@ def test_钩子_models_rows_记下裁剪偏移(tmp_path, scene_and_template):
     scene, hit, _miss = scene_and_template
     _start(tmp_path, "all")
 
-    Lib.Match_models_rows(scene[40:140, 30:150], [("确定", hit)], 0.05,
+    Basic_Lib.match_models_rows(scene[40:140, 30:150], [("确定", hit)], 0.05,
                           origin_offset=(30, 40))
 
-    cols = open(os.path.join(Lib._SHOT_DIR, "index.tsv"), encoding="utf-8").read().splitlines()[1].split("\t")
+    cols = open(os.path.join(Basic_Lib._SHOT_DIR, "index.tsv"), encoding="utf-8").read().splitlines()[1].split("\t")
     assert cols[8] == "30,40", "裁剪偏移要落进 index.tsv 第 9 列"
 
-    jpg = [n for n in os.listdir(Lib._SHOT_DIR) if n.endswith(".jpg")][0]
-    shot = Lib.Img_read_ch(os.path.join(Lib._SHOT_DIR, jpg))
+    jpg = [n for n in os.listdir(Basic_Lib._SHOT_DIR) if n.endswith(".jpg")][0]
+    shot = Basic_Lib.read_image(os.path.join(Basic_Lib._SHOT_DIR, jpg))
     assert shot.shape[0:2] == (100, 120), "存下来的应是这一帧（裁切块），坐标才配得上偏移列"
 
 
@@ -622,21 +622,21 @@ def test_钩子_models_rows_不传偏移时记横线(tmp_path, scene_and_templat
     scene, hit, _miss = scene_and_template
     _start(tmp_path, "all")
 
-    Lib.Match_models_rows(scene, [("确定", hit)], 0.05)
+    Basic_Lib.match_models_rows(scene, [("确定", hit)], 0.05)
 
-    cols = open(os.path.join(Lib._SHOT_DIR, "index.tsv"), encoding="utf-8").read().splitlines()[1].split("\t")
+    cols = open(os.path.join(Basic_Lib._SHOT_DIR, "index.tsv"), encoding="utf-8").read().splitlines()[1].split("\t")
     assert cols[8] == "-"
 
 
 def test_钩子_关闭时一次都不写(tmp_path, scene_and_template):
     scene, hit, _miss = scene_and_template
     before = sorted(os.listdir(tmp_path))
-    Lib.begin_shots(_log_path(tmp_path))  # off
-    Lib.Match_model(scene, hit, 0.05, False)
-    Lib.Match_models_in_image(scene, [("确定", hit)], 0.05)
-    Lib.Match_models_in_image_all(scene, hit, 0.05)
-    Lib.Match_models_rows(scene, [("确定", hit)], 0.05)
+    Basic_Lib.begin_shots(_log_path(tmp_path))  # off
+    Basic_Lib.match_model(scene, hit, 0.05, False)
+    Basic_Lib.match_models_in_image(scene, [("确定", hit)], 0.05)
+    Basic_Lib.match_models_in_image_all(scene, hit, 0.05)
+    Basic_Lib.match_models_rows(scene, [("确定", hit)], 0.05)
 
-    assert Lib._SHOT_SAVED == 0
+    assert Basic_Lib._SHOT_SAVED == 0
     assert sorted(os.listdir(tmp_path)) == before, "off 档不许落下任何截图目录或文件"
 

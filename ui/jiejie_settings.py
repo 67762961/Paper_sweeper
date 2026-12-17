@@ -14,11 +14,11 @@
 **为什么单独一层**：弹窗继承 ``MessageBoxBase``，没有 parent 会崩
 （``parent.width()`` AttributeError），没法在无 GUI 环境里直接测。
 
-**为什么复用 ``Lib`` 的枚举与归一化**：任务层运行时读的是 ``Lib.load_jiejie_settings``，
+**为什么复用 ``Task_Lib`` 的枚举与归一化**：任务层运行时读的是 ``Task_Lib.load_jiejie_settings``，
 弹窗必须与它用同一套规则，否则会出现「界面能选出来、程序却当非法值回落」的错位。
 任务层不能 import ``ui/``（``ui`` → ``main`` → 任务模块会成环），但反向是安全的。
 
-**为什么不复用 ``Lib.read_config`` / ``Lib.write_config``**：与
+**为什么不复用 ``Basic_Lib.read_config`` / ``Basic_Lib.write_config``**：与
 ``ui/thirty_settings.py`` 同一组原因——前者没设 ``preserve_quotes``（引号在**读**的
 时候就丢了），后者没设 ``width``（``启动项`` 里的长命令会被折成两行），
 而列表要保住 ``[...]`` 单行写法必须**原地切片**。详见 ARCHITECTURE.md §5.8。
@@ -30,20 +30,20 @@ import ruamel.yaml
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 from ruamel.yaml.scalarstring import DoubleQuotedScalarString
 
-import Lib
+from libs import Task_Lib
 import paths
 
-SECTION = Lib.JIEJIE_SECTION
-KEY_CARD = Lib.JIEJIE_KEY_CARD
-KEY_PRIORITY = Lib.JIEJIE_KEY_PRIORITY
+SECTION = Task_Lib.JIEJIE_SECTION
+KEY_CARD = Task_Lib.JIEJIE_KEY_CARD
+KEY_PRIORITY = Task_Lib.JIEJIE_KEY_PRIORITY
 
-CARD_OPTIONS = Lib.JIEJIE_CARD_OPTIONS
-PRIORITY_OPTIONS = Lib.JIEJIE_PRIORITY_OPTIONS
-PRIORITY_COUNT = Lib.JIEJIE_PRIORITY_COUNT
+CARD_OPTIONS = Task_Lib.JIEJIE_CARD_OPTIONS
+PRIORITY_OPTIONS = Task_Lib.JIEJIE_PRIORITY_OPTIONS
+PRIORITY_COUNT = Task_Lib.JIEJIE_PRIORITY_COUNT
 
 DEFAULT_ACCOUNTS = ("master", "slaves")
-DEFAULT_CARD = Lib.JIEJIE_DEFAULT_CARD
-DEFAULT_PRIORITY = list(Lib.JIEJIE_DEFAULT_PRIORITY)
+DEFAULT_CARD = Task_Lib.JIEJIE_DEFAULT_CARD
+DEFAULT_PRIORITY = list(Task_Lib.JIEJIE_DEFAULT_PRIORITY)
 
 # 四级优先级的完整标签（弹窗用；短标签含义不清，宽度也够）
 PRIORITY_LABELS = ("第一优先级", "第二优先级", "第三优先级", "第四优先级")
@@ -129,8 +129,8 @@ def load_jiejie_settings(path=None):
         if not isinstance(raw, dict):
             raw = {}
         settings[account] = {
-            "card": Lib.normalize_jiejie_card(raw.get(KEY_CARD), warnings),
-            "priority": Lib.normalize_jiejie_priority(raw.get(KEY_PRIORITY), warnings),
+            "card": Task_Lib.normalize_jiejie_card(raw.get(KEY_CARD), warnings),
+            "priority": Task_Lib.normalize_jiejie_priority(raw.get(KEY_PRIORITY), warnings),
         }
 
     return {

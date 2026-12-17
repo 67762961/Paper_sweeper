@@ -8,9 +8,9 @@ from typing import Callable
 import paths
 from PyQt6.QtCore import QObject, pyqtSignal
 # 中断相关的 request_stop / reset_stop / stop_requested 在此重新导出，
-# 供 GUI 层只依赖 main 而不必直接 import Lib
-from Lib import (
-    Find_windows,
+# 供 GUI 层只依赖 app.main 而不必直接 import libs 各层
+from libs.Step_Lib import ensure_window
+from libs.Basic_Lib import (
     TaskStopped,
     begin_shots,
     check_stop,
@@ -22,13 +22,13 @@ from Lib import (
     request_stop,
     write_config,
 )
-from Task_SignIn import MainTask_Signin
-from Task_Fengmo import MainTask_Fengmo
-from Task_Digui import MainTask_Digui
-from Task_Jiejieyangcheng import MainTask_Jiejieyangcheng
-from Task_Thirty import FullTask_Thirty
-from Task_JiejieFight import MainTask_JiejieFight
-from Task_Shouliezhan import MainTask_Shouliezhan
+from app.Task_SignIn import MainTask_Signin
+from app.Task_Fengmo import MainTask_Fengmo
+from app.Task_Digui import MainTask_Digui
+from app.Task_Jiejieyangcheng import MainTask_Jiejieyangcheng
+from app.Task_Thirty import FullTask_Thirty
+from app.Task_JiejieFight import MainTask_JiejieFight
+from app.Task_Shouliezhan import MainTask_Shouliezhan
 
 
 # 创建了一个 Tee 类，用于同时将输出写入文件和控制台
@@ -352,7 +352,7 @@ def Full_operation(console_signal=None):
     """完整运行：按 TASK_REGISTRY 顺序执行未被左侧开关关闭的任务
 
     返回 {"stopped": 是否被用户中断, "executed": 实际执行数, "skipped": 跳过数}。
-    中断由 Lib 的检查点抛出 TaskStopped，这里统一收尾，任务层不感知。
+    中断由 Basic_Lib 的检查点抛出 TaskStopped，这里统一收尾，任务层不感知。
     """
     result = {"stopped": False, "executed": 0, "skipped": 0}
     with _log_stream(console_signal, "console_output"):

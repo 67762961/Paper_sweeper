@@ -16,8 +16,8 @@
 import numpy as np
 import pytest
 
-import Lib
-import Task_Jiejieyangcheng as Task
+from libs import Task_Lib
+from app import Task_Jiejieyangcheng as Task
 
 
 # ---------------------------------------------------------------- 假环境
@@ -78,10 +78,10 @@ class FakeList:
         """一次匹配一个位置：末尾空白格 / 寄养列表本身"""
         name = models[0][0]
         if name == "末尾":
-            return [("末尾", [[0, 0], [1, 1]], "0.000")] if self.ended[self.screen_index] else []
+            return [("末尾", [[0, 0], [1, 1]], 0.0)] if self.ended[self.screen_index] else []
         if name == "列表":
             self.list_looks += 1
-            return [("列表", self.LIST_BOX, "0.000")]
+            return [("列表", self.LIST_BOX, 0.0)]
         return []
 
     def match_all(self, Img, Model_path, Threshold, max_matches=10):
@@ -97,14 +97,14 @@ class FakeList:
         """本屏每一行只报一次，类型由行内比分数决出
 
         真机上四张模板共用托盘与星点，逐张模板各找各的会把同一行报两次；
-        Match_models_rows 的职责就是聚行后在行内裁决。这里模拟它的结果：
+        match_models_rows 的职责就是聚行后在行内裁决。这里模拟它的结果：
         每行只出一条，类型是该行的真实类型。
         """
         card_names = {name for name, _pic in Models}
         rows = []
         for i, (name, _value) in enumerate(self.screens[self.screen_index]):
             if name in card_names:
-                rows.append((name, [[0, 40 * i], [100, 40 * i + 30]], "0.010"))
+                rows.append((name, [[0, 40 * i], [100, 40 * i + 30]], 0.01))
         return rows
 
     def recheck(self, Img, row, priority_cards):
@@ -154,7 +154,7 @@ class FakeList:
         return self.mouse
 
     def click(self, Hwnd, Loc, Wait):
-        # 真机的 Lib.Click 内部会先 Move_to_range 再点，所以点过一行之后
+        # 真机的 Basic_Lib.click 内部会先 move_to_range 再点，所以点过一行之后
         # 鼠标一定落在列表上——这里必须照做，否则滚轮永远滚不动。
         self.move(Hwnd, Loc)
         spot = (self.screen_index, Loc[0][1] // 40)
@@ -182,16 +182,16 @@ def fake(monkeypatch):
 
     def build(screens, ended=None, flip=None):
         env = FakeList(screens, ended, flip)
-        monkeypatch.setattr(Task, "Screenshot_window", env.screenshot)
-        monkeypatch.setattr(Task, "Match_models_in_image", env.match_one)
-        monkeypatch.setattr(Task, "Match_models_in_image_all", env.match_all)
-        monkeypatch.setattr(Task, "Match_models_rows", env.match_rows)
+        monkeypatch.setattr(Task, "screenshot_window", env.screenshot)
+        monkeypatch.setattr(Task, "match_models_in_image", env.match_one)
+        monkeypatch.setattr(Task, "match_models_in_image_all", env.match_all)
+        monkeypatch.setattr(Task, "match_models_rows", env.match_rows)
         monkeypatch.setattr(Task, "Jiyang_row_type", env.recheck)
         monkeypatch.setattr(Task, "jiejie_read_yield", env.read_yield)
-        monkeypatch.setattr(Task, "Scroll_print", env.scroll)
-        monkeypatch.setattr(Task, "Move_to_range", env.move)
-        monkeypatch.setattr(Task, "Click", env.click)
-        monkeypatch.setattr(Task, "Sleep_quiet", env.sleep)
+        monkeypatch.setattr(Task, "scroll_wheel", env.scroll)
+        monkeypatch.setattr(Task, "move_to_range", env.move)
+        monkeypatch.setattr(Task, "click", env.click)
+        monkeypatch.setattr(Task, "sleep_quietly", env.sleep)
         return env
 
     return build
@@ -376,7 +376,7 @@ def test_outranked_ignores_tiers_behind(fake):
 def test_no_list_lookup_when_card_was_clicked(fake):
     """本屏点过卡，鼠标就在列表里，不必再找一次列表位置
 
-    点卡时 Move_to_range 已经把鼠标落在列表的某一行上，
+    点卡时 move_to_range 已经把鼠标落在列表的某一行上，
     再匹配一次「寄养列表」纯属浪费——一屏一次，全表扫下来是可观的开销。
     """
     env = fake(screens=[[_card("六星太鼓", 67)], [_card("六星太鼓", 59)]])
@@ -390,7 +390,7 @@ def test_no_list_lookup_when_card_was_clicked(fake):
 def test_list_lookup_when_nothing_clicked(fake):
     """整屏一张卡都没点，鼠标位置不可信，必须先把鼠标放回列表
 
-    这是真机上暴露过的 bug：只有「找到卡」时才 Move_to_range，
+    这是真机上暴露过的 bug：只有「找到卡」时才 move_to_range，
     某屏一张卡都没匹配上时鼠标还停在页签上，滚轮滚不动列表，
     两帧相同就被误判成「列表到头」，扫描提前结束。
     """
@@ -473,27 +473,27 @@ def test_cap_table_matches_known_yields():
     太鼓六星 76、五星 67。按类型记的话「五星斗鱼读到 134」永远够不到
     斗鱼的 151，这一档的剩余行会被白点一遍。
     """
-    assert Lib.JIEJIE_YIELD_CAP["六星太鼓"] == 76
-    assert Lib.JIEJIE_YIELD_CAP["五星太鼓"] == 67
-    assert Lib.JIEJIE_YIELD_CAP["六星斗鱼"] == 151
-    assert Lib.JIEJIE_YIELD_CAP["五星斗鱼"] == 134
+    assert Task_Lib.JIEJIE_YIELD_CAP["六星太鼓"] == 76
+    assert Task_Lib.JIEJIE_YIELD_CAP["五星太鼓"] == 67
+    assert Task_Lib.JIEJIE_YIELD_CAP["六星斗鱼"] == 151
+    assert Task_Lib.JIEJIE_YIELD_CAP["五星斗鱼"] == 134
 
 
 def test_yield_cap_lookup():
     """按档位取上限；未知档位返回 None，调用方按「没有上限」处理"""
-    assert Lib.jiejie_yield_cap("六星太鼓") == 76
-    assert Lib.jiejie_yield_cap("五星斗鱼") == 134
-    assert Lib.jiejie_yield_cap("未知档位") is None
-    assert Lib.jiejie_yield_cap(None) is None
+    assert Task_Lib.jiejie_yield_cap("六星太鼓") == 76
+    assert Task_Lib.jiejie_yield_cap("五星斗鱼") == 134
+    assert Task_Lib.jiejie_yield_cap("未知档位") is None
+    assert Task_Lib.jiejie_yield_cap(None) is None
 
 
 def test_card_type_extracted_from_priority_name():
     """压制判据要判「是不是同类型」，档位名带星级，必须先取出类型"""
-    assert Lib.jiejie_card_type("六星太鼓") == "太鼓"
-    assert Lib.jiejie_card_type("五星太鼓") == "太鼓"
-    assert Lib.jiejie_card_type("六星斗鱼") == "斗鱼"
-    assert Lib.jiejie_card_type("五星斗鱼") == "斗鱼"
-    assert Lib.jiejie_card_type("未知档位") == ""
+    assert Task_Lib.jiejie_card_type("六星太鼓") == "太鼓"
+    assert Task_Lib.jiejie_card_type("五星太鼓") == "太鼓"
+    assert Task_Lib.jiejie_card_type("六星斗鱼") == "斗鱼"
+    assert Task_Lib.jiejie_card_type("五星斗鱼") == "斗鱼"
+    assert Task_Lib.jiejie_card_type("未知档位") == ""
 
 
 # ------------------------------------------------------- 档间按优先级
@@ -975,9 +975,9 @@ def test_row_type_crops_around_row(monkeypatch):
         seen["shape"] = Img.shape
         seen["offset"] = origin_offset
         # 裁切块里的坐标是相对的：这一行在裁切块里 y 约 12（原图 40，裁切从 28 开始）
-        return [("六星太鼓", [[0, 12], [100, 42]], "0.010")]
+        return [("六星太鼓", [[0, 12], [100, 42]], 0.01)]
 
-    monkeypatch.setattr(Task, "Match_models_rows", fake_rows)
+    monkeypatch.setattr(Task, "match_models_rows", fake_rows)
     img = np.zeros((300, 400, 3), dtype=np.uint8)
     row = [[10, 40], [110, 70]]
 
@@ -991,7 +991,7 @@ def test_row_type_crops_around_row(monkeypatch):
 
 def test_row_type_returns_none_when_no_match(monkeypatch):
     """那一带已经认不出卡时返回 None，调用方据此跳过这一行"""
-    monkeypatch.setattr(Task, "Match_models_rows", lambda *a, **k: [])
+    monkeypatch.setattr(Task, "match_models_rows", lambda *a, **k: [])
     img = np.zeros((300, 400, 3), dtype=np.uint8)
 
     assert Task.Jiyang_row_type(img, [[10, 40], [110, 70]], PRIORITY) is None
@@ -999,8 +999,8 @@ def test_row_type_returns_none_when_no_match(monkeypatch):
 
 def test_row_type_rejects_far_row(monkeypatch):
     """裁切块边缘带进来的邻行不能冒充原行：偏离超过一行高就当认不出"""
-    monkeypatch.setattr(Task, "Match_models_rows",
-                        lambda *a, **k: [("六星太鼓", [[0, 60], [100, 90]], "0.010")])
+    monkeypatch.setattr(Task, "match_models_rows",
+                        lambda *a, **k: [("六星太鼓", [[0, 60], [100, 90]], 0.01)])
     img = np.zeros((300, 400, 3), dtype=np.uint8)
     row = [[10, 40], [110, 70]]      # 原行中心 y=55，裁切后邻行中心 28+75=103
 
@@ -1011,14 +1011,14 @@ def test_row_type_rejects_far_row(monkeypatch):
 
 
 def _stub_find_click(monkeypatch, found):
-    """替掉 Find_Click_windows，记录点了哪些模板"""
+    """替掉 find_and_click_window，记录点了哪些模板"""
     calls = []
 
     def fake_click(Hwnd, Model_path, Threshold, message_F, message_C):
         calls.append(Model_path)
         return found.get(Model_path, False)
 
-    monkeypatch.setattr(Task, "Find_Click_windows", fake_click)
+    monkeypatch.setattr(Task, "find_and_click_window", fake_click)
     return calls
 
 

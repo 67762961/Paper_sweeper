@@ -14,7 +14,7 @@ import sys
 import numpy as np
 import pytest
 
-import main
+from app import main
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOOLS_DIR = os.path.join(PROJECT_ROOT, "tools")
@@ -27,17 +27,17 @@ import clean_logs  # noqa: E402
 @pytest.fixture(autouse=True)
 def _reset_shot_state():
     """截图是模块级全局状态，用例之间必须清干净，句柄也要关掉"""
-    import Lib
+    from libs import Basic_Lib
 
-    Lib._SHOT_MODE = "off"
-    Lib._SHOT_DIR = None
-    Lib._SHOT_SAVED = 0
-    Lib._SHOT_INDEX = None
+    Basic_Lib._SHOT_MODE = "off"
+    Basic_Lib._SHOT_DIR = None
+    Basic_Lib._SHOT_SAVED = 0
+    Basic_Lib._SHOT_INDEX = None
     yield
-    if Lib._SHOT_INDEX is not None:
-        Lib._SHOT_INDEX.close()
-        Lib._SHOT_INDEX = None
-    Lib._SHOT_MODE = "off"
+    if Basic_Lib._SHOT_INDEX is not None:
+        Basic_Lib._SHOT_INDEX.close()
+        Basic_Lib._SHOT_INDEX = None
+    Basic_Lib._SHOT_MODE = "off"
 
 
 # ------------------------------------------------------- 日志目录分层
@@ -112,11 +112,11 @@ def _write_shot_pref(mode):
 
 def test_log_stream_日志放进截图目录(tmp_path, monkeypatch):
     """开了截图档位时，这次 .log 直接进 shots_<stamp>/，日期目录下不再散着 .log"""
-    import Lib
+    from libs import Basic_Lib
 
     monkeypatch.chdir(tmp_path)
     _write_shot_pref("all")
-    Lib._SHOT_MODE = "off"
+    Basic_Lib._SHOT_MODE = "off"
 
     with main._log_stream(None, "console_output") as log_path:
         print("x")
@@ -134,17 +134,17 @@ def test_log_stream_日志放进截图目录(tmp_path, monkeypatch):
 
 def test_log_stream_收尾只多两行SHOT(tmp_path, monkeypatch):
     """截图明细不进控制台：整场只在收尾多两行 SHOT-（汇总 + 指路）"""
-    import Lib
+    from libs import Basic_Lib
 
     monkeypatch.chdir(tmp_path)
     _write_shot_pref("all")
-    Lib._SHOT_MODE = "off"
+    Basic_Lib._SHOT_MODE = "off"
 
     with main._log_stream(None, "console_output") as log_path:
         print("TASK- ----- 干正事")
         for _ in range(5):
-            Lib._record_shot(np.zeros((20, 30, 3), dtype=np.uint8), "match_model",
-                             "./pic/common/确定.png", "0.300", 0.05, True, (1, 1), (10, 10))
+            Basic_Lib._record_shot(np.zeros((20, 30, 3), dtype=np.uint8), "match_model",
+                             "./pic/common/确定.png", 0.3, 0.05, True, (1, 1), (10, 10))
 
     content = open(log_path, encoding="utf-8").read()
     shot_lines = [l for l in content.splitlines() if l.startswith("SHOT-")]
@@ -155,11 +155,11 @@ def test_log_stream_收尾只多两行SHOT(tmp_path, monkeypatch):
 
 
 def test_log_stream_关闭时不建截图目录(tmp_path, monkeypatch):
-    import Lib
+    from libs import Basic_Lib
 
     monkeypatch.chdir(tmp_path)
     _write_shot_pref("off")
-    Lib._SHOT_MODE = "off"
+    Basic_Lib._SHOT_MODE = "off"
 
     with main._log_stream(None, "single_digui") as log_path:
         print("x")

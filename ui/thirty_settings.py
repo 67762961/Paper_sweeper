@@ -8,11 +8,11 @@
 （``parent.width()`` AttributeError），没法在无 GUI 环境里直接测。把读写与归一化
 放在这里，pytest 就能脱离 Qt 覆盖「长度不对 / 值非法 / 0 不能当假值」这些最容易写错的地方。
 
-**为什么不复用 ``Lib.read_config`` / ``Lib.write_config``**（本模块唯一的「绕开公共函数」）：
+**为什么不复用 ``Basic_Lib.read_config`` / ``Basic_Lib.write_config``**（本模块唯一的「绕开公共函数」）：
 
-1. 引号是在**读**的时候丢的——``Lib.read_config`` 没设 ``preserve_quotes``，
+1. 引号是在**读**的时候丢的——``Basic_Lib.read_config`` 没设 ``preserve_quotes``，
    用户手写的 ``"master"`` 读进来就变成 ``master``，写回后多出一堆无意义的 diff；
-2. 长命令折行是**写**造成的——``Lib.write_config`` 没设 ``width``（默认 80），
+2. 长命令折行是**写**造成的——``Basic_Lib.write_config`` 没设 ``width``（默认 80），
    ``启动项`` 里的 MuMu 启动命令会被折成两行；
 3. 列表变块状与用哪个 writer **无关**，只跟是否原地切片有关：用
    ``sec["副本"][:] = [...]`` 原地赋值时 flow 风格保持；一旦整体替换
