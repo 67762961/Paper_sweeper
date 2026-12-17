@@ -521,6 +521,30 @@ def write_task_time_pair(accounts, times_name):
     return Now
 
 
+def _resolve_shared_accounts(pair):
+    """取主副账号并校验；无效时输出提示并返回 None"""
+    try:
+        Pair = pair()
+        accounts = [Pair[0], Pair[1]]
+    except (KeyError, IndexError, TypeError):
+        print("TASK- ----- 未配置有效的主副账号，请检查 Setting.yml 的 启动项")
+        return None
+
+    if (
+        not all(isinstance(account, str) and account for account in accounts)
+        or accounts[0] == accounts[1]
+    ):
+        print("TASK- ----- 主副账号配置无效，请检查 Setting.yml 的 启动项")
+        return None
+
+    registered = set(read_accounts())
+    missing = [account for account in accounts if account not in registered]
+    if missing:
+        print("TASK- ----- 主副账号未在 Setting.yml 的 启动项 中登记:", "、".join(missing))
+        return None
+    return accounts
+
+
 def run_shared_task(name, pair, work, window=None):
     """双账号协作任务的固定流程：两账号一起判定，任一未完成则整体执行一次
 
@@ -544,8 +568,13 @@ def run_shared_task(name, pair, work, window=None):
             return
         print("TASK- ----- 当前时间在" + _fmt_window(window) + "之间 可以执行" + name + "任务")
 
-    # 用 Last_times.yml 的账号判断「该不该跑」
-    Accounts = read_accounts()
+    # 先确定配置的主副账号，再用它们判断「该不该跑」
+    Accounts = _resolve_shared_accounts(pair)
+    if Accounts is None:
+        _task_line(name + "任务结束")
+        return
+    Pair = {0: Accounts[0], 1: Accounts[1]}
+
     Flag = {}
     for i in range(2):
         check_stop()
@@ -554,8 +583,6 @@ def run_shared_task(name, pair, work, window=None):
         Flag[i] = now.date() == last_time.date()
 
     if not (Flag[0] and Flag[1]):
-        # 用 Setting.yml 的主副账号决定「谁跟谁配对跑」
-        Pair = pair()
         print("        TASK- ----- 开始执行" + name + "任务")
         if work(Pair):
             Now = write_task_time_pair(Pair, name)

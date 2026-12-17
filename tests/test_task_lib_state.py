@@ -12,6 +12,13 @@ import pytest
 from libs import Basic_Lib, Task_Lib
 
 
+def _write_launch_items(*accounts):
+    Basic_Lib.write_config(
+        "./config/Setting.yml",
+        {"启动项": {account: {"启动命令": f"{account}.exe"} for account in accounts}},
+    )
+
+
 def test_run_accounts_task_without_accounts_logs_hint(tmp_config_dir, capsys):
     calls = []
 
@@ -142,3 +149,97 @@ def test_hard_run_without_last_time_nodes_writes_back(tmp_config_dir):
     assert calls == ["master"]
     loaded = Basic_Lib.read_config("./state/Last_times.yml")
     assert "邮件领取" in loaded["master"]
+
+
+@pytest.mark.parametrize("registered", [[], ["master"]])
+def test_shared_task_requires_registered_pair_accounts(
+    tmp_config_dir, registered, capsys
+):
+    _write_launch_items(*registered)
+    calls = []
+
+    Task_Lib.run_shared_task(
+        "寮三十",
+        lambda: {0: "master", 1: "slaves"},
+        lambda pair: calls.append(pair) or True,
+    )
+
+    output = capsys.readouterr().out
+    assert calls == []
+    assert "主副账号" in output
+    assert "启动项" in output
+
+
+@pytest.mark.parametrize(
+    "pair_result",
+    [
+        None,
+        {},
+        {0: "master", 1: "master"},
+    ],
+)
+def test_shared_task_rejects_invalid_pair(tmp_config_dir, pair_result, capsys):
+    _write_launch_items("master", "slaves")
+    calls = []
+
+    Task_Lib.run_shared_task(
+        "寮三十",
+        lambda: pair_result,
+        lambda pair: calls.append(pair) or True,
+    )
+
+    output = capsys.readouterr().out
+    assert calls == []
+    assert "主副账号" in output
+
+
+def test_shared_task_uses_configured_pair_when_launch_order_differs(tmp_config_dir):
+    _write_launch_items("extra", "slaves", "master")
+    today = datetime.now().strftime("%Y-%m-%d")
+    old = "2026-01-01 00:00:00"
+    Basic_Lib.write_config(
+        "./state/Last_times.yml",
+        {
+            "extra": {"寮三十": f"{today} 00:00:00"},
+            "slaves": {"寮三十": f"{today} 00:00:00"},
+            "master": {"寮三十": old},
+        },
+    )
+    calls = []
+
+    Task_Lib.run_shared_task(
+        "寮三十",
+        lambda: {0: "master", 1: "slaves"},
+        lambda pair: calls.append(dict(pair)) or True,
+    )
+
+    assert calls == [{0: "master", 1: "slaves"}]
+    loaded = Basic_Lib.read_config("./state/Last_times.yml")
+    assert loaded["master"]["寮三十"].startswith(today)
+    assert loaded["slaves"]["寮三十"].startswith(today)
+    assert loaded["extra"]["寮三十"] == f"{today} 00:00:00"
+
+
+def test_shared_task_skips_when_configured_pair_already_done(tmp_config_dir):
+    _write_launch_items("extra", "master", "slaves")
+    today = datetime.now().strftime("%Y-%m-%d")
+    old = "2026-01-01 00:00:00"
+    Basic_Lib.write_config(
+        "./state/Last_times.yml",
+        {
+            "extra": {"寮三十": old},
+            "master": {"寮三十": f"{today} 00:00:00"},
+            "slaves": {"寮三十": f"{today} 00:00:00"},
+        },
+    )
+    calls = []
+
+    Task_Lib.run_shared_task(
+        "寮三十",
+        lambda: {0: "master", 1: "slaves"},
+        lambda pair: calls.append(pair) or True,
+    )
+
+    assert calls == []
+    loaded = Basic_Lib.read_config("./state/Last_times.yml")
+    assert loaded["extra"]["寮三十"] == old
