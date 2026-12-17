@@ -67,6 +67,37 @@ def test_read_completions_survives_broken_config(tmp_config_dir):
     assert main.read_completions() == {}
 
 
+@pytest.mark.parametrize(
+    "content",
+    ["[]\n", "- master\n- slaves\n", "坏根\n", "123\n", "true\n"],
+)
+def test_read_completions_survives_non_mapping_root(
+    tmp_config_dir, tmp_state_dir, content
+):
+    """合法 YAML 但根节点不是映射时，只读刷新按空历史处理且不碰文件"""
+    Basic_Lib.write_config(
+        "./config/Setting.yml",
+        {"启动项": {"master": {"启动命令": "a.exe"}}},
+    )
+    state_file = tmp_state_dir / "Last_times.yml"
+    state_file.write_text(content, encoding="utf-8")
+    original = state_file.read_bytes()
+
+    assert main.read_completions() == {}
+    assert main.latest_completion(main.get_task("digui")) is None
+    assert main.entry_done_today(main.get_task("digui")) is False
+    assert state_file.read_bytes() == original
+    assert list(tmp_state_dir.glob("Last_times.yml.corrupt-*.bak")) == []
+
+    # 只读刷新不修文件；真正执行任务时仍由 check_lasttime 先备份再重置。
+    moment = Task_Lib.check_lasttime("master", "每日一签")
+    assert moment.year == 2000
+    backups = list(tmp_state_dir.glob("Last_times.yml.corrupt-*.bak"))
+    assert len(backups) == 1
+    assert backups[0].read_bytes() == original
+    assert "每日一签" in Basic_Lib.read_config("./state/Last_times.yml")["master"]
+
+
 def test_read_task_switches_survives_broken_config(tmp_config_dir):
     (tmp_config_dir / "Gui_state.yml").write_text("任务开关: [坏\n", encoding="utf-8")
     switches = main.read_task_switches()

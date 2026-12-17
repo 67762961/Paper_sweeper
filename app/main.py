@@ -191,6 +191,10 @@ def read_completions():
     """
     paths.ensure_state_dir()
     config_data = read_config(paths.LAST_TIMES) or {}
+    if not isinstance(config_data, dict):
+        # 根节点是列表、字符串等合法 YAML 时 read_config 会原样返回；
+        # 只读路径按空历史处理，不写盘也不备份，真正执行任务时由 check_lasttime 修复。
+        return {}
     completions = {}
     for account, account_data in config_data.items():
         if not isinstance(account_data, dict):
