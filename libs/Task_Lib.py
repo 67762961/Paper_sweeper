@@ -376,19 +376,26 @@ def ready_daily(last_time, now):
 
 
 def ready_weekly(last_time, now):
-    """本周未完成才执行：按 ISO 周比较"""
-    return last_time.isocalendar()[1] != now.isocalendar()[1]
+    """本周未完成才执行：按 ISO 年 + 周序号比较（跨年同周号不算同一周）
+
+    只认「上次完成 → 现在」的正向时间：上次时间在未来（时钟回拨或手改状态）
+    时视为未到执行时间，不放行。
+    """
+    return last_time <= now and last_time.isocalendar()[:2] != now.isocalendar()[:2]
 
 
 def ready_after(hours):
     """距上次完成满 N 小时才执行（工厂函数）
+
+    只认「上次完成 → 现在」的正向时间差：上次时间在未来（时钟回拨或手改状态）
+    时视为未满冷却，不放行。
 
     :param hours: 冷却小时数
     :return:      准入判断函数，带 hours 属性供 skip_text 生成文案
     """
 
     def check(last_time, now):
-        return abs(now - last_time) >= timedelta(hours=hours)
+        return now - last_time >= timedelta(hours=hours)
 
     check.hours = hours
     return check
