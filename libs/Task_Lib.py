@@ -376,8 +376,12 @@ def ready_daily(last_time, now):
 
 
 def ready_weekly(last_time, now):
-    """本周未完成才执行：按 ISO 年 + 周序号比较（跨年同周号不算同一周）"""
-    return last_time.isocalendar()[:2] != now.isocalendar()[:2]
+    """本周未完成才执行：按 ISO 年 + 周序号比较（跨年同周号不算同一周）
+
+    只认「上次完成 → 现在」的正向时间：上次时间在未来（时钟回拨或手改状态）
+    时视为未到执行时间，不放行。
+    """
+    return last_time <= now and last_time.isocalendar()[:2] != now.isocalendar()[:2]
 
 
 def ready_after(hours):

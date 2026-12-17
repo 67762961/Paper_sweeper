@@ -30,9 +30,10 @@ OLD_STAMP = "2026-01-01 00:00:00"
 @pytest.mark.parametrize(
     ("last_time", "now", "expected"),
     [
-        # 都是 ISO 第 1 周，但 ISO 年不同 → 不是同一周，应放行
+        # 过去时间、不同 ISO 年（跨年同周号）→ 不是同一周，应放行
         (datetime(2026, 1, 1), datetime(2027, 1, 4), True),
-        (datetime(2027, 1, 4), datetime(2026, 1, 1), True),
+        # 上次时间在未来 → 即使不同 ISO 周也不放行
+        (datetime(2027, 1, 4), datetime(2026, 1, 1), False),
         # 跨公历年但同属 ISO 2026-W53 → 仍算同一周，跳过
         (datetime(2026, 12, 31), datetime(2027, 1, 1), False),
         # 同一 ISO 周与下一周
@@ -42,6 +43,15 @@ OLD_STAMP = "2026-01-01 00:00:00"
 )
 def test_ready_weekly_compares_iso_year_and_week(last_time, now, expected):
     assert Task_Lib.ready_weekly(last_time, now) is expected
+
+
+def test_ready_weekly_rejects_future_last_time():
+    now = datetime(2026, 1, 1)
+
+    assert Task_Lib.ready_weekly(datetime(2027, 1, 4), now) is False  # 不同 ISO 年
+    assert Task_Lib.ready_weekly(datetime(2026, 1, 10), now) is False  # 下一周
+    assert Task_Lib.ready_weekly(datetime(2026, 1, 2), now) is False  # 同一周
+    assert Task_Lib.ready_weekly(datetime(2025, 12, 25), now) is True  # 过去、不同周
 
 
 def test_ready_after_requires_elapsed_interval():

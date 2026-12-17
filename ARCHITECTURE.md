@@ -365,7 +365,7 @@ Single_operation(task_key, console_signal=None)  # 单任务运行
 | 类别 | 函数 | 职责 |
 | ---- | ---- | ---- |
 | 冷却 | `check_lasttime` | `Last_times.yml` 时间读取、缺失初始化与旧标量节点规范化迁移 |
-| 冷却 | `ready_daily` / `ready_weekly` / `ready_after(hours)` / `skip_text` | 准入策略：当日冷却 / 按 ISO 年+周去重的周冷却 / 距上次满 N 小时（只认正向 `now - last_time`，未来时间不放行）；按策略生成 SKIP 日志文案 |
+| 冷却 | `ready_daily` / `ready_weekly` / `ready_after(hours)` / `skip_text` | 准入策略：当日冷却 / 按 ISO 年+周去重的周冷却（要求 `last_time <= now`） / 距上次满 N 小时（只认正向 `now - last_time`）；周冷却与间隔冷却的未来时间不放行；按策略生成 SKIP 日志文案 |
 | 编排 | `run_accounts_task` | **单账号任务固定流程**：分隔线 → 时间窗 → 遍历账号 → 取上次时间 → 准入判断 → 执行业务 → 写回时间。参数 `(name, ready, work, window=None, write_back=True)`；`ready=None` 表示硬跑（不读上次时间、不判断冷却与时间窗） |
 | 编排 | `run_shared_task` | **双账号协作任务固定流程**：只取一次 `pair()`，校验后只用同一对配置主副账号一起判定（任一未完成即执行）、执行业务与写回；业务只执行一次，成功后主副账号双写。参数 `(name, pair, work, window=None)` |
 | 编排 | `write_task_time` / `write_task_time_pair` / `TASK_LINE_WIDTH` | 写回单个账号 / 双账号的完成时间，自动建立缺失的账号与任务节点；分隔线统一 84 字符 |
