@@ -239,6 +239,13 @@ def test_write_config_preserves_indent_style(tmp_config_dir):
 # ------------------------------------------------- 完成时间读取（main 侧）
 
 
+def _set_launch_accounts(*accounts):
+    Basic_Lib.write_config(
+        "./config/Setting.yml",
+        {"启动项": {account: {"启动命令": f"{account}.exe"} for account in accounts}},
+    )
+
+
 def test_read_completions_missing_file(tmp_config_dir):
     assert main.read_completions() == {}
 
@@ -258,6 +265,7 @@ def test_read_completions_skips_non_mapping_account(tmp_config_dir):
 
 def test_entry_done_today_all_keys_present(tmp_config_dir):
     today = "2026-10-19"
+    _set_launch_accounts("master", "slaves")
     data = {
         "master": {"邮件领取": f"{today} 08:00:00"},
         "slaves": {"邮件领取": f"{today} 09:00:00"},
@@ -273,6 +281,7 @@ def test_entry_done_today_complete(tmp_config_dir):
 
     today = datetime.date.today().strftime("%Y-%m-%d")
     entry = main.get_task("digui")
+    _set_launch_accounts("master", "slaves")
     data = {
         account: {key: f"{today} 08:00:00" for key in entry.check_keys}
         for account in ("master", "slaves")
@@ -286,12 +295,14 @@ def test_entry_done_today_yesterday_is_not_done(tmp_config_dir):
 
     yesterday = (datetime.date.today() - datetime.timedelta(days=1)).strftime("%Y-%m-%d")
     entry = main.get_task("digui")
+    _set_launch_accounts("master")
     data = {account: {key: f"{yesterday} 08:00:00" for key in entry.check_keys} for account in ("master",)}
     Basic_Lib.write_config("./state/Last_times.yml", data)
     assert main.entry_done_today(entry) is False
 
 
 def test_latest_completion_picks_newest(tmp_config_dir):
+    _set_launch_accounts("master", "slaves")
     data = {
         "master": {"寮三十": "2026-10-19 08:00:00"},
         "slaves": {"寮三十": "2026-10-19 10:00:00"},
@@ -303,13 +314,57 @@ def test_latest_completion_picks_newest(tmp_config_dir):
 
 
 def test_latest_completion_none_when_absent(tmp_config_dir):
+    _set_launch_accounts("master")
     Basic_Lib.write_config("./state/Last_times.yml", {"master": {}})
     assert main.latest_completion(main.get_task("digui")) is None
+
+
+def test_entry_done_today_ignores_orphan_account(tmp_config_dir):
+    import datetime
+
+    today = datetime.date.today().strftime("%Y-%m-%d")
+    entry = main.get_task("digui")
+    _set_launch_accounts("master", "slaves")
+    data = {
+        account: {key: f"{today} 08:00:00" for key in entry.check_keys}
+        for account in ("master", "slaves")
+    }
+    data["orphan"] = {}
+    Basic_Lib.write_config("./state/Last_times.yml", data)
+    assert main.entry_done_today(entry) is True
+
+
+def test_latest_completion_ignores_orphan_account(tmp_config_dir):
+    _set_launch_accounts("master")
+    Basic_Lib.write_config(
+        "./state/Last_times.yml",
+        {
+            "master": {"寮三十": "2026-10-19 08:00:00"},
+            "orphan": {"寮三十": "2026-10-19 23:00:00"},
+        },
+    )
+    latest = main.latest_completion(main.get_task("thirty"))
+    assert latest.hour == 8
+
+
+def test_completion_state_without_launch_accounts(tmp_config_dir):
+    import datetime
+
+    today = datetime.date.today().strftime("%Y-%m-%d")
+    entry = main.get_task("digui")
+    data = {
+        account: {key: f"{today} 08:00:00" for key in entry.check_keys}
+        for account in ("master", "slaves")
+    }
+    Basic_Lib.write_config("./state/Last_times.yml", data)
+    assert main.entry_done_today(entry) is False
+    assert main.latest_completion(entry) is None
 
 
 def test_completion_snapshot_and_advanced(tmp_config_dir):
     import datetime
 
+    _set_launch_accounts("master")
     Basic_Lib.write_config("./state/Last_times.yml", {"master": {"寮三十": "2026-10-19 08:00:00"}})
     before = main.completion_snapshot()
 

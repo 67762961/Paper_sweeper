@@ -22,6 +22,7 @@ from libs.Basic_Lib import (
     request_stop,
     write_config,
 )
+from libs.Task_Lib import read_accounts
 from app.Task_SignIn import MainTask_Signin
 from app.Task_Fengmo import MainTask_Fengmo
 from app.Task_Digui import MainTask_Digui
@@ -203,10 +204,13 @@ def read_completions():
 
 
 def latest_completion(entry, completions=None):
-    """取该任务在所有账号、所有状态键中的最新完成时间，没有记录时返回 None"""
+    """取该任务在所有有效账号、所有状态键中的最新完成时间，没有记录时返回 None"""
     completions = read_completions() if completions is None else completions
     latest = None
-    for account_data in completions.values():
+    for account in read_accounts():
+        account_data = completions.get(account)
+        if not isinstance(account_data, dict):
+            continue
         for key in entry.lasttime_keys:
             moment = account_data.get(key)
             if moment is not None and (latest is None or moment > latest):
@@ -231,16 +235,20 @@ def completion_advanced(before, after):
 
 
 def entry_done_today(entry, completions=None, today=None):
-    """该任务参与今日判定的状态键，是否在所有账号上都已有今天的完成记录"""
+    """该任务参与今日判定的状态键，是否在所有有效账号上都已有今天的完成记录"""
     completions = read_completions() if completions is None else completions
     today = today or datetime.date.today()
     keys = entry.check_keys
-    if not keys or not completions:
+    accounts = read_accounts()
+    if not keys or not accounts:
         return False
 
-    for key in keys:
-        # 每个状态键都必须在每个账号上都有今天的记录，缺一个即视为今日未完成
-        for account_data in completions.values():
+    for account in accounts:
+        account_data = completions.get(account)
+        if not isinstance(account_data, dict):
+            return False
+        # 每个状态键都必须在每个有效账号上都有今天的记录，缺一个即视为今日未完成
+        for key in keys:
             moment = account_data.get(key)
             if moment is None or moment.date() != today:
                 return False
