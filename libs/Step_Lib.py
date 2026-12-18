@@ -244,6 +244,7 @@ def itface_scroll(hwnd):
         Range, Matchs = find_match_in_window(hwnd, "./pic/courtyard/式神录.png", 0.05, 0)
         if Range:
             print("        INFO-", Matchs, "检测到卷轴已经打开")
+            return 1
         else:
             print("        INFO-", Matchs, "打开卷轴失败")
             return 0

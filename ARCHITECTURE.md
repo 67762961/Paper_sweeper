@@ -356,7 +356,7 @@ Single_operation(task_key, console_signal=None)  # 单任务运行
 | 登录 | `log_in` | 按 `Setting.yml.启动项` 拉起 MuMu，处理适龄提示 |
 | 窗口 | `ensure_window` | 按标题子串枚举可见窗口；找不到则 `log_in` 启动后再找（**会启动游戏**） |
 | 界面 | `itface_host` | 庭院复位状态机：协作→弹窗→退出标志→Esc，上限约 30 轮 |
-| 界面 | `itface_quit` / `itface_scroll` / `itface_guild` / `itface_daily` / `itface_explore` | 退出界面、卷轴、阴阳寮、日常外显入口、探索/六道 |
+| 界面 | `itface_quit` / `itface_scroll` / `itface_guild` / `itface_daily` / `itface_explore` | 退出界面、卷轴、阴阳寮、日常外显入口、探索/六道；`itface_scroll` 成功返回 1、失败返回 0 |
 | 按键 | `press_esc` | 发送 Esc |
 | 编队 | `team_preset` | 式神录→预设编组→队伍→应用御魂预设 |
 
