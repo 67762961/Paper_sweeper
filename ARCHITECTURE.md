@@ -881,10 +881,12 @@ TaskRow.config_button（ui/widgets.py）
 | 函数 | 作用 |
 | ---- | ---- |
 | `screenshot_window(Hwnd)` | 只截窗口，返回 cv2 BGR 图像，不匹配、不点击 |
-| `match_models_in_image(Img, models, Threshold)` | 在一张**已截好**的图上依次试多个模板，返回 `[(名字, [左上, 右下], 得分), ...]`，只含命中项、按得分升序 |
+| `match_models_in_image(Img, models, Threshold, return_best=False)` | 在一张**已截好**的图上依次试多个模板，返回 `[(名字, [左上, 右下], 得分), ...]`，只含命中项、按得分升序；`return_best=True` 时返回 `(命中项列表, Best)`，`Best` 为未命中时最像的 `(得分, 名字, [左上, 右下])`，无可用模板时为 `None` |
 | `_read_template_cached(path)` | 模板解码缓存，键带 `mtime_ns` + 文件大小，换图立刻失效 |
 
 `match_models_in_image` 的阈值语义与 `match_model` 完全一致（`TM_SQDIFF_NORMED`，得分越小越像，`> Threshold` 判失败），所以两者可以互换；`tests/test_lib_match_multi.py` 有一条用例专门断言「拆开后的结果与原函数逐字段相同」。模板比待匹配图还大时直接跳过（否则 `cv2.matchTemplate` 会抛错），文件缺失则照旧抛 `ValueError` / `FileNotFoundError`。
+
+`return_best=True` 用于「没认出来时还要知道差多少」的调用方（如 `itface_host` 主界面未命中日志）：即使 `Results` 为空，`Best` 仍保留最低分的候选；默认仍只返回命中项列表。
 
 同一帧上找**同一种**卡的多行用 `match_models_in_image_all(Img, Model_path, Threshold, max_matches)`：蒙版法重复匹配，返回 `[[左上, 右下], ...]` 按 y 排序。
 
@@ -918,7 +920,7 @@ for step in range(30):
             return 0
 ```
 
-`itface_host` 是全局兜底：每轮只截一帧（`screenshot_window`），先判主界面，再在同一帧上按「一键返回庭院→拒绝协作→关闭→退出标志1→退出标志2」的顺序匹配候选（`match_models_in_image`，各用各的阈值，`关闭` 为 `0.01 + 0.01 * round`）。命中多个候选时按优先级只点第一个未在 `tried` 的候选；点击后进入下一轮重截，不重复点本尝试周期已试过的候选。没有可点候选才 `press_esc`（其内部 `itface_quit` 仍负责退出确认框检测和取消退出），Esc 后清空 `tried`、`round` 继续递增；最多 30 轮，成功返回 1，轮次耗尽返回 0。
+`itface_host` 是全局兜底：每轮只截一帧（`screenshot_window`），先判主界面，再在同一帧上按「一键返回庭院→拒绝协作→关闭→退出标志1→退出标志2」的顺序匹配候选（`match_models_in_image`，各用各的阈值，`关闭` 为 `0.01 + 0.01 * round`）。主界面未命中时用 `return_best=True` 取最像候选的分数，打印 `INFO- <得分> 未检测到庭院界面`（没有可匹配模板时只打印固定文案）。命中多个候选时按优先级只点第一个未在 `tried` 的候选；点击后进入下一轮重截，不重复点本尝试周期已试过的候选。没有可点候选才 `press_esc`（其内部 `itface_quit` 仍负责退出确认框检测和取消退出），Esc 后清空 `tried`、`round` 继续递增；最多 30 轮，成功返回 1，轮次耗尽返回 0。
 
 ### 7.3 双账号协作（寮三十 / 真蛇）
 

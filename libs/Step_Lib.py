@@ -138,11 +138,16 @@ def itface_host(hwnd):
         ctypes.windll.user32.SetForegroundWindow(hwnd)
         img = screenshot_window(hwnd)
 
-        main_hits = match_models_in_image(img, [("主界面", _HOST_MAIN)], _HOST_MAIN_THRESHOLD)
+        main_hits, main_best = match_models_in_image(
+            img, [("主界面", _HOST_MAIN)], _HOST_MAIN_THRESHOLD, return_best=True
+        )
         if main_hits:
             print("        INFO-", main_hits[0][2], "检测到进入庭院")
             return 1
-        print("        INFO- 未检测到庭院界面")
+        if main_best is None:
+            print("        INFO- 未检测到庭院界面")
+        else:
+            print("        INFO-", round(main_best[0], 3), "未检测到庭院界面")
 
         hits = {}
         for name, path, fixed_threshold in _HOST_CANDIDATES:

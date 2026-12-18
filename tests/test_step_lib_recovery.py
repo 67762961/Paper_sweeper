@@ -117,15 +117,17 @@ class _HostHarness:
         self.shots.append(img)
         return img
 
-    def match(self, img, models, threshold):
+    def match(self, img, models, threshold, return_best=False):
         assert len(models) == 1
         name, path = models[0]
         assert path == _HOST_PATHS[name]
         self.match_calls.append((img, name, threshold))
         score = img.get(name)
-        if score is None or score > threshold:
-            return []
-        return [(name, _BOXES[name], score)]
+        hits = [] if score is None or score > threshold else [(name, _BOXES[name], score)]
+        if not return_best:
+            return hits
+        best = None if score is None else (score, name, _BOXES[name])
+        return hits, best
 
     def click(self, hwnd, box, wait):
         name = _BOX_TO_NAME[tuple(map(tuple, box))]
@@ -183,6 +185,17 @@ def test_itface_host_首帧主界面立即返回(monkeypatch):
     assert harness.clicks == []
     assert harness.esc_calls == []
     assert harness.waits == []
+
+
+def test_itface_host_未命中日志带主界面分数(monkeypatch, capsys):
+    """未命中时也打印主界面最佳分数，而不是只有固定文案"""
+    frames = [{"主界面": 0.1893}, {"主界面": 0.0}]
+    harness = _patch_host(monkeypatch, frames, esc_results=[1])
+
+    assert Step_Lib.itface_host(1234) == 1
+    assert "INFO- 0.189 未检测到庭院界面" in capsys.readouterr().out
+    assert harness.esc_calls == [1234]
+    assert harness.clicks == []
 
 
 @pytest.mark.parametrize("name", ["一键返回庭院", "拒绝协作", "关闭", "退出标志1", "退出标志2"])

@@ -636,15 +636,18 @@ def screenshot_window(hwnd):
     return cv2.cvtColor(np.array(Screenshot), cv2.COLOR_RGB2BGR)
 
 
-def match_models_in_image(img, models, threshold):
+def match_models_in_image(img, models, threshold, return_best=False):
     """在一张已经截好的图上依次试多个模板
 
     :param Img:       cv2 BGR 图像（调用方自己截，可用 screenshot_window）
     :param models:    [(名字, 模板路径), ...]
     :param Threshold: 匹配阈值，语义与 match_model 一致
                       （TM_SQDIFF_NORMED，得分越小越像，超过阈值判失败）
+    :param return_best: 为 True 时连同未命中时最像的候选一起返回
     :return:          [(名字, [左上, 右下], 得分 float), ...]，
                       只含命中项，按得分升序（最像的在前）
+                      return_best=True 时返回 (Results, Best)；
+                      Best 为 (得分 float, 名字, [左上, 右下])，没有可匹配的模板时为 None
     """
     check_stop()
     img = np.uint8(img)
@@ -685,6 +688,8 @@ def match_models_in_image(img, models, threshold):
     else:
         _record_shot(img, "models_in_image", "-", "-", threshold, False)
 
+    if return_best:
+        return Results, Best
     return Results
 
 
