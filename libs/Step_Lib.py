@@ -14,7 +14,9 @@ from libs.Basic_Lib import (
     click,
     find_and_click_window,
     find_match_in_window,
+    match_models_in_image,
     read_config,
+    screenshot_window,
 )
 from libs.Device_Lib import find_window, wait_and_dismiss
 
@@ -97,126 +99,82 @@ def itface_quit(hwnd):
         return 0
 
 
+_HOST_MAIN = "./pic/courtyard/主界面.png"
+_HOST_MAIN_THRESHOLD = 0.05
+_HOST_MAX_ROUNDS = 30
+# (候选名, 模板路径, 固定阈值)；固定阈值为 None 表示「关闭」按整体轮次递增。
+_HOST_CANDIDATES = (
+    ("一键返回庭院", "./pic/common/一键返回庭院.png", 0.05),
+    ("拒绝协作", "./pic/common/拒绝协作.png", 0.01),
+    ("关闭", "./pic/common/关闭.png", None),
+    ("退出标志1", "./pic/common/退出标志1.png", 0.05),
+    ("退出标志2", "./pic/common/退出标志2.png", 0.05),
+)
+_HOST_HIT_LOGS = {
+    "一键返回庭院": "一键返回庭院",
+    "拒绝协作": "关闭协作",
+    "关闭": "关闭弹窗",
+    "退出标志1": "点击退出标志1",
+    "退出标志2": "点击退出标志2",
+}
+
+
+def _host_threshold(fixed_threshold, round_index):
+    """取候选阈值：「关闭」没有固定阈值，按整体轮次逐轮放宽。"""
+    if fixed_threshold is not None:
+        return fixed_threshold
+    return 0.01 + 0.01 * round_index
+
+
 def itface_host(hwnd):
     """
-    检测是否处在主界面
+    检测是否处在主界面；每轮只截一帧，同帧按优先级判断主界面和候选按钮。
     :param Hwnd:    窗口句柄
     :return: 成功 1 失败 0
     """
-
-    def Host_check(hwnd, Wait):
-        for i in range(Wait):
-            check_stop()
-            ctypes.windll.user32.SetForegroundWindow(hwnd)
-            Range, Matchs = find_match_in_window(hwnd, "./pic/courtyard/主界面.png", 0.05, 0)
-            if Range:
-                print("        INFO-", Matchs, "检测到进入庭院")
-                return 1
-            else:
-                print("        INFO-", Matchs, "未检测到庭院界面")
-                # 一键返回
-                Range, Matchs = find_match_in_window(hwnd, "./pic/common/一键返回庭院.png", 0.05, 0)
-                wait_and_dismiss(1)
-                if Range:
-                    click(hwnd, Range, 1)
-                    print("        INFO-", Matchs, "一键返回庭院")
-                    wait_and_dismiss(2)
-                    Check = Host_check(hwnd, 1)
-                    if Check:
-                        return 1
-                else:
-                    print("        INFO-", Matchs, "未发现一键返回庭院图标")
-                wait_and_dismiss(1)
-        return 0
-
-    current_state = "庭院界面"
-    Wait = 3
-    for step in range(30):
+    tried = set()
+    for round_index in range(_HOST_MAX_ROUNDS):
         check_stop()
-        match current_state:
-            case "庭院界面":
-                Check = Host_check(hwnd, Wait)
-                if Check:
-                    return 1
-                else:
-                    current_state = "检测协作"
-            case "检测协作":
-                # 检测协作
-                Range, Matchs = find_match_in_window(hwnd, "./pic/common/拒绝协作.png", 0.01, 0)
-                wait_and_dismiss(1)
-                if Range:
-                    click(hwnd, Range, 1)
-                    print("        INFO-", Matchs, "关闭协作")
-                    Check = Host_check(hwnd, 1)
-                    if Check:
-                        return 1
-                    else:
-                        current_state = "庭院界面"
-                        Wait = 1
-                else:
-                    print("        INFO-", Matchs, "未发现协作")
-                current_state = "检测弹窗"
-            case "检测弹窗":
-                # 检测弹窗
-                Range, Matchs = find_match_in_window(hwnd, "./pic/common/关闭.png", 0.01 + 0.01 * step, 0)
-                wait_and_dismiss(1)
-                if Range:
-                    click(hwnd, Range, 1)
-                    print("        INFO-", Matchs, "关闭弹窗")
-                    Check = Host_check(hwnd, 1)
-                    if Check:
-                        return 1
-                    else:
-                        current_state = "庭院界面"
-                        Wait = 1
-                else:
-                    print("        INFO-", Matchs, "未发现弹窗")
-                current_state = "检测退出标志1"
+        ctypes.windll.user32.SetForegroundWindow(hwnd)
+        img = screenshot_window(hwnd)
 
-            case "检测退出标志1":
-                Range, Matchs = find_match_in_window(hwnd, "./pic/common/退出标志1.png", 0.05, 0)
-                wait_and_dismiss(1)
-                if Range:
-                    click(hwnd, Range, 1)
-                    print("        INFO-", Matchs, "点击退出标志1")
-                    Check = Host_check(hwnd, 1)
-                    if Check:
-                        return 1
-                    else:
-                        current_state = "庭院界面"
-                        Wait = 1
-                else:
-                    print("        INFO-", Matchs, "未发现退出标志1")
-                current_state = "检测退出标志2"
+        main_hits, main_best = match_models_in_image(
+            img, [("主界面", _HOST_MAIN)], _HOST_MAIN_THRESHOLD, return_best=True
+        )
+        if main_hits:
+            print("        INFO-", main_hits[0][2], "检测到进入庭院")
+            return 1
+        if main_best is None:
+            print("        INFO- 未检测到庭院界面")
+        else:
+            print("        INFO-", round(main_best[0], 3), "未检测到庭院界面")
 
-            case "检测退出标志2":
-                Range, Matchs = find_match_in_window(hwnd, "./pic/common/退出标志2.png", 0.05, 0)
-                wait_and_dismiss(1)
-                if Range:
-                    click(hwnd, Range, 1)
-                    print("        INFO-", Matchs, "点击退出标志2")
-                    Check = Host_check(hwnd, 1)
-                    if Check:
-                        return 1
-                    else:
-                        current_state = "庭院界面"
-                        Wait = 1
-                else:
-                    print("        INFO-", Matchs, "未发现退出标志2")
-                current_state = "Esc退出"
+        hits = {}
+        for name, path, fixed_threshold in _HOST_CANDIDATES:
+            threshold = _host_threshold(fixed_threshold, round_index)
+            candidate_hits = match_models_in_image(img, [(name, path)], threshold)
+            if candidate_hits:
+                hits[name] = candidate_hits[0]
 
-            case "Esc退出":
-                for i in range(3):
-                    # 若Esc未触发退出界面 则再尝试
-                    if not press_esc(hwnd):
-                        wait_and_dismiss(1)
-                        Check = Host_check(hwnd, 1)
-                        if Check:
-                            return 1
-                    else:
-                        current_state = "庭院界面"
-                        break
-                current_state = "庭院界面"
+        picked = None
+        for name, _path, _fixed_threshold in _HOST_CANDIDATES:
+            if name in hits and name not in tried:
+                picked = hits[name]
+                break
+
+        if picked is None:
+            pressed = press_esc(hwnd)
+            tried.clear()
+            if not pressed:
+                wait_and_dismiss(1)
+            continue
+
+        name, box, score = picked
+        click(hwnd, box, 1)
+        tried.add(name)
+        print("        INFO-", score, _HOST_HIT_LOGS[name])
+        if name == "一键返回庭院":
+            wait_and_dismiss(2)
 
     print("        STEP- vvvvv 状态机轮次耗尽")
     return 0
@@ -244,6 +202,7 @@ def itface_scroll(hwnd):
         Range, Matchs = find_match_in_window(hwnd, "./pic/courtyard/式神录.png", 0.05, 0)
         if Range:
             print("        INFO-", Matchs, "检测到卷轴已经打开")
+            return 1
         else:
             print("        INFO-", Matchs, "打开卷轴失败")
             return 0

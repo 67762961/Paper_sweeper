@@ -116,6 +116,25 @@ def test_multi_match_threshold_is_inclusive_like_match_model(tmp_path, scene):
     assert miss == []
 
 
+def test_multi_match_return_best(tmp_path, scene):
+    """return_best=True 时把未命中时最像的候选也带出来"""
+    path = _write_template(tmp_path, "a.png", _crop(scene, 40, 50, 50, 40))
+
+    hit, best = Basic_Lib.match_models_in_image(
+        scene, [("A", path)], 0.05, return_best=True
+    )
+    assert hit
+    assert best[1] == "A"
+    assert round(best[0], 3) == hit[0][2]
+
+    miss, best = Basic_Lib.match_models_in_image(
+        scene, [("A", path)], -1.0, return_best=True
+    )
+    assert miss == []
+    assert best[1] == "A"
+    assert best[0] > -1.0
+
+
 def test_multi_match_empty_models(scene):
     """空模板列表返回空结果，不抛异常"""
     assert Basic_Lib.match_models_in_image(scene, [], 0.05) == []

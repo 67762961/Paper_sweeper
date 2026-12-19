@@ -355,8 +355,8 @@ Single_operation(task_key, console_signal=None)  # 单任务运行
 | ---- | ---- | ---- |
 | 登录 | `log_in` | 按 `Setting.yml.启动项` 拉起 MuMu，处理适龄提示 |
 | 窗口 | `ensure_window` | 按标题子串枚举可见窗口；找不到则 `log_in` 启动后再找（**会启动游戏**） |
-| 界面 | `itface_host` | 庭院复位状态机：协作→弹窗→退出标志→Esc，上限约 30 轮 |
-| 界面 | `itface_quit` / `itface_scroll` / `itface_guild` / `itface_daily` / `itface_explore` | 退出界面、卷轴、阴阳寮、日常外显入口、探索/六道 |
+| 界面 | `itface_host` | 庭院兜底循环：每轮只截一帧，同帧按优先级判断主界面→一键返回庭院→拒绝协作→关闭→退出标志1→退出标志2；候选 `tried` 防重复，无未尝试候选才 Esc；`关闭` 阈值 `0.01 + 0.01 * round`，最多 30 轮，无递归 |
+| 界面 | `itface_quit` / `itface_scroll` / `itface_guild` / `itface_daily` / `itface_explore` | 退出界面、卷轴、阴阳寮、日常外显入口、探索/六道；`itface_scroll` 成功返回 1、失败返回 0 |
 | 按键 | `press_esc` | 发送 Esc |
 | 编队 | `team_preset` | 式神录→预设编组→队伍→应用御魂预设 |
 
@@ -410,7 +410,7 @@ GUI 的「中断运行」走**协作式中断**，不用 `QThread.terminate()`�
 | `_sleep_with_stop` | 所有等待/点击后延时的睡眠改走它，最长每 0.2 s 一次检查，暂停响应上限约 0.2 s |
 | `match_model` / `find_match_in_window` / `find_match_in_window_range` / `find_multiple_matches_in_window` / `find_match_in_screen` / `find_and_click_window` | 截图匹配前后检查，避免大图匹配期间不可中断 |
 | `move_to_range`（点击前）/ `click` | 中断后不再多移动或多点一下 |
-| `itface_host` 状态机循环 / `itface_quit` / `itface_scroll` / `itface_guild` / `itface_explore` / `team_preset` | 界面跳转循环每轮检查 |
+| `itface_host` 兜底循环 / `itface_quit` / `itface_scroll` / `itface_guild` / `itface_explore` / `team_preset` | 界面跳转循环每轮检查 |
 | `log_in` | 25 s 启动等待与 100 轮适龄提示循环改走切片睡眠 |
 
 约定：**`libs/` 各层内除 `_sleep_with_stop` 外不应再出现裸 `time.sleep`**；长等待一律走 `_sleep_with_stop`，否则会卡住中断响应。
@@ -881,10 +881,12 @@ TaskRow.config_button（ui/widgets.py）
 | 函数 | 作用 |
 | ---- | ---- |
 | `screenshot_window(Hwnd)` | 只截窗口，返回 cv2 BGR 图像，不匹配、不点击 |
-| `match_models_in_image(Img, models, Threshold)` | 在一张**已截好**的图上依次试多个模板，返回 `[(名字, [左上, 右下], 得分), ...]`，只含命中项、按得分升序 |
+| `match_models_in_image(Img, models, Threshold, return_best=False)` | 在一张**已截好**的图上依次试多个模板，返回 `[(名字, [左上, 右下], 得分), ...]`，只含命中项、按得分升序；`return_best=True` 时返回 `(命中项列表, Best)`，`Best` 为未命中时最像的 `(得分, 名字, [左上, 右下])`，无可用模板时为 `None` |
 | `_read_template_cached(path)` | 模板解码缓存，键带 `mtime_ns` + 文件大小，换图立刻失效 |
 
 `match_models_in_image` 的阈值语义与 `match_model` 完全一致（`TM_SQDIFF_NORMED`，得分越小越像，`> Threshold` 判失败），所以两者可以互换；`tests/test_lib_match_multi.py` 有一条用例专门断言「拆开后的结果与原函数逐字段相同」。模板比待匹配图还大时直接跳过（否则 `cv2.matchTemplate` 会抛错），文件缺失则照旧抛 `ValueError` / `FileNotFoundError`。
+
+`return_best=True` 用于「没认出来时还要知道差多少」的调用方（如 `itface_host` 主界面未命中日志）：即使 `Results` 为空，`Best` 仍保留最低分的候选；默认仍只返回命中项列表。
 
 同一帧上找**同一种**卡的多行用 `match_models_in_image_all(Img, Model_path, Threshold, max_matches)`：蒙版法重复匹配，返回 `[[左上, 右下], ...]` 按 y 排序。
 
@@ -918,7 +920,7 @@ for step in range(30):
             return 0
 ```
 
-`itface_host` 是全局兜底：检测庭院 → 处理协作/弹窗/退出标志 → 必要时 Esc，失败返回 `0`。
+`itface_host` 是全局兜底：每轮只截一帧（`screenshot_window`），先判主界面，再在同一帧上按「一键返回庭院→拒绝协作→关闭→退出标志1→退出标志2」的顺序匹配候选（`match_models_in_image`，各用各的阈值，`关闭` 为 `0.01 + 0.01 * round`）。主界面未命中时用 `return_best=True` 取最像候选的分数，打印 `INFO- <得分> 未检测到庭院界面`（没有可匹配模板时只打印固定文案）。命中多个候选时按优先级只点第一个未在 `tried` 的候选；点击后进入下一轮重截，不重复点本尝试周期已试过的候选。没有可点候选才 `press_esc`（其内部 `itface_quit` 仍负责退出确认框检测和取消退出），Esc 后清空 `tried`、`round` 继续递增；最多 30 轮，成功返回 1，轮次耗尽返回 0。
 
 ### 7.3 双账号协作（寮三十 / 真蛇）
 
