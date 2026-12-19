@@ -521,6 +521,11 @@ def match_model(img, model_path, threshold, show_flag, search_range=None, is_win
         Img_region = img
         x1, y1 = 0, 0  # 区域相对于原图像的偏移量
 
+    # 区域装不下模板时没有合法匹配位置，按未命中处理，避免 cv2.matchTemplate 抛错
+    if Img_region.shape[0] < Img_model_height or Img_region.shape[1] < Img_model_width:
+        _record_shot(img, "match_model", model_path, 1.0, threshold, False)
+        return None, 1.0
+
     # 进行模板匹配
     Result = cv2.matchTemplate(Img_region, Img_model, cv2.TM_SQDIFF_NORMED)
 

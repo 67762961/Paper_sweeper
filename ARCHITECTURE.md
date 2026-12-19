@@ -872,6 +872,8 @@ TaskRow.config_button（ui/widgets.py）
 
 中文路径通过 `read_image`（`np.frombuffer` + `cv2.imdecode`）读取。
 
+`match_model` 在裁剪出搜索区域后先检查区域是否装得下模板：区域宽或高小于模板（包括搜索框在图外、起止写反而裁成空区域）时不调用 `cv2.matchTemplate`，而是按调试规则留一张无框 miss 截图并返回 `(None, 1.0)`。这里的 `1.0` 是“无有效区域、必然不命中”的占位分数，不是实际匹配得分；模板刚好与区域等大仍正常匹配，模板文件缺失仍报错。
+
 #### 7.1.1 一帧多用（`screenshot_window` / `match_models_in_image`）
 
 上面那条流水线是「识别一次就截一次图」。当同一个画面上要找多个东西时（寄养列表要先定位列表、再找卡、再找按钮），重复截图就成了大头——模板匹配本身只要几十毫秒，`pyautogui.screenshot` 才是瓶颈。
