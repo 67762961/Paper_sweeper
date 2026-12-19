@@ -534,7 +534,8 @@ def match_model(img, model_path, threshold, show_flag, search_range=None, is_win
 
     # 区域装不下模板时没有合法匹配位置，按未命中处理，避免 cv2.matchTemplate 抛错
     if Img_region.shape[0] < Img_model_height or Img_region.shape[1] < Img_model_width:
-        _record_shot(img, "match_model", model_path, 1.0, threshold, False)
+        _record_shot(img, "match_model", model_path, 1.0, threshold, False,
+                     offset=(x1, y1) if search_range is not None else None)
         return None, 1.0
 
     # 进行模板匹配

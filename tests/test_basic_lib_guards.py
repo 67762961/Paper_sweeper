@@ -150,7 +150,7 @@ def test_match_model_impossible_size_records_boxless_miss_shot(tmp_path, monkeyp
     assert (box, score) == (None, 1.0)
     assert len(calls) == 1
     args, kwargs = calls[0]
-    assert kwargs == {}
+    assert kwargs == {"offset": None}
     assert len(args) == 6, "无框 miss 不应传坐标参数"
     img_arg, origin, model_arg, shot_score, threshold, hit = args
     assert np.array_equal(img_arg, scene)
@@ -159,6 +159,40 @@ def test_match_model_impossible_size_records_boxless_miss_shot(tmp_path, monkeyp
     assert shot_score == 1.0
     assert threshold == 0.05
     assert hit is False
+
+
+@pytest.mark.parametrize(
+    ("search_range", "expected_offset"),
+    [
+        ([(10, 10), (20, 20)], (10, 10)),
+        ([(-30, -20), (15, 20)], (0, 0)),
+    ],
+    ids=["裁剪起点为正", "起点为负按 0 记录"],
+)
+def test_match_model_impossible_size_shot_keeps_clip_offset(
+    tmp_path, monkeypatch, search_range, expected_offset
+):
+    """带 search_range 的无有效区域分支也要把裁剪偏移交给截图记录，与正常路径一致。"""
+    scene = _make_scene()
+    model = scene[12:32, 40:60].copy()  # 20×20
+    path = _write_png(tmp_path / "偏移.png", model)
+    calls = []
+
+    def fake_record_shot(*args, **kwargs):
+        calls.append((args, kwargs))
+
+    monkeypatch.setattr(Basic_Lib, "_record_shot", fake_record_shot)
+
+    box, score = Basic_Lib.match_model(scene, path, 0.05, False, search_range=search_range)
+
+    assert (box, score) == (None, 1.0)
+    assert len(calls) == 1
+    args, kwargs = calls[0]
+    assert kwargs == {"offset": expected_offset}
+    assert len(args) == 6, "无框 miss 不应传坐标参数"
+    assert args[0].shape == scene.shape
+    assert args[1] == "match_model"
+    assert args[5] is False
 
 
 # ------------------------------------------------------------ write_image 按后缀编码
