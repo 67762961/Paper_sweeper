@@ -64,9 +64,10 @@ def test_match_model_whole_image_too_small_returns_miss(tmp_path, scene_shape, t
         [(10, 10), (25, 70)],
         [(80, 60), (20, 20)],
         [(200, 200), (250, 250)],
+        [(-100, -100), (-10, -10)],
         [(40, 40), (40, 40)],
     ],
-    ids=["区域比模板矮", "区域比模板窄", "起止点写反", "完全在图外", "空区域"],
+    ids=["区域比模板矮", "区域比模板窄", "起止点写反", "完全在图外", "负坐标全在图外", "空区域"],
 )
 def test_match_model_clipped_region_too_small_returns_miss(tmp_path, search_range):
     """整图够大但裁剪区域装不下模板时，同样按未命中处理。"""

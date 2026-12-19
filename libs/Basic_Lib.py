@@ -522,8 +522,8 @@ def match_model(img, model_path, threshold, show_flag, search_range=None, is_win
         height, width = img.shape[0:2]
         x1 = max(0, range_left_up[0])
         y1 = max(0, range_left_up[1])
-        x2 = min(width, range_right_down[0])
-        y2 = min(height, range_right_down[1])
+        x2 = max(0, min(width, range_right_down[0]))
+        y2 = max(0, min(height, range_right_down[1]))
 
         # 截取指定区域
         Img_region = img[y1:y2, x1:x2]

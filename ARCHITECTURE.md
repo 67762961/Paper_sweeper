@@ -874,7 +874,7 @@ TaskRow.config_button（ui/widgets.py）
 
 `write_image` 同样走 `cv2.imencode` + `tofile` 支持中文路径，并按文件后缀选择编码器：`.png` 走无损 PNG（不传 JPEG `quality`），`.jpg` / `.jpeg` 走 JPEG（`quality` 只对 JPEG 生效），其他后缀或无后缀不写盘并返回 `False`。调试截图由 `_shot_name` 固定命名为 `.jpg`，仍走原 JPEG 路径。
 
-`match_model` 在裁剪出搜索区域后先检查区域是否装得下模板：区域宽或高小于模板（包括搜索框在图外、起止写反而裁成空区域）时不调用 `cv2.matchTemplate`，而是按调试规则留一张无框 miss 截图并返回 `(None, 1.0)`。这里的 `1.0` 是“无有效区域、必然不命中”的占位分数，不是实际匹配得分；模板刚好与区域等大仍正常匹配，模板文件缺失仍报错。
+`match_model` 在裁剪出搜索区域后先检查区域是否装得下模板：区域宽或高小于模板（包括搜索框在图外、搜索框坐标为负越出左上边界、起止写反而裁成空区域）时不调用 `cv2.matchTemplate`，而是按调试规则留一张无框 miss 截图并返回 `(None, 1.0)`。这里的 `1.0` 是“无有效区域、必然不命中”的占位分数，不是实际匹配得分；模板刚好与区域等大仍正常匹配，模板文件缺失仍报错。
 
 #### 7.1.1 一帧多用（`screenshot_window` / `match_models_in_image`）
 
