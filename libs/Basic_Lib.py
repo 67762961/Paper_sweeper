@@ -247,9 +247,20 @@ _SHOT_LIMIT = 8000          # 单次运行张数上限（轮询场景会顶到�
 
 
 def write_image(file_path, img, quality=80):
-    """中文路径写图：cv2.imwrite 遇中文路径静默返回 False，必须走 imencode + tofile"""
+    """中文路径写图：cv2.imwrite 遇中文路径静默返回 False，必须走 imencode + tofile。
+
+    按文件后缀选择编码：.png 写无损 PNG（quality 仅对 JPEG 生效）；
+    .jpg / .jpeg 写 JPEG；其他后缀不写盘并返回 False，避免后缀与内容不一致。
+    """
     try:
-        Ok, Buffer = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, quality])
+        suffix = os.path.splitext(os.fspath(file_path))[1].lower()
+        if suffix == ".png":
+            Ok, Buffer = cv2.imencode(".png", img)
+        elif suffix in (".jpg", ".jpeg"):
+            Ok, Buffer = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, quality])
+        else:
+            print("        WAIT- ----- 截图写盘失败:", file_path, "不支持的图片后缀:", suffix or "（无后缀）")
+            return False
         if not Ok:
             return False
         Buffer.tofile(file_path)
@@ -511,8 +522,8 @@ def match_model(img, model_path, threshold, show_flag, search_range=None, is_win
         height, width = img.shape[0:2]
         x1 = max(0, range_left_up[0])
         y1 = max(0, range_left_up[1])
-        x2 = min(width, range_right_down[0])
-        y2 = min(height, range_right_down[1])
+        x2 = max(0, min(width, range_right_down[0]))
+        y2 = max(0, min(height, range_right_down[1]))
 
         # 截取指定区域
         Img_region = img[y1:y2, x1:x2]
@@ -520,6 +531,12 @@ def match_model(img, model_path, threshold, show_flag, search_range=None, is_win
         # 如果没有指定区域，使用整个图像
         Img_region = img
         x1, y1 = 0, 0  # 区域相对于原图像的偏移量
+
+    # 区域装不下模板时没有合法匹配位置，按未命中处理，避免 cv2.matchTemplate 抛错
+    if Img_region.shape[0] < Img_model_height or Img_region.shape[1] < Img_model_width:
+        _record_shot(img, "match_model", model_path, 1.0, threshold, False,
+                     offset=(x1, y1) if search_range is not None else None)
+        return None, 1.0
 
     # 进行模板匹配
     Result = cv2.matchTemplate(Img_region, Img_model, cv2.TM_SQDIFF_NORMED)
