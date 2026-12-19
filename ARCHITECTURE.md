@@ -327,7 +327,7 @@ Single_operation(task_key, console_signal=None)  # 单任务运行
 | 中断 | `TaskStopped` / `request_stop` / `reset_stop` / `stop_requested` / `check_stop` / `_sleep_with_stop` / `sleep_quietly` | 中断信号与检查点：`check_stop` 在已请求时抛 `TaskStopped`；`_sleep_with_stop` 按 0.2s 切片睡眠 |
 | 配置 | `read_config` / `write_config` | YAML 读写；`Last_times.yml` 时间读取在 L4 `check_lasttime` |
 | 电源 | `power_action` / `POWER_ACTIONS` | `logoff` / `sleep` / `shutdown` 三种动作，共用 `_enable_shutdown_privilege()` |
-| 识别 | `read_image` / `write_image` / `match_model` / `screenshot_window` / `clear_template_cache` | 中文路径读写图；`TM_SQDIFF_NORMED` 模板匹配（阈值越小越严）；模板缓存 |
+| 识别 | `read_image` / `write_image` / `match_model` / `screenshot_window` / `clear_template_cache` | 中文路径读写图（`write_image` 按后缀写 `.png` 无损或 `.jpg`/`.jpeg` JPEG，其他后缀返回 `False`）；`TM_SQDIFF_NORMED` 模板匹配（阈值越小越严）；模板缓存 |
 | 识别 | `find_match_in_window` / `find_match_in_window_range` / `find_multiple_matches_in_window` | 窗口截图匹配 / 区域匹配 / 多目标匹配（匹配后涂黑避免重复） |
 | 识别 | `match_models_in_image` / `match_models_in_image_all` / `match_models_rows` | 多模板匹配；`match_models_rows` 按行聚峰、行内比分数取最像的一张 |
 | 识别 | `find_match_in_screen` / `find_and_click_screen` | 全屏匹配与点击（协作拒绝等） |
@@ -871,6 +871,8 @@ TaskRow.config_button（ui/widgets.py）
 6. 阈值判定后返回区间与得分字符串。
 
 中文路径通过 `read_image`（`np.frombuffer` + `cv2.imdecode`）读取。
+
+`write_image` 同样走 `cv2.imencode` + `tofile` 支持中文路径，并按文件后缀选择编码器：`.png` 走无损 PNG（不传 JPEG `quality`），`.jpg` / `.jpeg` 走 JPEG（`quality` 只对 JPEG 生效），其他后缀或无后缀不写盘并返回 `False`。调试截图由 `_shot_name` 固定命名为 `.jpg`，仍走原 JPEG 路径。
 
 `match_model` 在裁剪出搜索区域后先检查区域是否装得下模板：区域宽或高小于模板（包括搜索框在图外、起止写反而裁成空区域）时不调用 `cv2.matchTemplate`，而是按调试规则留一张无框 miss 截图并返回 `(None, 1.0)`。这里的 `1.0` 是“无有效区域、必然不命中”的占位分数，不是实际匹配得分；模板刚好与区域等大仍正常匹配，模板文件缺失仍报错。
 

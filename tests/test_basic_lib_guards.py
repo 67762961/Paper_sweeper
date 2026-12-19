@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""基础库边界保护：match_model 的无效搜索区域。
+"""基础库边界保护：match_model 的无效搜索区域与 write_image 的后缀编码。
 
 全部用合成图和临时模板，不依赖真实截图、窗口句柄或游戏界面。
 """
@@ -158,3 +158,77 @@ def test_match_model_impossible_size_records_boxless_miss_shot(tmp_path, monkeyp
     assert shot_score == 1.0
     assert threshold == 0.05
     assert hit is False
+
+
+# ------------------------------------------------------------ write_image 按后缀编码
+
+
+def test_write_image_png_has_png_signature_and_roundtrips_losslessly(tmp_path):
+    """.png 必须是真 PNG，并且读回像素与原图完全一致。"""
+    frame = _make_scene(seed=7)
+    target = tmp_path / "真图.png"
+
+    assert Basic_Lib.write_image(target, frame) is True
+
+    data = target.read_bytes()
+    assert data.startswith(b"\x89PNG\r\n\x1a\n")
+    assert not data.startswith(b"\xff\xd8")
+    back = Basic_Lib.read_image(str(target))
+    assert back is not None
+    assert np.array_equal(back, frame)
+
+
+def test_write_image_jpg_keeps_original_jpeg_encoding(tmp_path):
+    """JPEG 路径的默认质量与自定义质量都仍和旧编码调用逐字节一致。"""
+    frame = _make_scene(seed=8)
+    default_target = tmp_path / "默认质量.jpg"
+    custom_target = tmp_path / "自定义质量.jpg"
+
+    assert Basic_Lib.write_image(default_target, frame) is True
+    assert Basic_Lib.write_image(custom_target, frame, quality=63) is True
+
+    assert default_target.read_bytes().startswith(b"\xff\xd8")
+    ok, default_buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 80])
+    assert ok
+    assert default_target.read_bytes() == default_buf.tobytes()
+    ok, custom_buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 63])
+    assert ok
+    assert custom_target.read_bytes() == custom_buf.tobytes()
+
+
+def test_write_image_supports_jpeg_and_uppercase_png_with_path(tmp_path):
+    """兼容 .jpeg、大写 .PNG 与 pathlib.Path 路径。"""
+    frame = _make_scene(seed=9)
+    jpeg_target = tmp_path / "截图.jpeg"
+    png_target = tmp_path / "截图.PNG"
+
+    assert Basic_Lib.write_image(jpeg_target, frame) is True
+    assert Basic_Lib.write_image(png_target, frame) is True
+
+    assert jpeg_target.read_bytes().startswith(b"\xff\xd8")
+    assert png_target.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+    jpeg_back = Basic_Lib.read_image(str(jpeg_target))
+    assert jpeg_back is not None and jpeg_back.shape == frame.shape
+    assert np.array_equal(Basic_Lib.read_image(str(png_target)), frame)
+
+
+@pytest.mark.parametrize("name", ["不支持.bmp", "没有后缀"])
+def test_write_image_rejects_unsupported_suffix_without_writing(tmp_path, capsys, name):
+    """未知后缀和无后缀不写盘，并打印原有风格的失败提示。"""
+    target = tmp_path / name
+    frame = _make_scene(seed=10)
+
+    assert Basic_Lib.write_image(target, frame) is False
+
+    assert not target.exists()
+    output = capsys.readouterr().out
+    assert "WAIT- ----- 截图写盘失败:" in output
+    assert "不支持的图片后缀:" in output
+
+
+def test_write_image_missing_directory_still_returns_false(tmp_path, capsys):
+    """保留原异常兜底：目录不存在时返回 False，不把异常抛给任务。"""
+    target = tmp_path / "不存在目录" / "截图.png"
+
+    assert Basic_Lib.write_image(target, _make_scene(seed=11)) is False
+    assert "WAIT- ----- 截图写盘失败:" in capsys.readouterr().out

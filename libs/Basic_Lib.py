@@ -247,9 +247,20 @@ _SHOT_LIMIT = 8000          # 单次运行张数上限（轮询场景会顶到�
 
 
 def write_image(file_path, img, quality=80):
-    """中文路径写图：cv2.imwrite 遇中文路径静默返回 False，必须走 imencode + tofile"""
+    """中文路径写图：cv2.imwrite 遇中文路径静默返回 False，必须走 imencode + tofile。
+
+    按文件后缀选择编码：.png 写无损 PNG（quality 仅对 JPEG 生效）；
+    .jpg / .jpeg 写 JPEG；其他后缀不写盘并返回 False，避免后缀与内容不一致。
+    """
     try:
-        Ok, Buffer = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, quality])
+        suffix = os.path.splitext(os.fspath(file_path))[1].lower()
+        if suffix == ".png":
+            Ok, Buffer = cv2.imencode(".png", img)
+        elif suffix in (".jpg", ".jpeg"):
+            Ok, Buffer = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, quality])
+        else:
+            print("        WAIT- ----- 截图写盘失败:", file_path, "不支持的图片后缀:", suffix or "（无后缀）")
+            return False
         if not Ok:
             return False
         Buffer.tofile(file_path)
