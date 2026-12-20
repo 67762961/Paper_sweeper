@@ -57,12 +57,13 @@ def apply_saved_theme(mode):
 
 
 def apply_theme(mode):
-    """切换并持久化主题；返回实际生效的模式"""
+    """切换并持久化主题；写盘失败返回 None 且不改变运行态"""
     if mode not in THEME_BY_MODE:
         mode = "light"
     current = prefs.load_prefs()
     current["theme"] = mode
-    prefs.save_prefs(current)
+    if not prefs.save_prefs(current):
+        return None
     return apply_saved_theme(mode)
 
 

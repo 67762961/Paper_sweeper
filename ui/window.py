@@ -219,6 +219,15 @@ class MainWindow(MSFluentWindow):
     def toggle_theme(self):
         """顶栏按钮：浅色 / 深色快速切换"""
         mode = theme_manager.toggle_theme()
+        if mode is None:
+            InfoBar.error(
+                "保存失败",
+                "无法写入 state/gui.json，请检查目录是否可写",
+                parent=self,
+                duration=4000,
+                position=InfoBarPosition.TOP_RIGHT,
+            )
+            return
         self._notify_theme(mode)
 
     def open_settings(self):
