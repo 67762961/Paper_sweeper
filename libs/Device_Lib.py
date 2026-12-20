@@ -11,6 +11,7 @@ import json
 import os
 import paths
 import subprocess
+from libs.Log_Lib import log_info, log_quit, log_wait
 from libs.Basic_Lib import (
     TaskStopped,
     _digit_glyphs,
@@ -28,7 +29,7 @@ from libs.Basic_Lib import (
 
 def wait_and_dismiss(seconds):
     if seconds <= 1:
-        print("        WAIT- sssss 等待{Time}秒钟".format(Time=seconds))
+        log_wait(f"等待{seconds}秒钟", fallback_level0=True)
         _sleep_with_stop(seconds)
     else:
         _long_wait_and_dismiss(seconds)
@@ -154,7 +155,7 @@ def _run_manager(manager_path, args, timeout=15):
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     except (OSError, subprocess.SubprocessError) as error:
-        print("        WAIT- ----- MuMuManager 调用失败:", error)
+        log_wait(f"MuMuManager 调用失败: {error}", level=0)
         return False
 
     output = (completed.stdout or b"").decode("utf-8", errors="replace").strip()
@@ -183,9 +184,9 @@ def shutdown_via_manager(manager_path, indexes):
     )
     for args in attempts:
         if _run_manager(manager_path, args):
-            print("        INFO- ----- 已通过 MuMuManager 请求关机 实例:", index_arg)
+            log_info(f"已通过 MuMuManager 请求关机 实例: {index_arg}", level=0)
             return True
-        print("        INFO- ----- MuMuManager 关机命令未成功 尝试下一种写法:", " ".join(args))
+        log_info(f"MuMuManager 关机命令未成功 尝试下一种写法: {' '.join(args)}", level=0)
     return False
 
 
@@ -206,7 +207,7 @@ def close_emulators(wait_seconds=2):
     commands = _launch_commands(config)
     accounts = controlled_accounts(config)
     if not accounts:
-        print("        INFO- ----- Setting.yml 未登记任何启动项 无可关闭的模拟器")
+        log_info("Setting.yml 未登记任何启动项 无可关闭的模拟器", level=0)
         return result
 
     # 关闭前先记录哪些账号本来就在跑，用来区分 closed 与 missing
@@ -214,7 +215,7 @@ def close_emulators(wait_seconds=2):
     alive = [account for account, hwnd in running_before.items() if hwnd]
 
     if not alive:
-        print("        INFO- ----- 未发现正在运行的受控模拟器窗口")
+        log_info("未发现正在运行的受控模拟器窗口", level=0)
         result["missing"] = list(accounts)
         return result
 
@@ -226,7 +227,7 @@ def close_emulators(wait_seconds=2):
             break
 
     if manager_path:
-        print("        INFO- ----- 使用 MuMuManager:", manager_path)
+        log_info(f"使用 MuMuManager: {manager_path}", level=0)
         indexes = [parse_instance_number(commands.get(account)) for account in alive]
         indexes = [index for index in indexes if index is not None]
         if indexes:
@@ -234,10 +235,10 @@ def close_emulators(wait_seconds=2):
             try:
                 _sleep_with_stop(wait_seconds)
             except TaskStopped:
-                print("        QUIT- ----- 关闭模拟器收到中断请求 已停止")
+                log_quit("关闭模拟器收到中断请求 已停止", level=0)
                 return result
     else:
-        print("        INFO- ----- 未找到 MuMuManager 降级为关窗口")
+        log_info("未找到 MuMuManager 降级为关窗口", level=0)
 
     # 第二级：仍在的窗口逐个发 WM_CLOSE（只关窗口，虚拟机由 MuMu 自己回收）
     for account in alive:
@@ -246,9 +247,9 @@ def close_emulators(wait_seconds=2):
             continue
         try:
             win32gui.PostMessage(hwnd, win32con.WM_CLOSE, 0, 0)
-            print("        INFO- ----- 已向窗口发送关闭消息:", account)
+            log_info(f"已向窗口发送关闭消息: {account}", level=0)
         except Exception as error:
-            print("        WAIT- ----- 发送关闭消息失败:", account, error)
+            log_wait(f"发送关闭消息失败: {account} {error}", level=0)
 
     # 复查：关掉的算 closed，仍在的算 stuck，原本没开的算 missing
     for account in accounts:
@@ -260,12 +261,10 @@ def close_emulators(wait_seconds=2):
         else:
             result["stuck"].append(account)
 
-    print(
-        "        INFO- ----- 关闭模拟器完成 已关闭 {closed} 个 未运行 {missing} 个 仍残留 {stuck} 个".format(
-            closed=len(result["closed"]),
-            missing=len(result["missing"]),
-            stuck=len(result["stuck"]),
-        )
+    log_info(
+        f"关闭模拟器完成 已关闭 {len(result['closed'])} 个 "
+        f"未运行 {len(result['missing'])} 个 仍残留 {len(result['stuck'])} 个",
+        level=0,
     )
     return result
 JIEJIE_YIELD_BOX_X = 0.55           # 数字区粗定位：右半边起点（占窗口宽比例）
@@ -322,7 +321,7 @@ def jiejie_read_yield(img, box=None):
 
 def _long_wait_and_dismiss(seconds):
 
-    print("        WAIT- sssss 等待{Time}秒钟".format(Time=seconds))
+    log_wait(f"等待{seconds}秒钟", fallback_level0=True)
     _sleep_with_stop(seconds)
 
     # 拒绝协作

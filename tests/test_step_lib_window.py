@@ -7,7 +7,16 @@
 3. log_in 内部只调 find_window，不能调 ensure_window（否则会重复启动）。
 """
 
+import pytest
+
 from libs import Step_Lib
+from libs.Log_Lib import log_context
+
+
+@pytest.fixture(autouse=True)
+def _window_log_context():
+    with log_context(task="窗口测试", account="master"):
+        yield
 
 
 def test_ensure_window_找到窗口就直接返回不启动(monkeypatch):

@@ -54,7 +54,8 @@ def test_read_config_logs_reason(tmp_config_dir, capsys):
     (tmp_config_dir / "Setting.yml").write_text(BROKEN_YAML, encoding="utf-8")
     Basic_Lib.read_config("./config/Setting.yml")
     output = capsys.readouterr().out
-    assert "INFO-" in output
+    assert "INFO -----" in output
+    assert "配置文件无法解析" in output
     assert "Setting.yml" in output
 
 

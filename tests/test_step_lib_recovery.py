@@ -7,6 +7,13 @@ import pytest
 
 from libs import Step_Lib
 from libs.Basic_Lib import TaskStopped
+from libs.Log_Lib import log_context
+
+
+@pytest.fixture(autouse=True)
+def _step_log_context():
+    with log_context(task="界面测试", account="master"):
+        yield
 
 SCROLL = "./pic/courtyard/式神录.png"
 HIT = ([(0, 0), (10, 10)], 0.99)
@@ -193,7 +200,8 @@ def test_itface_host_未命中日志带主界面分数(monkeypatch, capsys):
     harness = _patch_host(monkeypatch, frames, esc_results=[1])
 
     assert Step_Lib.itface_host(1234) == 1
-    assert "INFO- 0.189 未检测到庭院界面" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert any("INFO 0.189" in line and "未检测到庭院界面" in line for line in out.splitlines())
     assert harness.esc_calls == [1234]
     assert harness.clicks == []
 
@@ -314,7 +322,8 @@ def test_itface_host_30轮耗尽返回0(monkeypatch, capsys):
     assert len(harness.esc_calls) == 30
     assert harness.clicks == []
     assert harness.waits == [1] * 30
-    assert "STEP- vvvvv 状态机轮次耗尽" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert any("STEP -----" in line and "状态机轮次耗尽" in line for line in out.splitlines())
 
 
 def test_itface_host_检查中断直接抛出(monkeypatch):
