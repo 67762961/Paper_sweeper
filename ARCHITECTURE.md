@@ -10,7 +10,7 @@
 - 按窗口标题定位账号窗口（`master` / `slaves`），未找到时尝试按 `Setting.yml` 启动命令拉起模拟器；
 - OpenCV 模板匹配识别界面元素，Win32 / pyautogui / pydirectinput 完成点击与按键；
 - 任务级冷却与时间窗门禁，结果写回 `Last_times.yml`；
-- 日志双写（控制台 + `logs/<年-月>/<日期>/`），GUI 实时展示；
+- 每次运行生成统一运行包（`run.log` 双写控制台，含 `run.json` / `index.tsv` / `index.md`），GUI 实时展示；
 - 当前任务域覆盖：签到收菜、结界养成、地域鬼王、寮三十与真蛇、结界突破、狩猎战/阴界、逢魔之时。
 
 当前代码版本：GUI 标题标注 `v1.3.0`。
@@ -37,11 +37,13 @@ flowchart LR
     FO --> T6["MainTask_Shouliezhan"]
     FO --> T7["MainTask_Fengmo"]
     SO --> T1 & T2 & T3 & T4 & T5 & T6 & T7
-    T1 & T2 & T3 & T4 & T5 & T6 & T7 --> LIB["libs/ 五层\nLog / Basic / Device / Step / Task\nrun_accounts_task 统一流程"]
+    T1 & T2 & T3 & T4 & T5 & T6 & T7 --> LIB["libs/ 六层\nLog / Basic / Device / Step / Task / Run\nrun_accounts_task 统一流程"]
     LIB --> CFG["config/Setting.yml\nstate/Last_times.yml"]
     LIB --> PIC["pic/**\n模板图片"]
-    FO --> LOG["logs/<YYYY-MM>/<YYYY-MM-DD>/console_output_*.log"]
-    SO --> SLOG["logs/<YYYY-MM>/<YYYY-MM-DD>/single_<key>_*.log"]
+    FO --> RS["RunSession(gui, full)"]
+    SO --> SS["RunSession(gui, task_key)"]
+    RS --> OUT["logs/.../run_* 运行包\nrun.log / run.json / index.tsv / index.md / 截图"]
+    SS --> OUT
 ```
 
 ### 目录结构
@@ -71,7 +73,7 @@ flowchart LR
 │   └── window.py                  主窗口与任务线程
 ├── paths.py                       配置/状态文件路径常量 + 旧布局迁移
 ├── app/                           应用编排层（任务注册表与 7 个 Task 模块）
-│   ├── main.py                        任务注册表 + 完整/单任务运行编排 + Tee 日志
+│   ├── main.py                        任务注册表 + 完整/单任务运行编排（RunSession 会话）
 │   ├── Task_SignIn.py             登录收菜：邮件/签到/福袋/纸人/礼包/友情点
 │   ├── Task_Jiejieyangcheng.py    结界养成：工资/寄养/结界卡/育成/食盒酒壶
 │   ├── Task_Digui.py              地域鬼王
@@ -79,22 +81,27 @@ flowchart LR
 │   ├── Task_JiejieFight.py        结界突破
 │   ├── Task_Shouliezhan.py        狩猎战（麒麟）与阴界之门
 │   └── Task_Fengmo.py             逢魔之时
-├── libs/                          自动化底层库（L0 + 四层，只允许上层 import 下层）
+├── libs/                          自动化底层库（L0–L5 六层，只允许上层 import 下层）
 │   ├── __init__.py                包说明
 │   ├── Log_Lib.py                 L0 日志（显示宽度/折行/时间戳/行格式/上下文）
 │   ├── Basic_Lib.py               L1 基础原语（识别/点击/配置/电源/中断/调试截图）
 │   ├── Device_Lib.py              L2 设备与窗口（等待/窗口/模拟器开关/收益读数）
 │   ├── Step_Lib.py                L3 界面步骤（登录/庭院复位/各入口/队伍预设）
-│   └── Task_Lib.py                L4 任务编排（冷却/时间窗/账号/结界养成设置）
-├── dev/                            本地调试脚本（已忽略，不参与交付）
+│   ├── Task_Lib.py                L4 任务编排（冷却/时间窗/账号/结界养成设置）
+│   └── Run_Lib.py                 L5 统一运行会话（日志/检查/截图/报告）
+├── dev/                            本地调试脚本（*.py 已忽略，不参与交付）
 │   ├── test.py                     单点验证模板 / 界面动作
 │   ├── test_main.py                单独跑某个 MainTask_* 入口
-│   └── README.md                   说明与注意事项（唯一入库的文件）
-├── tools/                         开发辅助脚本（不参与打包）
+│   ├── cases/                      本地实机测试用例（*.py 已忽略）
+│   │   └── README.md               realtest 用法、用例契约与退出码
+│   └── README.md                   说明与注意事项
+├── tools/                         开发辅助脚本（render_shots 随包，其余不参与打包）
 │   ├── check_pics.py              模板图引用检查：失效引用 / 大小写不一致 / 死图
 │   ├── check_test_counts.py       README / ARCHITECTURE 的 pytest 用例数校验与回填
 │   ├── clean_logs.py              旧日志清理（按年月分层，默认预览）
-│   └── gen_pic_readme.py          生成 pic/README.md 索引
+│   ├── gen_pic_readme.py          生成 pic/README.md 索引
+│   ├── realtest.py                本地实机测试入口（同步 run(run) 契约）
+│   └── render_shots.py            运行包图文报告渲染器
 ├── config/                        静态配置（默认忽略）
 │   └── Setting.yml                启动项、结界突破、寮三十副本表
 ├── state/                         运行期状态（默认忽略，删除即恢复初始状态）
@@ -112,19 +119,19 @@ flowchart LR
 │   ├── hunt/                      狩猎战（麒麟/阴界之门）
 │   ├── thirty/                    寮三十与真蛇
 │   └── team/                      编队预设（部分由 team_preset 动态拼接）
-├── tools/                         开发辅助脚本（不参与打包）
-│   ├── check_pics.py              模板图引用检查
-│   ├── check_test_counts.py       pytest 用例数校验与回填
-│   └── gen_pic_readme.py          生成 pic/README.md 索引
-├── tests/                         pytest 用例（929 个，纯逻辑不碰窗口）
-├── logs/<YYYY-MM>/<YYYY-MM-DD>/   运行日志（console_output_*.log / single_<key>_*.log）
+├── tests/                         pytest 用例（946 个，纯逻辑不碰窗口）
+├── logs/<YYYY-MM>/<YYYY-MM-DD>/run_<时间>_<kind>_<name>/   一次运行的统一运行包
+│   ├── run.log                    日志（GUI 控制台仍同步显示）
+│   ├── run.json                   结果、检查项、错误、图片数等机器可读数据
+│   ├── index.tsv                  12 列图片索引（含类别、标签）
+│   ├── index.md                   图文报告（无图也会生成）
+│   └── *.jpg                      自动匹配图 / 手动 capture / check_fail 截图
 ├── logs/app_crash.log             崩溃日志（随 exe 目录）
 └── __pycache__/ .venv/            环境产物
 ```
 
 > 打包中间产物不再落在源码树：`build_exe.py` 用 `--workpath` 把它写到
 > `.dsh-scratch/build-tmp/pyinstaller/`（已忽略，可随时整体删除）。
-```
 
 ## 4. 数据 / 控制流向
 
@@ -135,12 +142,14 @@ GUI.py 点击「完整运行」/ 单击左侧某张任务卡片
         ↓
 runtime.stop_thread = False
         ↓
-WorkerThread(task_key).run()        # task_key=None 表示完整运行
+WorkerThread(task_key, shot_mode).run()   # task_key=None 表示完整运行
         ↓
-task_key is None → app.main.Full_operation(console_signal)
-否则            → app.main.Single_operation(task_key, console_signal)
+task_key is None → app.main.Full_operation(console_signal, shot_mode=shot_mode)
+否则            → app.main.Single_operation(task_key, console_signal, shot_mode=shot_mode)
         ↓
-Tee 重定向 stdout → 控制台 + logs/<YYYY-MM>/<YYYY-MM-DD>/<日志前缀>_*.log + GUI 信号
+RunSession(kind="gui", name="full" 或 task_key) 进入：
+  logs/YYYY-MM/YYYY-MM-DD/run_<stamp>_gui_<name>/ 运行包
+  Tee 接管 stdout → 控制台 + run.log + GUI 信号；注册截图 sink
         ↓
 依次调用 MainTask_* / FullTask_*（完整运行按 TASK_REGISTRY 顺序，单任务只调用一项）
         ↓
@@ -151,14 +160,16 @@ Tee 重定向 stdout → 控制台 + logs/<YYYY-MM>/<YYYY-MM-DD>/<日志前缀>_
   4) 状态机 + 模板匹配执行业务
   5) 成功则 write_config 更新 Last_times.yml
         ↓
-流程结束，恢复 stdout；GUI 对比运行前后的完成时间并刷新行内时间与今日状态
+RunSession 退出：恢复 stdout、关闭日志、原子写 run.json、自动生成 index.md
+        ↓
+GUI 对比运行前后的完成时间并刷新行内时间与今日状态
 ```
 
 单账号任务按 `启动项` 的顺序遍历账号；寮三十与真蛇是一对双账号协作任务，主副账号统一取
 `Setting.yml.寮三十.主账号/副账号` 并经 `resolve_shared_accounts` 校验（无效则跳过）。
 `Last_times.yml` 只记录各账号的时间，不决定账号清单。
 
-`Full_operation` 与 `Single_operation` 都通过 `app.main._log_stream` 统一安装/恢复日志流，区别只在日志文件名前缀（`console_output_` / `single_<key>_`）。
+`Full_operation` 与 `Single_operation` 都通过 `libs.Run_Lib.RunSession` 建立统一运行包（`kind="gui"`，`name` 分别为 `full` 与任务 key），并传入本次 `shot_mode`；`run.log`、检查、截图与报告都在同一个运行目录里。
 
 `Full_operation` 在开始时读取 `state/Gui_state.yml` 的任务开关，关闭的任务记录 0 级 `SKIP` 日志后跳过。
 
@@ -254,8 +265,8 @@ stop_thread = False
 调用形式：
 
 ```python
-Full_operation(console_signal=None)              # 完整运行（按开关跳过已关闭任务）
-Single_operation(task_key, console_signal=None)  # 单任务运行
+Full_operation(console_signal=None, *, shot_mode="off")              # 完整运行（按开关跳过已关闭任务）
+Single_operation(task_key, console_signal=None, *, shot_mode="off")  # 单任务运行
 
 # 返回值（PR5 起）
 # Full_operation  → {"stopped": bool, "executed": int, "skipped": int}
@@ -266,15 +277,14 @@ Single_operation(task_key, console_signal=None)  # 单任务运行
 职责：
 
 - 维护 `TASK_REGISTRY`：`TaskEntry(key, title, desc, entry, lasttime_keys, today_keys)`，是「左侧行列表 / 完整运行顺序 / GUI 状态键」的唯一事实源；
-- 创建日志文件：完整运行为 `logs/<YYYY-MM>/<YYYY-MM-DD>/console_output_<时间戳>.log`，单任务为 `logs/<YYYY-MM>/<YYYY-MM-DD>/single_<key>_<时间戳>.log`；
-- 用 `Tee` 把 stdout 同时写到原控制台、日志文件和 GUI 信号；
+- 两个入口都用 `RunSession("gui", "full" | task_key, text_callback=console_signal, shot_mode=shot_mode)` 包住一次运行：建立 `run_<时间>_gui_<name>/` 运行包、用 `Tee` 把 stdout 同时写到控制台 / `run.log` / GUI 信号、注册本次截图 sink；退出时自动写 `run.json` 并生成 `index.md`；
 - 完整运行按注册表顺序编排并按任务开关跳过，单任务运行只调用一项且**不看开关**；
-- 捕获 `TaskStopped` 统一收尾（记录 0 级 `QUIT` 与中断结束行），任务之间也会 `check_stop()`，因此上一步结束后按下的中断同样生效；
-- `_log_stream` 在 `finally` 中先恢复 `sys.stdout` 再尽力冲刷，避免无控制台环境（打包版 `GUI.exe` / `pythonw`）下 `sys.stdout is None` 造成收尾异常。
+- 捕获 `TaskStopped` 统一收尾（`run.mark_stopped()`、记录 0 级 `QUIT` 与中断结束行），任务之间也会 `check_stop()`，因此上一步结束后按下的中断同样生效；其它异常继续上抛，由 `RunSession` 记成 `error`；
+- `RunSession.__exit__` 先恢复 `sys.stdout`、关闭日志并渲染报告，再让异常按原样传播；无控制台环境（打包版 `GUI.exe` / `pythonw`）下会过滤 `None` 流，避免收尾异常。
 
 中断相关名称从 `main` 重新导出（`TaskStopped` / `request_stop` / `reset_stop` / `stop_requested` / `check_stop`），GUI 层只依赖 `main`。
 
-`app/main.py` 同时定义 `Tee`：按行缓冲，保证 GUI 控制台按完整行更新；`files` 会过滤空流，写入/冲刷失败不中断任务。
+`Tee` 现在由 `libs/Run_Lib.py` 定义：按行缓冲，保证 GUI 控制台按完整行更新；`files` 会过滤空流，写入/冲刷失败不中断任务。`app/main.py` 不再定义日志流或 Tee。
 
 辅助函数：
 
@@ -312,9 +322,9 @@ Single_operation(task_key, console_signal=None)  # 单任务运行
 - `Work_*` / 无前缀业务函数：在单窗口上执行具体点击流程，返回 `1` 成功 / `0` 失败；
 - 复杂界面用状态机字符串推进，异常统一 `itface_host` 回庭院后退出。
 
-### 5.4 `libs/` 五层公共库（L0 + 原四层）
+### 5.4 `libs/` 六层公共库（L0–L5）
 
-原单文件 `libs/Lib.py` 已按依赖方向拆成四层；日志改造后新增只依赖标准库的 L0 `Log_Lib.py`，其余四层都允许依赖它。**只允许上层 import 下层、下层不得反向 import**；**不设 `Lib.py` 门面、不做 re-export**（`from libs.Basic_Lib import X` 拿到的就是函数本体，模块属性赋值回不到真身）。调用方按职责直接 import 对应层。
+原单文件 `libs/Lib.py` 已按依赖方向拆分；日志改造后新增只依赖标准库的 L0 `Log_Lib.py`，统一运行会话新增只依赖 L0/L1 的 L5 `Run_Lib.py`。**只允许上层 import 下层、下层不得反向 import**；**不设 `Lib.py` 门面、不做 re-export**（`from libs.Basic_Lib import X` 拿到的就是函数本体，模块属性赋值回不到真身）。调用方按职责直接 import 对应层。
 
 | 层 | 模块 | 职责 | 允许依赖 |
 | ---- | ---- | ---- | ---- |
@@ -323,6 +333,7 @@ Single_operation(task_key, console_signal=None)  # 单任务运行
 | L2 | `libs/Device_Lib.py` | 模拟器窗口、等待与弹窗、启动/关闭模拟器、结界收益读数 | L0 / L1 |
 | L3 | `libs/Step_Lib.py` | 界面状态机（庭院复位/退出/卷轴/阴阳寮/日常/探索）、登录、队伍预设 | L0 / L1 / L2 |
 | L4 | `libs/Task_Lib.py` | 时间窗、冷却、账号与任务模板、结界养成设置 | L0 / L1 |
+| L5 | `libs/Run_Lib.py` | 统一运行会话 `RunSession`：运行目录、stdout Tee、检查、截图分流、元数据与报告 | L0 / L1 |
 
 #### L0 `libs/Log_Lib.py` —— 日志格式与上下文
 
@@ -332,8 +343,8 @@ Single_operation(task_key, console_signal=None)  # 单任务运行
 - 公共库的兜底分支（等待提示、窗口初始化等）传 `fallback_level0=True`：缺少 task 或 account 时降为 0 级输出，不再抛 `LogContextError`；任务业务日志仍默认严格，缺上下文照常抛错。
 - `log_main` / `log_task` / `log_step` / `log_info` / `log_wait` / `log_skip` / `log_time` / `log_move` / `log_quit` / `log_shot` / `log_eror` / `log_acct` 为固定 TAG 的便捷入口。
 - 1 级行前缀 44 列，正文宽 41 列（建议 ≤ 40），续行缩进 44 空格；0 级正文宽 57 列，续行缩进 28 空格；续行缩进后带零宽标记 `CONTINUATION_MARKER`。时间戳为 `MMDD-HH:MM:SS.hh`（16 列，百分之一秒）。
-- 运行日志统一走本模块，**禁止 `print()` / `logging.*`**（运行时目录有 AST 测试扫零）；`Tee` 仍负责把 stdout 双写到控制台、日志文件和 GUI。
-- `append_crash_log(text)` 把界面侧异常按 `YYYY-MM-DD HH:MM:SS - CRITICAL - text` 追加到 `CRASH_LOG_PATH`（默认 `logs/app_crash.log`，目录不可写返回 `False` 不抛）；`log_eror_persist(text, *, level=0, crash_text=None)` 先落盘再输出 0 级 `EROR`，只用于 `_log_stream` 之外的界面侧异常。传 `crash_text` 时完整多行堆栈只落盘，控制台只输出 `text` 的单行摘要。
+- 运行日志统一走本模块，**禁止 `print()` / `logging.*`**（运行时目录有 AST 测试扫零）；`RunSession` 用 `Tee` 把 stdout 双写到控制台、`run.log` 和 GUI 信号。
+- `append_crash_log(text)` 把界面侧异常按 `YYYY-MM-DD HH:MM:SS - CRITICAL - text` 追加到 `CRASH_LOG_PATH`（默认 `logs/app_crash.log`，目录不可写返回 `False` 不抛）；`log_eror_persist(text, *, level=0, crash_text=None)` 先落盘再输出 0 级 `EROR`，只用于 `RunSession` 之外的界面侧异常。传 `crash_text` 时完整多行堆栈只落盘，控制台只输出 `text` 的单行摘要。
 
 #### L1 `libs/Basic_Lib.py` —— 基础原语
 
@@ -349,7 +360,7 @@ Single_operation(task_key, console_signal=None)  # 单任务运行
 | 操作 | `move_to_range` / `click` / `find_and_click_window` / `scroll_wheel` | 识别框内随机落点点击；「找到则点」组合 API；滚轮 |
 | 指纹 | `image_fingerprint` / `fingerprint_diff` / `fingerprint_same` | 画面指纹与差异比较（结界收益扫描判断界面是否变化） |
 | 结界数字 | `JIEJIE_DIGIT_*`（含 10 张数字模板 `JIEJIE_DIGIT_PICS`）/ `clear_digit_cache` | 结界收益数字模板与字形原语；`JIEJIE_DIGIT_PICS` 必须写 10 个字面量，`tools/check_pics.py` 才能校验这 10 张图 |
-| 调试截图 | `shot_enabled` / `begin_shots` / `end_shots` | 调试截图会话开关与收尾：明细进 `index.tsv`，收尾渲染 `index.md` |
+| 调试截图 | `set_shot_sink` / `get_shot_sink` / `_report_shot` | 匹配事件上报边界：`RunSession` 进入时注册 sink、退出还原；四个匹配原语经 `_report_shot` 上报，无会话时为空操作。目录、档位、上限与写盘都在 L5，Basic 不反向 import Run_Lib |
 
 #### L2 `libs/Device_Lib.py` —— 设备与窗口
 
@@ -387,6 +398,14 @@ Single_operation(task_key, console_signal=None)  # 单任务运行
 | 账号 | `read_accounts` | 读取 `Setting.yml.启动项` 的账号列表（保持配置顺序；`Last_times.yml` 不决定账号清单） |
 | 账号 | `resolve_shared_accounts(pair)` | 校验 `pair()` 返回的主副账号映射：缺段、空值、重复或未在 `启动项` 登记时打印提示并返回 `None`，否则按 `0`/`1` 顺序返回主副账号 |
 | 结界养成 | `load_jiejie_settings` / `normalize_jiejie_card` / `normalize_jiejie_priority` / `jiejie_card_order` / `jiejie_priority_cards` / `jiejie_yield_cap` / `jiejie_card_type` / `JIEJIE_*` | 按账号读配置、校验与归一化、页签顺序与寄养顺序、收益封顶表 |
+
+#### L5 `libs/Run_Lib.py` —— 统一运行会话
+
+- `RunSession(kind, name, *, text_callback=None, shot_mode="off", task=None, account=None, logs_root=None)`：进入时在 `logs/YYYY-MM/YYYY-MM-DD/run_<时间>_<kind>_<name>/` 建包，写 `run.log` / `run.json` / `index.tsv`，用 `Tee` 接管 stdout 并注册匹配截图 sink；退出先恢复 stdout、关闭日志，再原子写 `run.json` 并生成 `index.md`。同一进程只允许一个活动会话，嵌套会报错。
+- 每次运行（包括 `shot_mode="off"` 且一张图都没存）都会生成 `run.json`、`index.tsv` 和 `index.md`。自动截图档位 `off/miss/all` 属于本次会话；GUI 每次启动线程时读取 `state/gui.json` 的 `debug_shots` 传入，`realtest --debug-shots` 只影响本次、不写回偏好。
+- `run.check(check_id, ok, detail="", *, hwnd=None)` 记录布尔检查：id 本次内唯一；`ok=False` 不抛异常、不改变业务流，提供有效 `hwnd` 时自动截 `check_fail` 图并回填图号。`run.capture(label, *, hwnd)` 手动截图，返回图号或 `None`；不受 debug 档位和自动图 8000 张上限限制。
+- 结果 `outcome`：`TaskStopped` → `stopped`，其它异常 → `error`；否则 `mark_stopped()` → `stopped`；有失败检查 → `failed`；有检查且全通过 → `passed`；无检查 → `completed`。`realtest` 按此映射退出码（0 / 1 / 130），详见 `dev/cases/README.md`。
+- 依赖边界：只 import L0/L1；收尾延迟 import `tools.render_shots`，libs 不静态依赖 tools。底层通过 `Basic_Lib.set_shot_sink()` / `_report_shot()` 上报匹配事件，Basic_Lib 不 import Run_Lib。
 
 #### 任务入口编写约定
 
@@ -495,7 +514,7 @@ GUI「关闭模拟器」按钮走 `Device_Lib.close_emulators()`，与任务流�
 
 **触发条件（严格）**：`task_key is None` **且** `payload["ok"]` **且** `not payload["stopped"]`。即只有「完整运行 + 成功 + 未中断」才触发；**单跑、中断、异常一律不触发**。全部任务被冷却 SKIP 也算成功完成，**仍会触发**——语义是「完整运行这一轮走完了」，而不是「至少干成了一件事」。
 
-**执行时机**：`QThread.finished` → `on_thread_finished()`，**不是** `task_finished`。因为 `task_finished` 在 `WorkerThread.run()` 内部就发出，此时 `app.main._log_stream` 的 `finally` 还没执行，日志文件未关；在那个时点睡眠会把最后几行日志截掉。
+**执行时机**：`QThread.finished` → `on_thread_finished()`，**不是** `task_finished`。因为 `task_finished` 在 `WorkerThread.run()` 内部就发出，此时 `RunSession.__exit__` 还没执行，日志未关、报告未生成；在那个时点睡眠会把最后几行日志截掉。
 
 **执行顺序**：
 
@@ -952,7 +971,7 @@ for step in range(30):
 
 ### 7.4 日志协议
 
-所有运行日志统一走 `libs/Log_Lib.py`，**禁止 `print()` / `logging.*`**（运行时目录有 AST 测试扫零）；`Tee` 仍将 stdout 双写到控制台、日志文件和 GUI。
+所有运行日志统一走 `libs/Log_Lib.py`，**禁止 `print()` / `logging.*`**（运行时目录有 AST 测试扫零）；`RunSession` 用 `Tee` 将 stdout 双写到控制台、`run.log` 和 GUI。
 
 **行格式（总宽 85 显示列）**
 
@@ -974,11 +993,11 @@ for step in range(30):
 | `TIME` | 上次/本次任务时间 |
 | `MOVE` | 滚轮、移动、点击等操作 |
 | `QUIT` | 退出/中断收尾 |
-| `SHOT` | 调试截图：收尾汇总（分别记录汇总与图文对照路径）及写盘失败/熔断告警（见 §8.1） |
+| `SHOT` | 调试截图：收尾汇总（分别记录汇总与图文对照路径）及写盘失败告警（见 §8.1） |
 | `EROR` | 错误与异常（包括 GUI 未捕获异常） |
 | `ACCT` | 双账号协作时切换当前账号 |
 
-GUI 崩溃日志：`logs/app_crash.log` 由 `GUI.py` 的 `sys.excepthook` 通过 `Log_Lib.append_crash_log` 手动追加；运行时日志同样通过 `log_eror` 输出，不再使用 `logging`。`_log_stream` 之外的界面侧异常（启动、空闲、线程收尾）走 `log_eror_persist`，保证不进当次 `.log` 时仍落 `app_crash.log`。
+GUI 崩溃日志：`logs/app_crash.log` 由 `GUI.py` 的 `sys.excepthook` 通过 `Log_Lib.append_crash_log` 手动追加；运行时日志同样通过 `log_eror` 输出，不再使用 `logging`。`RunSession` 之外的界面侧异常（启动、空闲、线程收尾）走 `log_eror_persist`，保证不进当次 `run.log` 时仍落 `app_crash.log`。
 
 右侧日志面板按**行首固定 TAG 字段**着色：`EROR` → 红，`SKIP` → 橙，`TASK` / `MAIN` → 蓝，其余使用正文色；续行继承上一条主行颜色，不再按整行关键字或旧 `TAG-` 子串着色。深浅色各有一套取值，切换主题后会重新着色已有日志；运行期间面板下方显示不确定进度条，结束后用 `InfoBar` 提示本次结果。
 
@@ -990,11 +1009,13 @@ GUI 崩溃日志：`logs/app_crash.log` 由 `GUI.py` 的 `sys.excepthook` 通过
 
 ```
 <workspace>/
-├── logs/<YYYY-MM>/<YYYY-MM-DD>/console_output_<timestamp>.log   完整运行日志
-├── logs/<YYYY-MM>/<YYYY-MM-DD>/single_<key>_<timestamp>.log     单任务运行日志
-├── logs/<YYYY-MM>/<YYYY-MM-DD>/shots_<timestamp>/               调试截图（开启时才有）
-│   ├── 000001_miss_太鼓_0.312.jpg                                  每次匹配判定一张
-│   └── index.tsv                                                   图 ↔ 日志的对齐表
+├── logs/<YYYY-MM>/<YYYY-MM-DD>/run_<时间>_<kind>_<name>/
+│   ├── run.log                    本次运行日志（GUI 控制台仍同步显示）
+│   ├── run.json                   结果、检查项、错误、图片数等机器可读数据
+│   ├── index.tsv                  12 列图片索引（序号/时间/结果/来源/模板/得分/阈值/尺寸/裁剪偏移/文件/类别/标签）
+│   ├── index.md                   图文报告（无图也会生成；失败检查置顶）
+│   └── *.jpg                      自动匹配图、手动 capture、check_fail 截图（按需）
+├── logs/<YYYY-MM>/<YYYY-MM-DD>/shots_<timestamp>/               旧版调试截图目录（仍可读）
 ├── logs/app_crash.log                                          未捕获异常
 ├── state/Last_times.yml                                       任务冷却状态（本地）
 ├── state/Gui_state.yml                                        任务开关（本地）
@@ -1008,106 +1029,72 @@ GUI 崩溃日志：`logs/app_crash.log` 由 `GUI.py` 的 `sys.excepthook` 通过
 
 | 方式 | 命令/入口 | 说明 |
 | ---- | ---- | ---- |
-| GUI | `python GUI.py` | 单击左侧卡片跑单个任务；「完整运行」按注册表顺序跑全套；运行中点「中断运行」立即停止并回待机 |
-| 脚本 | 调用 `app.main.Full_operation()` | 无 GUI，输出到控制台与日志 |
-| 脚本 | 调用 `app.main.Single_operation("<key>")` | 单个任务，日志写到 `logs/<YYYY-MM>/<YYYY-MM-DD>/single_<key>_*.log` |
+| GUI | `python GUI.py` | 单击左侧卡片跑单个任务；「完整运行」按注册表顺序跑全套；每次运行都生成统一运行包 |
+| 脚本 | 调用 `app.main.Full_operation()` | 无 GUI，输出到控制台与 `run.log`，同样生成 `run.json` / `index.tsv` / `index.md` |
+| 脚本 | 调用 `app.main.Single_operation("<key>")` | 单个任务，进入 `RunSession("gui", "<key>")` 运行包 |
+| 调试 | `python tools/realtest.py <用例>` | 本地实机测试，`dev/cases/*.py` 不入库；见 §8.4 与 `dev/cases/README.md` |
 | 调试 | `dev/test.py` / `dev/test_main.py` | 单点验证模板/任务，已 gitignore（见 `dev/README.md`） |
-| 调试 | 设置弹窗选「调试截图」档位 | 见下方「调试截图」（`dev/` 脚本可显式传 `Basic_Lib.begin_shots(path, mode="all")`） |
+| 调试 | 设置弹窗选「调试截图」档位 | 每次 GUI 运行读取 `state/gui.json` 的 `debug_shots` 并传给 `RunSession`；`realtest --debug-shots` 只影响当次，不写偏好 |
 | 检查 | `python tools/check_pics.py` | 模板图引用检查（见 §8.3） |
 | 检查 | `python tools/check_test_counts.py` | 校验 README / ARCHITECTURE 的 pytest 用例数（`--fix` 回填） |
-| 清理 | `python tools/clean_logs.py` | 旧日志清理（默认预览，`--apply` 才删） |
+| 清理 | `python tools/clean_logs.py` | 旧日志清理（默认预览，`--apply` 才删；按日期目录整体删除，运行包与旧截图一并带走） |
 | 打包 | `python build_exe.py` | 调用 `GUI.spec`，产物 `GUI.exe` 直接输出到项目根目录 |
 
-### 8.1 调试截图（排查识别问题用）
+### 8.1 统一运行包与调试截图
 
-每一次模板匹配判定都留一张图，用来回看「当时屏幕长什么样、得分多少」。
-默认**关闭**（`off`），热路径第一行就返回，平时零开销。
+每次运行（GUI 完整运行 / 单任务、`tools/realtest.py`、脚本直接调用两个入口）都建立同一个结构：
+
+```
+logs/2026-12/2026-12-20/run_20261220-204500_gui_full/
+├── run.log                          本次日志，同时回显控制台（GUI 另发文本信号）
+├── run.json                         outcome、起止时间、错误、检查清单、图片数
+├── index.tsv                        12 列：序号/时间/结果/来源/模板/得分/阈值/尺寸/裁剪偏移/文件/类别/标签
+├── index.md                         运行报告，退出时自动生成
+├── 000001_hit_确定_0.000.jpg        自动匹配图（match，仅 miss/all 档）
+├── 000002_capture_当前界面.jpg      run.capture 手动截图（不受档位限制）
+└── 000003_check_fail_检查id.jpg     run.check(ok=False) 的自动截图
+```
+
+**不管开不开截图，每次运行都会生成 `run.log`、`run.json`、`index.tsv` 和 `index.md`**；没有图片时 `index.md` 仍给结果与检查清单。清理日志时按日期目录整体删除，运行包与旧 `shots_*` 一并带走。
+
+自动截图档位 `shot_mode` 只属于本次会话：
 
 | 档位 | 存什么 | 用在哪 |
 | ---- | ---- | ---- |
-| `off` | 不存 | 默认 |
-| `miss` | 只存未命中 | **语义有坑，暂不建议用**：流程里有大量「点完看它还在不在」的反向探测，不匹配才是正常，这种档位会把正常情况也存下来 |
-| `all` | 每一次判定都存 | 排查时用这个 |
+| `off` | 不存自动匹配图 | 默认；`run.capture` 与失败检查的截图仍然保存 |
+| `miss` | 只存未命中 | **语义有坑，暂不建议用**：流程里有大量「点完看它还在不在」的反向探测，不匹配才是正常 |
+| `all` | 每一次匹配判定都存 | 排查时用这个 |
 
-开关优先级：`begin_shots(mode=...)` > `state/gui.json` 的 `debug_shots` > `off`。
+档位来源：GUI 启动线程时读取 `state/gui.json` 的 `debug_shots` 并传入 `WorkerThread` / `RunSession`；`realtest --debug-shots` 只影响这一次，**不写回偏好**；脚本调用入口可显式传 `shot_mode=`。不再读取 `PAPER_SHOTS` 等环境变量，也不再有全局 `begin_shots/end_shots` 状态。
 
-**不读环境变量是刻意的**：早先 `PAPER_SHOTS` 排在 `gui.json` 前面，导致「设置里选关闭、实际仍在存图」
-而且不给任何提示——用户没法知道某个 Shell 会话里还留着一个环境变量。现在界面显示什么就执行什么；
-`dev/` 脚本要临时开截图，传 `mode` 参数即可。
+一次完整运行约 2000～6000 次判定，`all` 档约 640 MB（单张 JPEG 约 160 KB）；自动匹配图达到 `AUTO_SHOT_LIMIT = 8000` 张后停止保存。手动 `capture` 和失败检查截图**不计入这个上限**。单张写盘失败只记告警，不影响任务，也不占图号；自动截图接收器抛出的 `TaskStopped` 仍原样上抛。
 
-**开了截图，这次的 `.log` 直接放进截图目录**（`app.main._log_stream` 负责起停）：一次排查的
-日志、图片、索引全在一个文件夹里，日期目录下不再散着一堆 `.log`。清理日志时整月删除即可连带带走：
+**控制台不刷截图明细**：截图收尾只打 0 级 `SHOT` 摘要与报告路径；明细全在 `index.tsv` / `index.md`。要不要看图见 §8.2。
 
-```
-logs/2026-11/2026-11-05/
-└── shots_2026-11-05_10-48-54/
-    ├── console_output_2026-11-05_10-48-54.log   # 本次日志，与截图放一起
-    ├── 000001_hit_确定_0.000.jpg
-    ├── 000042_miss_太鼓_0.312.jpg     # 文件名自带 hit/miss 与得分，可直接按名筛
-    ├── index.tsv                      # 10 列：序号/时间/结果/来源/模板/得分/阈值/尺寸/裁剪偏移/文件
-    └── index.md                       # 图文对照，收尾自动生成
-```
+### 8.2 查看运行报告（`tools/render_shots.py`）
 
-没开截图时日志仍在日期目录下（`logs/<YYYY-MM>/<YYYY-MM-DD>/console_output_<stamp>.log`）。
-截图目录建不出来时会自动退回这种布局——日志比截图重要，不能因为截图放不进去就不写日志。
+`index.tsv` 是给程序读的，人看的是同目录的 `index.md`：顶部给 outcome、失败检查（置顶并带截图链接）、完整检查清单和图片统计，下面按帧展示图片 + 落在它判定区间内的日志行。
 
-**控制台不出现截图明细**：几千张图只在收尾打两行 0 级 `SHOT` 日志，路径另起一行作 28 空格缩进的续行；0 级每行行尾均用 `-` 补满 85 列：
-
-```
-1219-17:53:18.12 SHOT ----- 本次共保存 8 张 / 约 3 MB--------------------------------
-                            -> logs\2026-12\2026-12-19\shots_2026-12-19_21-38-53-----
-```
-
-明细全在 `index.tsv` / `index.md` 里。要不要看图见 §8.2。
-
-新格式日志带 `MMDD-HH:MM:SS.hh` 百分秒时间戳，但图与日志的对应仍主要靠得分与顺序（详见 §8.2）；`index.tsv` 保留毫秒时间戳用于截图侧排序和区间展示。
-
-上线量级参考：一次完整运行约 2000~6000 次判定，`all` 档约 640 MB（单张 JPEG 约 160 KB），
-大于 8000 张会停止保存（`_SHOT_LIMIT`）；连续写盘失败 3 次自动关闭本次截图，不影响任务本身。
-
-### 8.2 查看截图（`tools/render_shots.py`）
-
-`index.tsv` 是给程序读的，人看要的是「这一张图对应日志里的哪一句」。这个渲染器把一个
-`shots_*` 目录渲染成同目录下的 `index.md`：每帧一张图 + 落在它判定区间内的日志行。
-
-**开了截图就不用手跑**：`Basic_Lib.end_shots()` 在收尾时自动渲染本次的 `index.md`，控制台只多一条 0 级 `SHOT` 日志「图文对照已生成」加一行缩进路径。渲染失败不影响任务收尾，只记录一条 0 级 `SHOT`「生成失败」。
-下面的命令是给事后用的——补渲染旧目录、只看未命中、按模板归堆。
+**运行结束就自动生成**：`RunSession` 在日志关闭后调用 `render_run()`，不依赖是否开启截图。报告生成失败不影响任务 outcome，可事后补渲染。新运行包读取 `run.json`、12 列 `index.tsv` 和同目录 `run.log`；旧 `shots_*` 目录仍按 10 列索引与同 stamp 的 `.log` 兼容读取。
 
 ```powershell
-python tools/render_shots.py                    # 渲染最近一次（logs 下最新那个 shots_*）
-python tools/render_shots.py --all              # 全部渲染
-python tools/render_shots.py --log logs/2026-11/2026-11-05/shots_2026-11-05_10-48-54
-python tools/render_shots.py --log logs/2026-11/2026-11-05/console_output_2026-11-05_10-48-54.log
+python tools/render_shots.py                    # 渲染 logs 下最近一次运行（run_* 或旧 shots_*）
+python tools/render_shots.py --all              # 渲染 logs 下全部运行目录
+python tools/render_shots.py --log logs/2026-12/2026-12-20/run_20261220-204500_gui_full
+python tools/render_shots.py --log logs/2026-12/2026-12-20/run_20261220-204500_gui_full/run.log
 python tools/render_shots.py --miss-only        # 只看未命中
 python tools/render_shots.py --by-template      # 按模板归堆，看同一个模板在各场景的表现
 python tools/render_shots.py --no-fold          # 连拍不折叠，全部展开
 ```
 
-`--log` 既可以给截图目录，也可以给 `.log`（按文件名末 19 位时间戳反推截图目录）。
+`--log` 可以给运行目录、`run.log`，也兼容旧 `shots_*` 目录或旧 `.log`（按文件名末 19 位时间戳反推旧截图目录）。
 
-输出结构：
-
-```
-# 调试截图 · 2026-11-05_10-48-54
-- 总张数 / 命中率 / 体积 / 跨度 / 日志行数 / 未对齐帧数
-- 按模板统计：次数 / 命中 / 未命中 / 最好 / 最差
-
-## #0001 hit · 主界面 · 0.012（阈值 0.05）· 20:18:14.033
-![](000001_hit_主界面_0.012.jpg)
-*来源 match_model · 尺寸 1930x1165*
-
-    1219-17:53:18.12 INFO 0.012 检测到进入庭院    <- 这一段就是这张图的判定区间
-
-## #0002 miss · 体力小纸人 · 0.226（阈值 0.07）· 20:18:14.214
-...
-```
-
-**区间怎么切**：新格式日志的得分从固定列解析（续行和正文里的数字不算），无有效分数的行不参与配对；旧格式没有时间戳，只认行首 `TAG-` 后的固定分数槽，正文里的 `0.xxx` 不算得分。两种格式都按 `index.tsv` 的帧序与日志行号求 LCS：第 N 帧配到得分行后，从该行之后到下一帧配对行之前的日志归它。新格式时间戳只到百分秒且同分频繁，所以**不按时间戳切区间**。
+**区间怎么切**：新格式日志的得分从固定列解析（续行和正文里的数字不算），无有效分数的行不参与配对；旧格式没有时间戳，只认行首 `TAG-` 后的固定分数槽，正文里的 `0.xxx` 不算得分。新运行包按 `index.tsv` 的帧序与日志行号求 LCS（`align_run_rows`）；`capture` / `check_fail` 这类手动截图按时间锚点插入，不参与得分 LCS。第 N 张匹配帧配到得分行后，从该行之后到下一帧配对行之前的日志归它。新格式时间戳只到百分秒且同分频繁，所以**不按时间戳切区间**。
 
 **对齐是求最长公共子序列，不是「往后找第一处同分行」**：同一个得分在一次运行里会反复出现
 （实测一次 379 帧的运行里 `0.011` 出现 19 次、`0.012` 出现 15 次），贪心会先把后面才对得上的
 行消耗掉，越走越偏——同一份数据贪心只对上 18 帧，求 LCS 能对上 192 帧（= 日志里含得分的行数，
-即理论上限）。实现见 `tools/render_shots.py` 的 `align_rows`（Hunt-Szymanski + 二分）。
+即理论上限）。实现见 `tools/render_shots.py` 的 `align_run_rows` / 旧目录的 `align_rows`（Hunt-Szymanski + 二分）。
 
 `1.000` 不算得分：那是未命中时调用方写的兜底值，日志里没有对应行，认了会把帧配给不相干的日志。
 
@@ -1141,6 +1128,19 @@ python tools/check_pics.py --quiet    # 只输出错误（适合接 CI / pre-com
 工具会跳过该目录的死图判定，只列出动态拼接位置。
 
 退出码：`0` = 无错误（提示项不阻断），`1` = 发现错误，`2` = 找不到 `pic/` 目录。
+
+### 8.4 本地实机测试（`tools/realtest.py`）
+
+本地实机测试用例放在 `dev/cases/*.py`（已 gitignore，不入库），只有 `dev/cases/README.md` 说明入库。统一入口：
+
+```powershell
+python tools/realtest.py template_probe
+python tools/realtest.py dev/cases/template_probe.py --account master --debug-shots all
+```
+
+用例模块提供同步入口 `run(run)`，参数是本次 `RunSession`：用 `run.check(id, ok, detail=..., hwnd=...)` 记录检查（失败不抛异常、不改变业务流，带有效 `hwnd` 时自动截图），用 `run.capture(label, *, hwnd)` 手动留图。本次任务上下文固定为 `实机测试`，account 来自 `--account`；`--debug-shots` 只影响本次自动匹配图，不写 `state/gui.json`。不要用 `print()` 汇报、不要 monkeypatch 截图、也不要再写旧 `test_shot/`。
+
+每次运行同样进入 `RunSession("script", <用例名>)` 运行包并自动生成 `index.md`。退出码：`0` = 正常结束且无失败检查（`passed` / `completed`）；`1` = `failed` / `error`；`2` = 参数或入口契约错误；`130` = `TaskStopped` / `KeyboardInterrupt`。完整契约、示例与失败摘要见 [dev/cases/README.md](./dev/cases/README.md)。
 
 ## 9. 实施约束
 

@@ -7,13 +7,15 @@
     python tools/clean_logs.py --keep-months 3 # 只保留最近 3 个月（默认 6）
     python tools/clean_logs.py --apply --keep-days 30   # 额外按天清理
 
-日志结构（由 main._log_stream 生成）：
+日志结构（由 RunSession 生成）：
 
     logs/
     ├── app_crash.log              ← 崩溃日志，不参与按月清理
     ├── 2026-10/
     │   └── 2026-10-21/
-    │       └── console_output_2026-10-21_21-30-00.log
+    │       └── run_20261021-213000_gui_full/
+    │           ├── run.log / run.json / index.tsv / index.md
+    │           └── *.jpg（开截图时才有）
     └── 2026-09/
         └── ...
 
@@ -21,6 +23,7 @@
 - 只处理形如 `YYYY-MM` 的月份目录，其它文件/目录一律不碰（避免误删）；
 - 默认保留最近 N 个月（按目录名排序，不依赖文件修改时间）；
 - `--keep-days` 可选，在保留月份内再按天清理（删除早于 N 天的日期目录）。
+- 日期目录下可能是新运行包 run_* 或旧 shots_* / 旧日志，清理时整目录带走。
 """
 
 import argparse

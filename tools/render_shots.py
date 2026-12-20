@@ -278,8 +278,8 @@ def find_log(shot_dir):
     新运行包固定是目录内的 run.log；旧 shots_<stamp> 仍由 stamp 反推同 stamp 的
     <prefix>_<stamp>.log。stamp 里带 `:` 之外的分隔符全是 `-`，不会与日志前缀冲突。
 
-    开截图时 _log_stream 会把 .log 直接放进截图目录（一次排查的东西放一处），
-    老目录的 .log 则仍与截图目录同级——两处都找，先看目录内。
+    新运行包的 RunSession 固定把日志放进目录内的 run.log；
+    老目录的 .log 则仍在截图目录内或与截图目录同级——两处都找，先看目录内。
     """
     run_log = os.path.join(shot_dir, RUN_LOG_NAME)
     if os.path.isfile(run_log):
