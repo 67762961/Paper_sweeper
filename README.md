@@ -261,7 +261,7 @@ python -m pytest
 python tools/check_pics.py
 ```
 
-`pytest` 只覆盖**不依赖真实游戏窗口**的纯逻辑，当前收集到 902 个用例：
+`pytest` 只覆盖**不依赖真实游戏窗口**的纯逻辑，当前收集到 928 个用例：
 
 | 文件 | 用例数 | 覆盖内容 |
 |---|---|---|
@@ -271,8 +271,9 @@ python tools/check_pics.py
 | `tests/test_config_backup.py` | 15 | **损坏配置先备份再重置**：重置前生成 `.corrupt-*.bak`，历史记录不被静默清空 |
 | `tests/test_paths.py` | 18 | **`config/` 与 `state/` 分层**：路径常量位置、旧布局迁移（不覆盖、不复制）、迁移后四个读取入口都能读到旧数据 |
 | `tests/test_runtime.py` | 9 | **`runtime.py` 命名约定**：`stop_thread` 可被消费、`config/` 里不能有 `__init__.py`、全项目禁止 `import config` |
-| `tests/test_logs.py` | 19 | 日志按年月分层、`clean_logs.py` 的按月/按天清理计划（只碰 `YYYY-MM` 目录、可注入固定 today 的 cutoff 边界）、**日志与截图同 stamp 同目录**、收尾只多一行汇总、关闭时不建目录 |
+| `tests/test_logs.py` | 23 | 日志按年月分层、`clean_logs.py` 的按月/按天清理计划（只碰 `YYYY-MM` 目录、可注入固定 today 的 cutoff 边界）、**日志与截图同 stamp 同目录**、收尾只多一行汇总、关闭时不建目录 |
 | `tests/test_check_pics.py` | 15 | `tools/check_pics.py` 自身的判定逻辑（失效引用、大小写不一致、死图、动态拼接豁免） |
+| `tests/test_check_test_counts.py` | 22 | `tools/check_test_counts.py` 自身的回归：`pytest --collect-only` 与 README 用例表解析、差异报告、`--fix` 回填并保持 CRLF，以及文档计数与真实收集结果一致的守卫 |
 | `tests/test_emulator_close.py` | 46 | **关闭模拟器**：受控账号只来自 `启动项`、实例号解析、**MuMuManager 路径推导**（不写死安装路径）、两种子命令顺序的降级、找不到管理器时降级为关窗口、**关闭流程绝不调用会启动游戏的 `ensure_window`**；末尾还有**电源动作**：三种动作各走对 API、睡眠参数不是休眠、关机用 `EWX_POWEROFF`、不加强制标志位、未知动作/特权失败/返回 0/异常 |
 | `tests/test_prefs_after_run.py` | 34 | **完成动作偏好的读写与回落**：两个开关默认关闭、电源动作默认睡眠、三种动作可读回、7 种非法值回落、字符串 `"false"` / 数字 / `null` 都回落默认（不做校验会误触发睡眠）、开关与动作互不影响、保存不丢已有键 |
 | `tests/test_button_layout.py` | 13 | **按钮区顺序与两个齿轮的分工**：关闭模拟器 / 中断运行 / 完整运行 / 齿轮的先后、两个齿轮走不同信号、尺寸一致（不放大）、运行中只有中断可点 |
@@ -525,7 +526,7 @@ python -m pytest --lf                         # 只重跑上次失败的
 - 鼠标点击、键盘输入
 - 界面渲染
 
-**不要为了凑覆盖率去测不该测的**。当前 902 个用例覆盖的都是「改错了会静默出错」的地方，这才是测试的价值所在。
+**不要为了凑覆盖率去测不该测的**。当前 928 个用例覆盖的都是「改错了会静默出错」的地方，这才是测试的价值所在。
 
 ---
 
