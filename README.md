@@ -287,7 +287,7 @@ python -m pytest
 python tools/check_pics.py
 ```
 
-`pytest` 只覆盖**不依赖真实游戏窗口**的纯逻辑，当前收集到 967 个用例：
+`pytest` 只覆盖**不依赖真实游戏窗口**的纯逻辑，当前收集到 971 个用例：
 
 > 新增/删除用例后跑 `python tools/check_test_counts.py`（`--fix` 回填）；文档数字对不上时 `pytest` 里的守卫也会直接红。
 
@@ -327,6 +327,7 @@ python tools/check_pics.py
 | `tests/test_render_shots.py` | 58 | **运行报告渲染器**：新运行包读 `run.json` / 12 列 `index.tsv` / `run.log`，失败检查置顶与截图链接、无图仍给报告、手动截图按时间锚点（越界/倒退标未对齐、跨午夜）；旧 `shots_*` 与 10 列索引兼容；**LCS 对齐**（同分密集出现时不错位、不共用同一行）、区间切分、图文对照输出、连拍折叠、未对齐如实标注、`--miss-only` / `--by-template` / `--no-fold`、`iter_shot_dirs` 与 `resolve_targets` |
 | `tests/test_open_settings_save.py` | 13 | **设置保存路径**：成功时落盘并应用、**写盘失败弹提示且不应用改动**、取消时一次都不写、合并而非覆盖 |
 | `tests/test_theme_toggle.py` | 6 | **顶栏主题快捷切换**：成功才写盘并应用、写盘失败返回 None 不切主题、主窗口失败只提示「保存失败」、成功才提示「主题已切换」 |
+| `tests/test_auto_scroll_save.py` | 4 | **自动滚动开关保存**：开→关、关→开成功时写盘并同步控件；写盘失败回滚开关与内存态、只提示一次「保存失败」、不递归触发保存 |
 | `tests/test_basic_lib_guards.py` | 21 | 基础库边界保护：`match_model` 的无效搜索区域、`write_image` 的后缀编码 |
 | `tests/test_task_lib_gating.py` | 11 | `Task_Lib` 准入策略与共享任务门禁 |
 | `tests/test_task_lib_state.py` | 18 | `Task_Lib` 账号任务状态流 |
@@ -557,7 +558,7 @@ python -m pytest --lf                         # 只重跑上次失败的
 - 鼠标点击、键盘输入
 - 界面渲染
 
-**不要为了凑覆盖率去测不该测的**。当前 967 个用例覆盖的都是「改错了会静默出错」的地方，这才是测试的价值所在。
+**不要为了凑覆盖率去测不该测的**。当前 971 个用例覆盖的都是「改错了会静默出错」的地方，这才是测试的价值所在。
 
 ---
 

@@ -20,6 +20,8 @@ from qfluentwidgets import (
     BodyLabel,
     CaptionLabel,
     FluentIcon,
+    InfoBar,
+    InfoBarPosition,
     IndeterminateProgressBar,
     PushButton,
     StrongBodyLabel,
@@ -436,11 +438,24 @@ class RightPanel(QFrame):
         self._previous_color = None
 
     def on_auto_scroll_changed(self, checked):
-        """自动滚动开关变化：立即生效并持久化"""
+        """自动滚动开关变化：立即生效并持久化；写盘失败回滚并提示"""
+        previous = self.auto_scroll
         self.auto_scroll = bool(checked)
         current = ui_prefs.load_prefs()
         current["log_auto_scroll"] = self.auto_scroll
-        ui_prefs.save_prefs(current)
+        if ui_prefs.save_prefs(current):
+            return
+        self.auto_scroll = previous
+        self.auto_scroll_switch.blockSignals(True)
+        self.auto_scroll_switch.setChecked(previous)
+        self.auto_scroll_switch.blockSignals(False)
+        InfoBar.error(
+            "保存失败",
+            "无法写入 state/gui.json，请检查目录是否可写",
+            parent=self.window(),
+            duration=4000,
+            position=InfoBarPosition.TOP_RIGHT,
+        )
 
     def set_log_font_size(self, size):
         """更新日志字号"""
