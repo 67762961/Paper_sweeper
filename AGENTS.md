@@ -43,21 +43,23 @@
 
 ### 编码规范
 - 任务模块统一 `Task_*.py` 前缀，主入口函数命名为 `MainTask_*`；完整流程变体可用 `FullTask_*`。
-- **单账号任务入口必须用 `Task_Lib.run_accounts_task`**，双账号协作任务（寮三十）用 `Task_Lib.run_shared_task`；不要在任务模块里手写「分隔线 → 时间窗 → 遍历账号 → 冷却判断 → 写回时间」这套控制流，也不要在任务模块里逐条 `print` 开始/结束/读取时间/成功/失败/SKIP 日志——这些文案由任务名与时间窗自动生成。
+- **单账号任务入口必须用 `Task_Lib.run_accounts_task`**，双账号协作任务（寮三十）用 `Task_Lib.run_shared_task`；不要在任务模块里手写「时间窗 → 遍历账号 → 冷却判断 → 写回时间」这套控制流，也不要逐条 `print` 开始/结束/读取时间/成功/失败/SKIP 日志——这些文案由任务名与时间窗自动生成，日志上下文由 wrapper 设置。
   - 签名：`run_accounts_task(name, ready, work, window=None, write_back=True)`
   - `name` 同时是 `Last_times.yml` 的任务键
   - `ready` 用 `ready_daily` / `ready_weekly` / `ready_after(hours)`；传 `None` 表示硬跑（跳过冷却与时间窗）
   - 不写回时间的任务（如纸人奖励）传 `write_back=False`
-  - 分隔线统一为 84 字符（`Task_Lib.TASK_LINE_WIDTH`），不要手写破折号数量
+  - 日志上下文由 wrapper 用 `log_context(task=...)` / `log_context(account=...)` 设置（异常退出自动恢复）：`run_accounts_task` 负责 task 与每账号 account；`run_shared_task` 设 task，并让 `work(Pair)` 默认带主账号 account，单账号预检/跳过各自套 account，无单一账号的汇总用显式 `level=0`；业务内切账号要自行用 `log_context(account=...)`，退出后自动回到主账号。公共库兜底分支传 `fallback_level0=True`，缺上下文时降为 0 级；任务业务日志仍默认严格
 - `FullTask_*` 仅用于**编排多个任务**（目前只有 `FullTask_Thirty`：先跑寮三十、再按星期跑真蛇），不要用它表达"另一种冷却策略"——那种差异用 `ready` 参数表达。
-- 公共能力集中在 `libs/` 四层，只允许上层 import 下层、下层不得反向 import：
-  - L1 `libs/Basic_Lib.py`：像素、窗口句柄、文件、时间、键鼠、配置读写、电源动作、中断原语
-  - L2 `libs/Device_Lib.py`：模拟器窗口、等待与弹窗（只依赖 L1）
-  - L3 `libs/Step_Lib.py`：界面状态机、队伍预设（只依赖 L1/L2）
-  - L4 `libs/Task_Lib.py`：时间窗、冷却、账号与任务模板（只依赖 L1）
+- 公共能力集中在 `libs/` 五层（L0 + 原四层），只允许上层 import 下层、下层不得反向 import：
+  - L0 `libs/Log_Lib.py`：显示宽度、折行、时间戳、行格式与 task/account 上下文（只依赖标准库）
+  - L1 `libs/Basic_Lib.py`：像素、窗口句柄、文件、时间、键鼠、配置读写、电源动作、中断原语（只依赖 L0）
+  - L2 `libs/Device_Lib.py`：模拟器窗口、等待与弹窗（只依赖 L0/L1）
+  - L3 `libs/Step_Lib.py`：界面状态机、队伍预设（只依赖 L0/L1/L2）
+  - L4 `libs/Task_Lib.py`：时间窗、冷却、账号与任务模板（只依赖 L0/L1）
   - 不再设 `libs/Lib.py` 门面、也不做 re-export（模块属性赋值回不到真身）；任务模块只编排业务，不重复实现底层匹配。
 - 界面跳转优先写状态机（`current_state` + `match case`），轮次上限约 30，异常路径统一 `itface_host` 回庭院。
-- 控制台日志使用固定前缀：`TASK-` / `STEP-` / `INFO-` / `WAIT-` / `SKIP-` / `TIME-` / `MOVE-` / `QUIT-` / `MAIN-` / `SHOT-`（`SHOT-` 只用于调试截图的收尾汇总与写盘告警，明细一律进 `index.tsv`，不刷控制台）。
+- 运行日志统一走 `libs/Log_Lib.py`，**禁止 `print()` / `logging.*`**（运行时目录有 AST 测试扫零）。主行格式：`MMDD-HH:MM:SS.hh`（16 列）+ 4 字母 TAG + 5 列分数 + 内容，总宽 85 列。0 级顶格、无 task/account 槽、必须显式 `level=0`，行尾用 `-` 补到 85 列；1 级缩进 4 空格、必须带 task/account，前缀 44 列，text 硬上限 41 列（建议 ≤40），超长按显示宽度折行、续行缩进 28/44 空格。`log()` 默认 `level=1`，1 级上下文来自 `log_context(task=..., account=...)`，缺失抛 `LogContextError`。`_log_stream` 之外的界面侧异常走 `log_eror_persist`（先落 `logs/app_crash.log`，再输出 0 级 EROR），不要用它写任务运行中的日志。
+- 日志 TAG 固定为 `MAIN` / `TASK` / `STEP` / `INFO` / `WAIT` / `SKIP` / `TIME` / `MOVE` / `QUIT` / `SHOT` / `EROR` / `ACCT`（4 个大写字母 + 1 空格，**不再用 `TAG-` 前缀**）；`SHOT` 只用于调试截图的收尾汇总与写盘告警，明细一律进 `index.tsv`，不刷控制台。
 - 任务冷却写入 `./state/Last_times.yml`；静态配置写在 `./config/Setting.yml`；任务开关写 `./state/Gui_state.yml`；界面偏好（主题 / 日志自动滚动 / 日志字号 / 调试截图档位）由 `ui/prefs.py` 写入 `./state/gui.json`。四者不要混用，配置目录默认不入库。
 - 模板图片按业务分子目录放在 `./pic/`：**目录名用英文**（`common` / `courtyard` / `signin` / `guild` / `breakthrough` / `digui` / `fengmo` / `hunt` / `thirty` / `team`），**文件名用中文**（如 `确定.png`、`寄养入口.png`）。完整清单见 `pic/README.md`。阈值与搜索逻辑写在任务代码中，不散落魔法值到无关模块。
 - 改动 `pic/` 下的图片，或改动任务代码里的模板路径后，**必须运行 `python tools/check_pics.py`** 确认无失效引用；新增图片也应跑一次，避免出现"引用了不存在的图"或"死图"。工具报"错误"必须修，"提示"（未被引用）需人工确认。新增/改名图片后，再运行 `python tools/gen_pic_readme.py` 刷新 `pic/README.md` 索引。

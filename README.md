@@ -121,12 +121,12 @@ python GUI.py
    - 最左**今日状态**：绿底 ✓ = 今天已完成；橙底 `!` = 今天还没完成（状态取自 `Last_times.yml`，所以「点了但被冷却/时间窗跳过」仍显示 `!`）；
    - **任务名 + 上次运行时间**（多账号取最新一条）；
    - **齿轮**：「寮三十 / 真蛇」这一行点开是**配置弹窗**（副本 / 次数 / 主副账号），「结界养成」这一行点开是**它自己的配置弹窗**（放置顺序 + 寄养优先级，按账号各配一份），其余 5 行暂未开放、点击只弹提示；
-   - **▶ 运行**：单击只运行这一项（不绕过任务自身的时间窗与冷却，条件不满足会打印 `SKIP-`）；
+   - **▶ 运行**：单击只运行这一项（不绕过任务自身的时间窗与冷却，条件不满足会打印 `SKIP` 跳过日志）；
    - **开关**：开启时参与「完整运行」，关闭时「完整运行」直接跳过该任务（配置存 `state/Gui_state.yml`，缺失默认全开）。
-3. **运行全套日常**：点击右侧 **「完整运行」**，按行顺序依次执行**开关开启**的任务；已关闭的任务会在日志里打印 `SKIP- ... 已在左侧关闭 跳过`。
+3. **运行全套日常**：点击右侧 **「完整运行」**，按行顺序依次执行**开关开启**的任务；已关闭的任务会直接跳过，并在日志里记一条 0 级 `SKIP` 日志。
 4. 运行期间所有行的按钮、齿轮与开关会一起禁用，避免并发抢占键鼠；结束后自动刷新「上次运行」时间与今日状态。
 5. **中断运行**：运行中「完整运行」左侧的 **「中断运行」** 按钮会变为可点。点击后立即停止当前任务并回到待机状态
-   （日志打印 `QUIT- ----- 收到中断指令 已停止当前任务 回到待机`，按钮区复位、行内控件恢复）。
+   （日志打印 0 级 `QUIT` 行「收到中断指令 已停止当前任务 回到待机」，按钮区复位、行内控件恢复）。
    中断**不做断点续跑**，也**不处理游戏内状态**（不会把角色拉回庭院）；再次点「完整运行」就是新的一轮，
    已完成的任务会按冷却/时间窗自动跳过，被中断的任务会重跑。中断响应通常在 0.2 秒内。
 6. **关闭模拟器**：按钮区最左的 **红色「关闭模拟器」** 按钮（`中断运行` 左边），空闲时可点，**运行中禁用**。
@@ -261,15 +261,15 @@ python -m pytest
 python tools/check_pics.py
 ```
 
-`pytest` 只覆盖**不依赖真实游戏窗口**的纯逻辑，当前有 690 个用例：
+`pytest` 只覆盖**不依赖真实游戏窗口**的纯逻辑，当前收集到 875 个用例：
 
 | 文件 | 用例数 | 覆盖内容 |
 |---|---|---|
 | `tests/test_task_registry.py` | 20 | `TASK_REGISTRY` 一致性：key 唯一、入口可调用、状态键合法、今日判定键是状态键子集、默认开关全开、注册表顺序即整跑顺序 |
-| `tests/test_config_io.py` | 33 | 四类配置的读写与**回落**：`gui.json` 非法值回默认、`Gui_state.yml` 缺文件默认全开、`Last_times.yml` 缺失/空文件/坏 YAML/坏时间都能自愈、`read_config` 缺失返回 `{}` |
-| `tests/test_config_corrupt.py` | 10 | **配置文件损坏时不崩**：`read_config` 对坏 YAML / 非法 UTF-8 返回 `{}`，上层四个调用方都不抛异常 |
-| `tests/test_config_backup.py` | 10 | **损坏配置先备份再重置**：重置前生成 `.corrupt-*.bak`，历史记录不被静默清空 |
-| `tests/test_paths.py` | 16 | **`config/` 与 `state/` 分层**：路径常量位置、旧布局迁移（不覆盖、不复制）、迁移后四个读取入口都能读到旧数据 |
+| `tests/test_config_io.py` | 40 | 四类配置的读写与**回落**：`gui.json` 非法值回默认、`Gui_state.yml` 缺文件默认全开、`Last_times.yml` 缺失/空文件/坏 YAML/坏时间都能自愈、`read_config` 缺失返回 `{}` |
+| `tests/test_config_corrupt.py` | 15 | **配置文件损坏时不崩**：`read_config` 对坏 YAML / 非法 UTF-8 返回 `{}`，上层四个调用方都不抛异常 |
+| `tests/test_config_backup.py` | 15 | **损坏配置先备份再重置**：重置前生成 `.corrupt-*.bak`，历史记录不被静默清空 |
+| `tests/test_paths.py` | 18 | **`config/` 与 `state/` 分层**：路径常量位置、旧布局迁移（不覆盖、不复制）、迁移后四个读取入口都能读到旧数据 |
 | `tests/test_runtime.py` | 9 | **`runtime.py` 命名约定**：`stop_thread` 可被消费、`config/` 里不能有 `__init__.py`、全项目禁止 `import config` |
 | `tests/test_logs.py` | 16 | 日志按年月分层、`clean_logs.py` 的按月/按天清理计划（只碰 `YYYY-MM` 目录）、**日志与截图同 stamp 同目录**、收尾只多一行汇总、关闭时不建目录 |
 | `tests/test_check_pics.py` | 15 | `tools/check_pics.py` 自身的判定逻辑（失效引用、大小写不一致、死图、动态拼接豁免） |
@@ -280,21 +280,33 @@ python tools/check_pics.py
 | `tests/test_after_run_actions.py` | 20 | **完成动作的触发条件**：单跑与中断不触发、取消后什么都不做、两个都开时先关再执行（3 秒间隔）、标记只用一次、注销/关机传对 action、开关关闭时选了动作也不执行、倒计时文案区分三种动作、失败提示用对应名字 |
 | `tests/test_countdown_dialog.py` | 14 | **倒计时弹窗本身**（用真实 `QTimer`，不用替身）：`exec()` 会启动定时器、结束后一定停止、归零会 `accept()`、文案随秒数变化；源码级回归保护 `window.py` 必须调 `dialog.exec()` |
 | `tests/test_close_emulator_thread.py` | 5 | **关模拟器在后台线程**（用真实 `QThread`）：能发出结果、异常不静默退出、信号名不与 `QThread.finished` 冲突；核心断言「关闭期间主线程仍在处理事件」，并配一条反证用例——同样的假实现同步跑一遍心跳数必须是 0 |
-| `tests/test_thirty_settings.py` | 28 | **寮三十配置读写层**（纯逻辑）：缺失/损坏/长度不是 7 都能回落、**次数 0 保留为 0**、非法值回落并给出提示、只改四个键、主副账号校验、**YAML 保真**（flow 单行、引号、注释、长命令不折行）、配置损坏时拒绝写入而不是覆盖 |
+| `tests/test_thirty_settings.py` | 30 | **寮三十配置读写层**（纯逻辑）：缺失/损坏/长度不是 7 都能回落、**次数 0 保留为 0**、非法值回落并给出提示、只改四个键、主副账号校验、**YAML 保真**（flow 单行、引号、注释、长命令不折行）、配置损坏时拒绝写入而不是覆盖 |
 | `tests/test_thirty_dialog.py` | 18 | **「寮三十设置」弹窗**（真实控件）：7 列下拉、选项只有代码支持的那几个、**主副账号单向约束**（主账号全放开、副账号自动让开、**两个账号能互换**、三个账号时取第一个不同的、单账号时退化）、角色提示语、`values()` 次数是整数、`validate()` 成功写盘/失败返回 False 不关窗、配置损坏时仍能打开 |
-| `tests/test_jiejie_settings.py` | 50 | **结界养成配置**（纯逻辑 + 界面读写层）：默认值等于改动前写死的行为、放置顺序可调换、优先级补齐/截断/重复让位/穷举脏输入恒为合法排列、按账号读取、段缺失或损坏回落、只改 `结界养成` 段、**YAML 保真**（flow 单行、引号、注释、长命令不折行、新建段前留空行且重复保存不累积空行）、非法取值与损坏配置拒绝写入 |
+| `tests/test_jiejie_settings.py` | 52 | **结界养成配置**（纯逻辑 + 界面读写层）：默认值等于改动前写死的行为、放置顺序可调换、优先级补齐/截断/重复让位/穷举脏输入恒为合法排列、按账号读取、段缺失或损坏回落、只改 `结界养成` 段、**YAML 保真**（flow 单行、引号、注释、长命令不折行、新建段前留空行且重复保存不累积空行）、非法取值与损坏配置拒绝写入 |
 | `tests/test_jiejie_dialog.py` | 30 | **「结界养成设置」弹窗**（真实控件）：每账号一张卡片、放置下拉只有太鼓/斗鱼、四个优先级下拉**横排一行且标签在下拉框上方**（布局结构契约）、下拉与标签的**高度被钉死**（父窗口再矮也不被压扁）、纵向留白比库默认值收紧、**单向互斥**（第 N 级灰掉前 N-1 级的当前值、第 4 级天然锁定）、撞车时自动改派、`validate()` 成功写盘/失败返回 False 不关窗、齿轮已登记且提示语按任务区分、每个已登记弹窗都有自己的 `SAVED_MESSAGE`（不串台） |
 | `tests/test_jiejie_digit_primitives.py` | 19 | 结界养成的数字识别原语：模板切分、逐位匹配、脏输入回落 |
 | `tests/test_jiejie_yield.py` | 24 | 寄养收益计算：各星级/时长组合、非法输入、边界值 |
-| `tests/test_jiejie_yield_scan.py` | 65 | 寄养列表扫描：纵向聚类成行、`match_models_rows` 的裁剪偏移、行内取最像、复核轮 |
-| `tests/test_lib_match_multi.py` | 30 | 多目标/多命中匹配原语：`match_models_in_image` 取最像、`match_models_in_image_all` 黑块迭代、`match_models_rows` 聚行 |
+| `tests/test_jiejie_yield_scan.py` | 66 | 寄养列表扫描：纵向聚类成行、`match_models_rows` 的裁剪偏移、行内取最像、复核轮 |
+| `tests/test_lib_match_multi.py` | 31 | 多目标/多命中匹配原语：`match_models_in_image` 取最像、`match_models_in_image_all` 黑块迭代、`match_models_rows` 聚行 |
 | `tests/test_shots.py` | 43 | **调试截图**：三档开关与「参数 > `gui.json` > off」优先级（环境变量 `PAPER_SHOTS` 已废弃，有用例守着它不再生效）、命名与序号、`index.tsv` 十列、中文路径写盘、熔断、**四个匹配原语每次判定都留一张图**、未命中记最像的分数、`models_all` 存的是没涂黑的原始帧、裁剪偏移列、**收尾自动生成 `index.md`**（一张没存则不生成、渲染失败不影响收尾） |
-| `tests/test_lib_layers.py` | 10 | **`libs/` 四层依赖方向守卫**：L1 不依赖其它层、L2 只依赖 L1、L3 只依赖 L1/L2、L4 只依赖 L1；`libs/Lib.py` 门面不存在且无人 import；`libs/__init__.py` 不做 re-export；旧大驼峰函数名不残留；公共 API 归属层正确；只读 `find_window` 与会启动游戏的 `ensure_window` 分层隔离 |
+| `tests/test_lib_layers.py` | 11 | **`libs/` 五层依赖方向守卫**：L0 `Log_Lib` 只依赖标准库；L1 只依赖 L0；L2 只依赖 L0/L1；L3 只依赖 L0/L1/L2；L4 只依赖 L0/L1；`libs/Lib.py` 门面不存在且无人 import；`libs/__init__.py` 不做 re-export；旧大驼峰函数名不残留；公共 API 归属层正确；只读 `find_window` 与会启动游戏的 `ensure_window` 分层隔离 |
 | `tests/test_step_lib_window.py` | 3 | 窗口保障（`ensure_window`）与登录（`log_in`）：找到窗口直接返回不启动、找不到最多启动 `attempts` 轮、`log_in` 启动后只找窗口不递归 |
 | `tests/test_prefs_shots.py` | 26 | **截图档位的读写与回落**：默认 `off`、三档往返、13 种非法值回落、不改动其它键、老配置缺键也能读 |
 | `tests/test_settings_dialog_shots.py` | 14 | **设置弹窗的截图下拉框**（真实控件）：三项顺序与 `VALID_SHOT_MODES` 一致、打开时回显已保存档位、`values()` 键集合、能真的写进 `state/gui.json`、带容量与语义提示 |
-| `tests/test_render_shots.py` | 36 | **截图渲染器**：读 `index.tsv` 十列、按 stamp 反推 `.log`、**LCS 对齐**（同分密集出现时不错位、不共用同一行）、区间切分（连续未对齐不劈开）、图文对照输出、连拍折叠只合并同模板、未对齐如实标注不编造上下文、`--miss-only` / `--by-template` / `--no-fold`、`iter_shot_dirs` 与 `resolve_targets` |
+| `tests/test_render_shots.py` | 41 | **截图渲染器**：读 `index.tsv` 十列、按 stamp 反推 `.log`、**LCS 对齐**（同分密集出现时不错位、不共用同一行）、区间切分（连续未对齐不劈开）、图文对照输出、连拍折叠只合并同模板、未对齐如实标注不编造上下文、`--miss-only` / `--by-template` / `--no-fold`、`iter_shot_dirs` 与 `resolve_targets` |
 | `tests/test_open_settings_save.py` | 8 | **设置保存路径**：成功时落盘并应用、**写盘失败弹提示且不应用改动**、取消时一次都不写、合并而非覆盖 |
+| `tests/test_basic_lib_guards.py` | 21 | 基础库边界保护：`match_model` 的无效搜索区域、`write_image` 的后缀编码 |
+| `tests/test_task_lib_gating.py` | 11 | `Task_Lib` 准入策略与共享任务门禁 |
+| `tests/test_task_lib_state.py` | 18 | `Task_Lib` 账号任务状态流 |
+| `tests/test_task_thirty_accounts.py` | 12 | 真蛇与寮三十共用配置中的主副账号，而不是 `Last_times.yml` 的 key |
+| `tests/test_step_lib_recovery.py` | 18 | `Step_Lib` 庭院复位与卷轴返回值的纯逻辑 |
+| `tests/test_log_colors.py` | 4 | 日志区按新格式 TAG 着色及续行继承 |
+| `tests/test_log_format_reader.py` | 3 | 新格式日志读取端：坏行拒绝、旧格式兼容、混合日志对齐 |
+| `tests/test_log_lib.py` | 39 | `Log_Lib` 的列宽、折行、时间戳、格式与上下文 |
+| `tests/test_logging_migration.py` | 14 | UI/GUI 的 `logging.*` 与异常路径迁移到新日志格式后的回归 |
+| `tests/test_main_logging.py` | 3 | `app.main` 生命周期日志的新格式回归：0 级且无旧尾饰 |
+| `tests/test_task_lib_logging.py` | 6 | `Task_Lib` 模板日志的上下文归属与恢复 |
+| `tests/test_task_thirty_logging.py` | 5 | 寮三十/真蛇的日志上下文归属：真蛇 task 槽、账号切换、共享汇总 |
 | `tests/test_示例_教学用.py` | 10 | 教学示例（不计入上表的覆盖统计，但会被 `pytest` 一起跑） |
 
 > 新增任务时，先跑 `python -m pytest tests/test_task_registry.py` —— 忘记登记注册表或状态键写错会立刻失败。
@@ -513,13 +525,13 @@ python -m pytest --lf                         # 只重跑上次失败的
 - 鼠标点击、键盘输入
 - 界面渲染
 
-**不要为了凑覆盖率去测不该测的**。当前 690 个用例覆盖的都是「改错了会静默出错」的地方，这才是测试的价值所在。
+**不要为了凑覆盖率去测不该测的**。当前 875 个用例覆盖的都是「改错了会静默出错」的地方，这才是测试的价值所在。
 
 ---
 
 ### 改代码时的约定
 
-- **入口编排**：单账号任务用 `Task_Lib.run_accounts_task`，双账号协作（寮三十）用 `Task_Lib.run_shared_task`；不要在任务模块里手写分隔线/时间窗/遍历账号/冷却判断这套流程
+- **入口编排**：单账号任务用 `Task_Lib.run_accounts_task`，双账号协作（寮三十）用 `Task_Lib.run_shared_task`；不要在任务模块里手写时间窗/遍历账号/冷却判断这套流程；日志统一走 `libs/Log_Lib.py`，不要用裸 `print` / `logging.*`
 - **模板图**：目录用英文、文件名用中文；改动后必须跑 `tools/check_pics.py`，新增/改名后再跑 `tools/gen_pic_readme.py` 刷新索引
 - **行尾**：仓库统一 CRLF（见 `.gitattributes`），用编辑器保存时注意别改成 LF，否则会产生整文件 diff
 - **临时产物**：中间脚本、备份、诊断报告写到 `.dsh-scratch/`（已被 `.gitignore` 忽略），不要散落在项目根目录
@@ -545,20 +557,14 @@ python -m pytest --lf                         # 只重跑上次失败的
    - 完整运行日志：`logs/<YYYY-MM>/<YYYY-MM-DD>/console_output_*.log`
    - 单任务运行日志：`logs/<YYYY-MM>/<YYYY-MM-DD>/single_<key>_*.log`
    - GUI 崩溃：`logs/app_crash.log`
-   - 控制台匹配得分（`INFO- 0.0xx ...`）可辅助判断阈值是否过严/过松。
+   - 控制台匹配得分（`INFO` 行里的 3 位小数）可辅助判断阈值是否过严/过松。
    - 调试截图：在设置弹窗里把「调试截图」选成**全部保存**跑一次，每次匹配判定都会存一张图；
      开了截图时**这次的 `.log` 也放进 `shots_<stamp>/`**，一次排查的日志、图片、索引全在一个文件夹里
      （日期目录下不再散着一堆 `.log`）。默认关闭，详见 `ARCHITECTURE.md` §8.1。
      完整跑一次约 2000～6000 张、几百 MB，排查完记得删。
    - 看图：跑完自动就在截图目录里生成 `index.md`——每张图配上它判定区间内的日志行，能直接看出
-     「这句 log 对应哪张图」。控制台收尾只打两行（顶格与 `TASK-` 同级，路径另起一行缩进）：
-
-     ```
-     SHOT- ----- 本次共保存 8 张 / 约 3 MB
-             -> logs\2026-11\2026-11-05\shots_2026-11-05_21-38-53
-     SHOT- ----- 图文对照已生成
-             -> logs\2026-11\2026-11-05\shots_2026-11-05_21-38-53\index.md
-     ```
+     「这句 log 对应哪张图」。控制台收尾只打两行 0 级 `SHOT` 日志：时间戳 + `SHOT -----` + 文案，
+     行尾用 `-` 补满 85 列；路径另起 28 个空格缩进的续行，同样补满到 85 列。
 
      事后想补渲染旧目录或筛选，用 `python tools/render_shots.py`（`--miss-only` 只看未命中，
      `--by-template` 按模板归堆）；详见 `ARCHITECTURE.md` §8.2。
@@ -584,11 +590,12 @@ Paper_sweeper/
 │   ├── Task_JiejieFight.py# 结界突破
 │   ├── Task_Shouliezhan.py# 狩猎战 / 阴界
 │   └── Task_Fengmo.py     # 逢魔之时
-├── libs/                  # 自动化底层库（按依赖方向分四层，上层可 import 下层）
-│   ├── Basic_Lib.py       # L1 像素、窗口句柄、文件、时间、键鼠、配置读写、电源动作
-│   ├── Device_Lib.py      # L2 模拟器窗口、等待与弹窗（只依赖 L1）
-│   ├── Step_Lib.py        # L3 界面状态机、队伍预设（只依赖 L1/L2）
-│   └── Task_Lib.py        # L4 时间窗、冷却、账号与任务模板（只依赖 L1）
+├── libs/                  # 自动化底层库（L0 + 四层，只允许上层 import 下层）
+│   ├── Log_Lib.py         # L0 日志显示宽度、折行、时间戳、行格式与上下文（只依赖标准库）
+│   ├── Basic_Lib.py       # L1 像素、窗口句柄、文件、时间、键鼠、配置读写、电源动作（依赖 L0）
+│   ├── Device_Lib.py      # L2 模拟器窗口、等待与弹窗（依赖 L0/L1）
+│   ├── Step_Lib.py        # L3 界面状态机、队伍预设（依赖 L0/L1/L2）
+│   └── Task_Lib.py        # L4 时间窗、冷却、账号与任务模板（依赖 L0/L1）
 ├── pic/                   # 界面模板图（目录英文、文件名中文，详见 pic/README.md）
 ├── tools/                 # 开发辅助脚本（不参与打包）
 │   ├── check_pics.py      # 模板图引用检查
@@ -633,7 +640,7 @@ A：多为模板图与当前 UI 不符或阈值过严。用临时调试脚本对
 A：多半是冷却未到。查看 `state/Last_times.yml`，或确认当前时间是否落在任务时间窗内。点击 ▶ 单独运行同样受这些限制，不会强制重跑。
 
 **Q：点了 ▶ 没反应 / 只有一行提示？**  
-A：先看控制台是否出现 `SKIP-`。单任务运行沿用与完整运行一致的冷却和时间窗判断；若行首仍是 `!`，通常就是条件未满足或该任务本次未成功。
+A：先看控制台是否出现 `SKIP` 标签。单任务运行沿用与完整运行一致的冷却和时间窗判断；若行首仍是 `!`，通常就是条件未满足或该任务本次未成功。
 
 **Q：行首 `!` 是什么意思？和开关有关吗？**  
 A：`!` 表示该任务今天还没有完成（依据 `Last_times.yml` 的当天记录；「登录收菜」要求 5 个子项全部完成才算 ✓）。它与最右侧开关无关：开关只决定是否参与「完整运行」。
