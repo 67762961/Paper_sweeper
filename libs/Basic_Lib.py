@@ -236,6 +236,45 @@ def read_image(file_path):
     return img
 
 
+# ---- 调试截图 sink：底层只上报匹配事件，由上层 RunSession 决定是否保存 ----
+_SHOT_SINK = None
+
+
+def set_shot_sink(sink):
+    """注册匹配截图接收器并返回旧接收器；传 None 表示清除。
+
+    接收器由 RunSession 在进入时注册、退出时还原。Basic_Lib 不 import Run_Lib，
+    保持「上层依赖下层」的方向。
+    """
+    global _SHOT_SINK
+    previous = _SHOT_SINK
+    _SHOT_SINK = sink
+    return previous
+
+
+def get_shot_sink():
+    """返回当前注册的匹配截图接收器；没有时返回 None。"""
+    return _SHOT_SINK
+
+
+def _report_shot(img, origin, model_path, score, threshold, hit,
+                 left_up=None, right_down=None, search_range=None, offset=None):
+    """把一次匹配结果交给当前接收器；没有会话时保持无操作。"""
+    sink = _SHOT_SINK
+    if sink is None:
+        return
+    try:
+        sink(
+            img, origin, model_path, score, threshold, hit,
+            left_up=left_up, right_down=right_down,
+            search_range=search_range, offset=offset,
+        )
+    except TaskStopped:
+        raise
+    except Exception as error:
+        log_wait(f"截图接收器异常: {error}", fallback_level0=True)
+
+
 # ---- 调试截图（默认全关，热路径第一行 early return）----
 _SHOT_MODE = "off"          # off / miss / all
 _SHOT_DIR = None            # logs/<月>/<日>/shots_<stamp>
