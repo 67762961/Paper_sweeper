@@ -227,8 +227,13 @@ class MainWindow(MSFluentWindow):
         if not dialog.exec():
             return
         values = dialog.values()
-        merged = ui_prefs.load_prefs()
+        before = ui_prefs.load_prefs()
+        merged = dict(before)
         merged.update(values)
+        changed = [key for key in values if merged.get(key) != before.get(key)]
+        # 原样保存：不写盘、不刷新界面，也不弹任何提示
+        if not changed:
+            return
         # 写盘失败必须显式提示：用户可能刚把「调试截图」改成全部保存，
         # 静默失败会让人以为设置已生效，下次运行才发现一张图都没有
         if not ui_prefs.save_prefs(merged):
@@ -240,9 +245,20 @@ class MainWindow(MSFluentWindow):
                 position=InfoBarPosition.TOP_RIGHT,
             )
             return
-        theme_manager.apply_theme(values["theme"])
+        theme_changed = "theme" in changed
+        if theme_changed:
+            mode = theme_manager.apply_saved_theme(values["theme"])
         self.right_panel.apply_prefs(values)
-        self._notify_theme(values["theme"])
+        if theme_changed:
+            self._notify_theme(mode)
+        else:
+            InfoBar.success(
+                "设置已保存",
+                "日志与调试截图设置已更新",
+                parent=self,
+                duration=2000,
+                position=InfoBarPosition.TOP_RIGHT,
+            )
 
     def open_after_run_settings(self):
         """打开「完整运行设置」：只有两个完成动作开关，不改主题与日志偏好"""

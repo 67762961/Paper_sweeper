@@ -42,6 +42,7 @@ class _FakeDialog:
     """冒充 SettingsDialog：exec() 返回给定结果，values() 返回固定值"""
 
     accept = True
+    values_override = None
 
     def __init__(self, parent=None):
         self.parent = parent
@@ -50,7 +51,8 @@ class _FakeDialog:
         return _FakeDialog.accept
 
     def values(self):
-        return dict(FAKE_VALUES)
+        source = _FakeDialog.values_override
+        return dict(FAKE_VALUES if source is None else source)
 
 
 class _Recorder:
@@ -73,6 +75,7 @@ class _Recorder:
 def window(tmp_config_dir):
     """真实构造的 MainWindow（不显示）；工作目录已由夹具切到临时目录"""
     _FakeDialog.accept = True
+    _FakeDialog.values_override = None
 
     from ui.window import MainWindow
 
@@ -87,7 +90,12 @@ def window(tmp_config_dir):
 def spy(window, monkeypatch):
     """把弹窗、InfoBar、主题与界面同步都换成记录器"""
     recorder = _Recorder()
-    events = {"apply_theme": [], "apply_prefs": []}
+    events = {"apply_theme": [], "apply_saved_theme": [], "apply_prefs": [], "save": []}
+    real_save = ui_prefs.save_prefs
+
+    def _save(merged, *args, **kwargs):
+        events["save"].append(dict(merged))
+        return real_save(merged, *args, **kwargs)
 
     monkeypatch.setattr("ui.window.SettingsDialog", _FakeDialog)
     monkeypatch.setattr("ui.window.InfoBar", recorder)
@@ -95,6 +103,11 @@ def spy(window, monkeypatch):
         "ui.window.theme_manager.apply_theme",
         lambda mode: events["apply_theme"].append(mode),
     )
+    monkeypatch.setattr(
+        "ui.window.theme_manager.apply_saved_theme",
+        lambda mode: events["apply_saved_theme"].append(mode) or mode,
+    )
+    monkeypatch.setattr("ui.window.ui_prefs.save_prefs", _save)
     monkeypatch.setattr(
         window.right_panel,
         "apply_prefs",
@@ -108,6 +121,14 @@ def _read_disk():
         return json.load(handle)
 
 
+def _default_values(**overrides):
+    """四项设置的默认值（与窗口启动时读到的值一致），可按需覆盖。"""
+    current = ui_prefs.load_prefs()
+    values = {key: current[key] for key in FAKE_VALUES}
+    values.update(overrides)
+    return values
+
+
 # ------------------------------------------------------------ 保存成功
 
 
@@ -118,8 +139,11 @@ def test_保存成功时落盘并应用(window, spy):
 
     assert _read_disk()["debug_shots"] == "all"
     assert _read_disk()["theme"] == "dark"
-    assert events["apply_theme"] == ["dark"]
+    assert events["apply_saved_theme"] == ["dark"]
+    assert events["apply_theme"] == []
     assert events["apply_prefs"] == [FAKE_VALUES]
+    assert len(events["save"]) == 1
+    assert recorder.titles("success") == ["主题已切换"]
     assert recorder.titles("error") == []
 
 
@@ -129,6 +153,51 @@ def test_保存成功不弹保存失败(window, spy):
     window.open_settings()
 
     assert recorder.titles("error") == []
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [("log_auto_scroll", False), ("log_font_size", 13), ("debug_shots", "all")],
+)
+def test_只改非主题项时不切主题并提示设置已保存(window, spy, field, value):
+    recorder, events = spy
+    values = _default_values(**{field: value})
+    _FakeDialog.values_override = values
+
+    window.open_settings()
+
+    assert _read_disk()[field] == value
+    assert events["apply_saved_theme"] == []
+    assert events["apply_theme"] == []
+    assert events["apply_prefs"] == [values]
+    assert len(events["save"]) == 1
+    assert recorder.titles("success") == ["设置已保存"]
+    assert "主题已切换" not in recorder.titles("success")
+
+
+def test_原样保存不写盘不应用不提示(window, spy):
+    recorder, events = spy
+    _FakeDialog.values_override = _default_values()
+
+    window.open_settings()
+
+    assert not os.path.exists(ui_prefs.PREFS_PATH)
+    assert events == {"apply_theme": [], "apply_saved_theme": [], "apply_prefs": [], "save": []}
+    assert recorder.calls == []
+
+
+def test_apply_saved_theme只应用不写盘(tmp_config_dir, monkeypatch):
+    from ui import theme_manager
+
+    calls = []
+    monkeypatch.setattr(theme_manager, "setTheme", lambda theme: calls.append(("theme", theme)))
+    monkeypatch.setattr(theme_manager, "setThemeColor", lambda color: calls.append(("color", color)))
+
+    mode = theme_manager.apply_saved_theme("dark")
+
+    assert mode == "dark"
+    assert [kind for kind, _value in calls] == ["theme", "color"]
+    assert not os.path.exists(ui_prefs.PREFS_PATH)
 
 
 # ------------------------------------------------------------ 保存失败
@@ -150,6 +219,7 @@ def test_保存失败不再切主题(window, spy, monkeypatch):
 
     window.open_settings()
 
+    assert events["apply_saved_theme"] == []
     assert events["apply_theme"] == []
     assert events["apply_prefs"] == []
 
@@ -173,8 +243,10 @@ def test_点取消时一次都不写盘(window, spy):
 
     window.open_settings()
 
+    assert events["apply_saved_theme"] == []
     assert events["apply_theme"] == []
     assert events["apply_prefs"] == []
+    assert events["save"] == []
     assert not os.path.exists(ui_prefs.PREFS_PATH)
 
 

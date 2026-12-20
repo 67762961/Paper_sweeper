@@ -43,7 +43,15 @@ def current_mode():
 def init_theme():
     """启动时读取偏好并应用主题与强调色"""
     mode = prefs.load_prefs()["theme"]
-    setTheme(THEME_BY_MODE.get(mode, Theme.LIGHT))
+    apply_saved_theme(mode)
+    return mode
+
+
+def apply_saved_theme(mode):
+    """应用已经落盘的主题（只改运行态，不再写盘）；返回规范化后的模式"""
+    if mode not in THEME_BY_MODE:
+        mode = "light"
+    setTheme(THEME_BY_MODE[mode])
     setThemeColor(theme.color("COLOR_ACCENT"))
     return mode
 
@@ -55,9 +63,7 @@ def apply_theme(mode):
     current = prefs.load_prefs()
     current["theme"] = mode
     prefs.save_prefs(current)
-    setTheme(THEME_BY_MODE[mode])
-    setThemeColor(theme.color("COLOR_ACCENT"))
-    return mode
+    return apply_saved_theme(mode)
 
 
 def toggle_theme():
