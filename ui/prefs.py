@@ -6,10 +6,10 @@
 """
 
 import json
-import logging
 import os
 
 import paths
+from libs.Log_Lib import log_eror_persist
 
 PREFS_PATH = paths.PREFS
 
@@ -56,7 +56,7 @@ def load_prefs(path=None):
             if isinstance(loaded, dict):
                 data = loaded
     except Exception as error:
-        logging.warning("读取界面偏好失败，使用默认值: %s", error)
+        log_eror_persist(f"读取界面偏好失败，使用默认值: {error}", level=0)
 
     prefs = dict(DEFAULT_PREFS)
     if data.get("theme") in VALID_THEMES:
@@ -98,5 +98,5 @@ def save_prefs(prefs, path=None):
         os.replace(temp_path, path)
         return True
     except Exception as error:
-        logging.warning("保存界面偏好失败: %s", error)
+        log_eror_persist(f"保存界面偏好失败: {error}", level=0)
         return False

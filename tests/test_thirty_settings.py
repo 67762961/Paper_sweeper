@@ -15,6 +15,7 @@ import pytest
 import ruamel.yaml
 
 import paths
+from tools.render_shots import parse_new_log_lines
 from ui import thirty_settings as ts
 
 # 一份贴近真实用法的最小配置：有注释、有引号、列表是 flow 风格
@@ -89,6 +90,17 @@ def test_配置损坏时不抛异常(tmp_config_dir):
 
     assert settings["fuben"] == [ts.DEFAULT_FUBEN] * 7
     assert settings["times"] == [ts.DEFAULT_TIMES] * 7
+
+
+def test_配置损坏时按0级记录日志且无需上下文(tmp_config_dir, capsys):
+    _write_setting("寮三十: [这不是: 合法\n  - yaml")
+
+    ts.load_thirty_settings()
+
+    records = parse_new_log_lines(capsys.readouterr().out.splitlines())
+    assert records
+    assert all(record.level == 0 and record.tag == "INFO" for record in records)
+    assert "寮三十配置无法解析" in "".join(record.text for record in records)
 
 
 def test_能读回真实配置(tmp_config_dir):
@@ -281,6 +293,17 @@ def test_配置损坏时拒绝保存而不是覆盖(tmp_config_dir):
 
     assert ts.save_thirty_settings("master", "slaves", ["魂虚"] * 7, [30] * 7) is False
     assert _read_text() == broken
+
+
+def test_保存失败按0级记录日志且无需上下文(tmp_config_dir, capsys):
+    _write_setting()
+
+    assert ts.save_thirty_settings("ghost", "slaves", ["魂虚"] * 7, [30] * 7) is False
+
+    records = parse_new_log_lines(capsys.readouterr().out.splitlines())
+    assert records
+    assert all(record.level == 0 and record.tag == "TASK" for record in records)
+    assert "寮三十设置保存失败" in "".join(record.text for record in records)
 
 
 # ------------------------------------------------------------ 格式保真

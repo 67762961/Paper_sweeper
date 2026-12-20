@@ -31,6 +31,7 @@ from ruamel.yaml.comments import CommentedMap, CommentedSeq
 from ruamel.yaml.scalarstring import DoubleQuotedScalarString
 
 from libs import Task_Lib
+from libs.Log_Lib import log_info, log_task
 import paths
 
 SECTION = Task_Lib.JIEJIE_SECTION
@@ -73,8 +74,8 @@ def _load_raw(path):
             data = yaml.load(handle)
     except (OSError, UnicodeDecodeError, ruamel.yaml.YAMLError) as error:
         reason = str(error).splitlines()[0] if str(error) else type(error).__name__
-        print("        INFO- ----- 结界养成配置无法解析，按默认值显示:", path)
-        print("        INFO- -----", reason)
+        log_info(f"结界养成配置无法解析，按默认值显示: {path}", level=0)
+        log_info(reason, level=0)
         return CommentedMap(), False
 
     return (data if isinstance(data, dict) else CommentedMap()), True
@@ -187,12 +188,12 @@ def save_jiejie_settings(per_account, path=None):
     data, writable = _load_raw(path)
     if not writable:
         # 文件存在但解析不了：写回等于把用户原内容抹掉，宁可失败
-        print("        TASK- ----- 结界养成设置保存失败：配置文件无法解析，已放弃写入")
+        log_task("结界养成设置保存失败：配置文件无法解析，已放弃写入", level=0)
         return False
 
     accounts = _account_names(data)
     if not per_account:
-        print("        TASK- ----- 结界养成设置保存失败：没有可保存的账号")
+        log_task("结界养成设置保存失败：没有可保存的账号", level=0)
         return False
 
     for account in accounts:
@@ -201,7 +202,7 @@ def save_jiejie_settings(per_account, path=None):
         item = per_account[account]
         problem = _validate_one(account, item.get("card"), item.get("priority"))
         if problem:
-            print("        TASK- ----- 结界养成设置保存失败：", problem)
+            log_task(f"结界养成设置保存失败：{problem}", level=0)
             return False
 
     section = data.get(SECTION)
@@ -232,7 +233,7 @@ def save_jiejie_settings(per_account, path=None):
         with open(path, "w", encoding="utf-8") as handle:
             yaml.dump(data, handle)
     except (OSError, ruamel.yaml.YAMLError) as error:
-        print("        TASK- ----- 结界养成设置保存失败：", error)
+        log_task(f"结界养成设置保存失败：{error}", level=0)
         return False
 
     return True

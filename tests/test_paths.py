@@ -21,6 +21,7 @@ import pytest
 from libs import Basic_Lib, Task_Lib
 from app import main
 import paths
+from tools.render_shots import parse_new_log_lines
 from ui import prefs
 
 
@@ -100,6 +101,38 @@ def test_migrates_all_three_files(tmp_path, monkeypatch):
     for name in ("Last_times.yml", "Gui_state.yml", "gui.json"):
         assert os.path.exists(os.path.join("state", name)), name
         assert not os.path.exists(os.path.join("config", name)), name
+
+
+def test_状态文件迁移按0级记录日志且无需上下文(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    os.makedirs("config")
+    with open(os.path.join("config", "Last_times.yml"), "w", encoding="utf-8") as f:
+        f.write("master:\n  邮件领取: 2026-10-19 08:00:00\n")
+
+    assert paths.ensure_state_dir() == 1
+
+    records = parse_new_log_lines(capsys.readouterr().out.splitlines())
+    assert records
+    assert all(record.level == 0 and record.tag == "MOVE" for record in records)
+    assert "状态文件迁移" in "".join(record.text for record in records)
+
+
+def test_状态文件迁移失败按0级记录日志且无需上下文(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    os.makedirs("config")
+    with open(os.path.join("config", "Last_times.yml"), "w", encoding="utf-8") as f:
+        f.write("master:\n  邮件领取: 2026-10-19 08:00:00\n")
+
+    def fail_move(*args, **kwargs):
+        raise OSError("磁盘已满")
+
+    monkeypatch.setattr(paths.shutil, "move", fail_move)
+    assert paths.ensure_state_dir() == 0
+
+    records = parse_new_log_lines(capsys.readouterr().out.splitlines())
+    assert records
+    assert all(record.level == 0 and record.tag == "WAIT" for record in records)
+    assert "状态文件迁移失败" in "".join(record.text for record in records)
 
 
 def test_does_not_overwrite_existing_state_file(tmp_path, monkeypatch):

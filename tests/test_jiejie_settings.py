@@ -18,6 +18,7 @@ import ruamel.yaml
 
 from libs import Task_Lib
 import paths
+from tools.render_shots import parse_new_log_lines
 
 SAMPLE = """启动项:
   "master":
@@ -387,6 +388,17 @@ def test_配置损坏时不抛异常(tmp_config_dir):
     assert data["settings"]["master"]["card"] == js.DEFAULT_CARD
 
 
+def test_配置损坏时按0级记录日志且无需上下文(tmp_config_dir, capsys):
+    _write_setting("结界养成: [这不是: 合法\n  - yaml")
+
+    js.load_jiejie_settings()
+
+    records = parse_new_log_lines(capsys.readouterr().out.splitlines())
+    assert records
+    assert all(record.level == 0 and record.tag == "INFO" for record in records)
+    assert "结界养成配置无法解析" in "".join(record.text for record in records)
+
+
 def test_保存只改结界养成段(tmp_config_dir):
     _write_setting(UI_SAMPLE)
     before = _read_raw_yaml()
@@ -513,6 +525,17 @@ def test_配置损坏时拒绝保存而不是覆盖(tmp_config_dir):
     assert _read_text() == broken
 
 
+def test_保存失败按0级记录日志且无需上下文(tmp_config_dir, capsys):
+    _write_setting(UI_SAMPLE)
+
+    assert js.save_jiejie_settings({}) is False
+
+    records = parse_new_log_lines(capsys.readouterr().out.splitlines())
+    assert records
+    assert all(record.level == 0 and record.tag == "TASK" for record in records)
+    assert "结界养成设置保存失败" in "".join(record.text for record in records)
+
+
 def test_非法取值拒绝保存(tmp_config_dir):
     _write_setting(UI_SAMPLE)
 
@@ -543,4 +566,3 @@ def test_启动项里没有的账号被忽略(tmp_config_dir):
     after = _read_raw_yaml()
     assert "ghost" not in after["结界养成"]
     assert after["结界养成"]["master"]["优先结界卡"] == "太鼓"
-

@@ -28,6 +28,7 @@ import ruamel.yaml
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 
 import paths
+from libs.Log_Lib import log_info, log_task
 
 # 段名与键名（与 config/Setting.yml 一致）
 SECTION = "寮三十"
@@ -73,8 +74,8 @@ def _load_raw(path):
             data = yaml.load(handle)
     except (OSError, UnicodeDecodeError, ruamel.yaml.YAMLError) as error:
         reason = str(error).splitlines()[0] if str(error) else type(error).__name__
-        print("        INFO- ----- 寮三十配置无法解析，按默认值显示:", path)
-        print("        INFO- -----", reason)
+        log_info(f"寮三十配置无法解析，按默认值显示: {path}", level=0)
+        log_info(reason, level=0)
         return CommentedMap(), False
 
     return (data if isinstance(data, dict) else CommentedMap()), True
@@ -251,13 +252,13 @@ def save_thirty_settings(primary, secondary, fuben_list, times_list, path=None):
     data, writable = _load_raw(path)
     if not writable:
         # 文件存在但解析不了：写回等于把用户原内容抹掉，宁可失败
-        print("        TASK- ----- 寮三十设置保存失败：配置文件无法解析，已放弃写入")
+        log_task("寮三十设置保存失败：配置文件无法解析，已放弃写入", level=0)
         return False
 
     accounts = _account_names(data)
     problem = _validate(primary, secondary, fuben_list, times_list, accounts)
     if problem:
-        print("        TASK- ----- 寮三十设置保存失败：", problem)
+        log_task(f"寮三十设置保存失败：{problem}", level=0)
         return False
 
     section = data.get(SECTION)
@@ -278,7 +279,7 @@ def save_thirty_settings(primary, secondary, fuben_list, times_list, path=None):
         with open(path, "w", encoding="utf-8") as handle:
             yaml.dump(data, handle)
     except (OSError, ruamel.yaml.YAMLError) as error:
-        print("        TASK- ----- 寮三十设置保存失败：", error)
+        log_task(f"寮三十设置保存失败：{error}", level=0)
         return False
 
     return True
