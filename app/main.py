@@ -1,28 +1,23 @@
-import sys
 import os
 import datetime
-import contextlib
 from dataclasses import dataclass
 from typing import Callable
 
 import paths
-from PyQt6.QtCore import QObject, pyqtSignal
 # 中断相关的 request_stop / reset_stop / stop_requested 在此重新导出，
 # 供 GUI 层只依赖 app.main 而不必直接 import libs 各层
 from libs.Log_Lib import log_info, log_main, log_quit, log_skip, log_task
 from libs.Step_Lib import ensure_window
 from libs.Basic_Lib import (
     TaskStopped,
-    begin_shots,
     check_stop,
-    end_shots,
     read_config,
     reset_stop,
-    shot_enabled,
     stop_requested,
     request_stop,
     write_config,
 )
+from libs.Run_Lib import RunSession
 from libs.Task_Lib import read_accounts
 from app.Task_SignIn import MainTask_Signin
 from app.Task_Fengmo import MainTask_Fengmo
@@ -31,62 +26,6 @@ from app.Task_Jiejieyangcheng import MainTask_Jiejieyangcheng
 from app.Task_Thirty import FullTask_Thirty
 from app.Task_JiejieFight import MainTask_JiejieFight
 from app.Task_Shouliezhan import MainTask_Shouliezhan
-
-
-# 创建了一个 Tee 类，用于同时将输出写入文件和控制台
-class Tee(QObject):
-    text_written = pyqtSignal(str)
-
-    def __init__(self, *files, text_signal=None):
-        super().__init__()
-        # 过滤空流：打包版 GUI.exe（console=False 或 pythonw）下 sys.stdout 可能为 None
-        self.files = tuple(file for file in files if file is not None)
-        self.text_signal = text_signal
-        self.buffer = ""  # 添加缓冲区处理不完整的行
-
-    def write(self, text):
-        # 写入所有文件
-        for file in self.files:
-            try:
-                file.write(text)
-                file.flush()
-            except Exception:
-                # 单个流写失败（如控制台已关闭）不应中断任务
-                pass
-
-        # 处理文本并发送到UI
-        if self.text_signal:
-            # 将文本添加到缓冲区
-            self.buffer += text
-
-            # 按行分割处理
-            lines = self.buffer.split("\n")
-
-            # 最后一部分可能是不完整的行，保留在缓冲区
-            if text.endswith("\n"):
-                # 如果以换行符结束，处理所有行并清空缓冲区
-                for line in lines[:-1]:  # 最后一个是空字符串
-                    if line:  # 只发送非空行
-                        self.text_signal.emit(line + "\n")
-                self.buffer = ""
-            else:
-                # 如果不以换行符结束，处理除了最后一行的所有行
-                for line in lines[:-1]:
-                    if line:
-                        self.text_signal.emit(line + "\n")
-                self.buffer = lines[-1]  # 最后一行保留在缓冲区
-
-    def flush(self):
-        # 刷新时发送缓冲区中剩余的内容
-        if self.buffer and self.text_signal:
-            self.text_signal.emit(self.buffer + "\n")
-            self.buffer = ""
-
-        for file in self.files:
-            try:
-                file.flush()
-            except Exception:
-                pass
 
 
 @dataclass(frozen=True)
@@ -308,67 +247,15 @@ def set_task_switch(task_key, enabled):
         return False
 
 
-@contextlib.contextmanager
-def _log_stream(console_signal, log_prefix):
-    """把 stdout 同时重定向到原控制台、日志文件和 GUI 信号；退出时恢复并冲刷缓冲
-
-    日志按「年-月 / 年-月-日」两级目录存放：
-        logs/2026-10/2026-10-21/console_output_2026-10-21_21-30-00.log
-
-    这样一个月一个目录，单目录下的文件数量不会无限增长，
-    清理旧日志时也能整月删除（见 tools/clean_logs.py）。
-
-    开了调试截图时，这次的 .log 直接放进它的截图目录里：
-        logs/2026-11/2026-11-05/shots_2026-11-05_21-38-53/
-            ├── console_output_2026-11-05_21-38-53.log
-            ├── index.tsv / index.md
-            └── 000001_hit_主界面_0.012.jpg ...
-    一次排查的东西全在一个文件夹里，日期目录下也不再散着一堆 .log。
-    """
-    now = datetime.datetime.now()
-    log_dir = os.path.join("logs", now.strftime("%Y-%m"), now.strftime("%Y-%m-%d"))
-    os.makedirs(log_dir, exist_ok=True)
-
-    timestamp = now.strftime("%Y-%m-%d_%H-%M-%S")
-    # 开截图就把日志一起塞进 shots_<stamp>/，否则仍留在日期目录下
-    shot_dir = None
-    if shot_enabled():
-        shot_dir = os.path.join(log_dir, "shots_" + timestamp)
-        try:
-            os.makedirs(shot_dir, exist_ok=True)
-        except OSError:
-            # 建不出来就退回原布局：日志本身比截图重要，不能因为截图放不进去而不写日志
-            shot_dir = None
-    target_dir = shot_dir or log_dir
-    log_file_path = os.path.join(target_dir, f"{log_prefix}_{timestamp}.log")
-
-    with open(log_file_path, "w", encoding="utf-8") as log_file:
-        original_stdout = sys.stdout
-        tee = Tee(original_stdout, log_file, text_signal=console_signal)
-        sys.stdout = tee
-        begin_shots(log_file_path, shot_dir=shot_dir)
-        try:
-            yield log_file_path
-        finally:
-            # 先停截图再恢复 stdout：end_shots 的汇总行要落进这次的 .log
-            end_shots()
-            # 再无条件恢复 stdout，避免后续 print 写入已关闭的日志文件；
-            # 冲刷只做尽力而为，控制台流在打包版（console=False）下可能为 None
-            sys.stdout = original_stdout
-            try:
-                tee.flush()
-            except Exception:
-                pass
-
-
-def Full_operation(console_signal=None):
+def Full_operation(console_signal=None, *, shot_mode="off"):
     """完整运行：按 TASK_REGISTRY 顺序执行未被左侧开关关闭的任务
 
     返回 {"stopped": 是否被用户中断, "executed": 实际执行数, "skipped": 跳过数}。
     中断由 Basic_Lib 的检查点抛出 TaskStopped，这里统一收尾，任务层不感知。
+    本次运行的日志、检查与截图由 RunSession 收进同一个运行包。
     """
     result = {"stopped": False, "executed": 0, "skipped": 0}
-    with _log_stream(console_signal, "console_output"):
+    with RunSession("gui", "full", text_callback=console_signal, shot_mode=shot_mode) as run:
         log_main("完整运行流程开始", level=0)
         switches = read_task_switches()
         try:
@@ -383,6 +270,7 @@ def Full_operation(console_signal=None):
                 result["executed"] += 1
         except TaskStopped:
             result["stopped"] = True
+            run.mark_stopped()
             log_quit("收到中断指令 已停止当前任务 回到待机", level=0)
 
         if result["skipped"]:
@@ -401,7 +289,7 @@ def Full_operation(console_signal=None):
     return result
 
 
-def Single_operation(task_key, console_signal=None):
+def Single_operation(task_key, console_signal=None, *, shot_mode="off"):
     """单任务运行：只执行 TASK_REGISTRY 中指定的一个任务，冷却与时间窗照常生效"""
     task = get_task(task_key)
     if task is None:
@@ -409,12 +297,13 @@ def Single_operation(task_key, console_signal=None):
         return {"key": task_key, "ok": False, "reason": "unknown_task", "stopped": False}
 
     stopped = False
-    with _log_stream(console_signal, f"single_{task.key}"):
+    with RunSession("gui", task.key, text_callback=console_signal, shot_mode=shot_mode) as run:
         log_main(f"单任务运行开始：{task.title}", level=0)
         try:
             task.entry()
         except TaskStopped:
             stopped = True
+            run.mark_stopped()
             log_quit("收到中断指令 已停止当前任务 回到待机", level=0)
         if stopped:
             log_main(f"单任务运行被中断：{task.title}", level=0)

@@ -10,15 +10,12 @@ import pyautogui
 import time
 import numpy as np
 import random
-import re
-import json
-from datetime import datetime, timedelta
+from datetime import datetime
 import os
-import paths
 import ruamel.yaml
 import shutil
 import threading
-from libs.Log_Lib import log_info, log_move, log_shot, log_wait
+from libs.Log_Lib import log_info, log_move, log_wait
 
 # ---- 中断机制（GUI「中断运行」按钮）----
 # 任务层不允许捕获 TaskStopped，让它一路抛到 app/main.py 统一收尾。
@@ -237,7 +234,7 @@ def read_image(file_path):
 
 
 # ---- 调试截图 sink：底层只上报匹配事件，由上层 RunSession 决定是否保存 ----
-_SHOT_SINK = None
+_shot_sink = None
 
 
 def set_shot_sink(sink):
@@ -246,21 +243,21 @@ def set_shot_sink(sink):
     接收器由 RunSession 在进入时注册、退出时还原。Basic_Lib 不 import Run_Lib，
     保持「上层依赖下层」的方向。
     """
-    global _SHOT_SINK
-    previous = _SHOT_SINK
-    _SHOT_SINK = sink
+    global _shot_sink
+    previous = _shot_sink
+    _shot_sink = sink
     return previous
 
 
 def get_shot_sink():
     """返回当前注册的匹配截图接收器；没有时返回 None。"""
-    return _SHOT_SINK
+    return _shot_sink
 
 
 def _report_shot(img, origin, model_path, score, threshold, hit,
                  left_up=None, right_down=None, search_range=None, offset=None):
     """把一次匹配结果交给当前接收器；没有会话时保持无操作。"""
-    sink = _SHOT_SINK
+    sink = _shot_sink
     if sink is None:
         return
     try:
@@ -275,15 +272,10 @@ def _report_shot(img, origin, model_path, score, threshold, hit,
         log_wait(f"截图接收器异常: {error}", fallback_level0=True)
 
 
-# ---- 调试截图（默认全关，热路径第一行 early return）----
-_SHOT_MODE = "off"          # off / miss / all
-_SHOT_DIR = None            # logs/<月>/<日>/shots_<stamp>
-_SHOT_SEQ = 0               # 产出序号，等于「第几次匹配判定」
-_SHOT_SAVED = 0
-_SHOT_BYTES = 0             # 累计写盘字节，供 end_shots() 打汇总
-_SHOT_FAILS = 0             # 连续写盘失败计数，达 3 熔断
-_SHOT_INDEX = None          # index.tsv 文件句柄
-_SHOT_LIMIT = 8000          # 单次运行张数上限（轮询场景会顶到数千）
+def _shot_sink_captures():
+    """当前接收器是否可能存图；关闭时避免在热路径上复制多框截图。"""
+    sink = _shot_sink
+    return sink is not None and getattr(sink, "shot_mode", "all") != "off"
 
 
 def write_image(file_path, img, quality=80):
@@ -308,196 +300,6 @@ def write_image(file_path, img, quality=80):
     except Exception as error:
         log_wait(f"截图写盘失败: {file_path} {error}", fallback_level0=True)
         return False
-
-
-def _read_shot_pref():
-    """读 state/gui.json 的 debug_shots。直接用 json 读，不 import ui.prefs——
-    Lib 是底层，不能反向依赖界面层（ui/__init__.py 写明了单向依赖）"""
-    try:
-        with open(paths.PREFS, "r", encoding="utf-8") as Handle:
-            return json.load(Handle).get("debug_shots")
-    except Exception:
-        return None
-
-
-def shot_enabled(mode=None):
-    """本次运行是否会存截图。给 main._log_stream 提前判断日志该放哪用。
-
-    和 begin_shots 用的是同一条优先级（显式 mode 参数 > gui.json > off），
-    所以两处判断不会打架。
-    """
-    return (mode or _read_shot_pref() or "off").lower() in ("miss", "all")
-
-
-_SHOT_BAD_CHARS = re.compile(r'[\\/:*?"<>|]')
-
-
-def _shot_name(origin, model_path, score, hit):
-    """000123_miss_确定_0.312.jpg。模板名走中文，必须先把 Windows 非法字符换掉"""
-    name = os.path.splitext(os.path.basename(model_path or ""))[0] or origin
-    name = _SHOT_BAD_CHARS.sub("_", name)[:40]
-    try:
-        score = "{0:.3f}".format(float(score))
-    except (TypeError, ValueError):
-        score = str(score)
-    return f"{_SHOT_SEQ:06d}_{'hit' if hit else 'miss'}_{name}_{score}.jpg"
-
-
-def begin_shots(log_file_path, mode=None, shot_dir=None):
-    """在 _log_stream 里调用：按当前档位准备截图目录与 index.tsv
-
-    优先级：显式 mode 参数 > state/gui.json 的 debug_shots > off。
-    设置弹窗写的就是 gui.json，所以界面上显示什么，这里就执行什么。
-    不再读 PAPER_SHOTS 环境变量——它曾让「设置里关着、实际却在存图」，
-    用户无从察觉那个变量还在进程环境里。
-
-    :param shot_dir: 截图目录。默认按 log 的 timestamp 推出 `shots_<stamp>`
-                     并与 .log 同级；_log_stream 开着截图时会把 .log 一起
-                     放进这个目录，所以那里会显式传进来（不传就会得到
-                     `shots_x/shots_x` 这种套娃路径）
-    """
-    global _SHOT_MODE, _SHOT_DIR, _SHOT_SEQ, _SHOT_SAVED, _SHOT_BYTES, _SHOT_FAILS, _SHOT_INDEX
-
-    _SHOT_MODE = (mode or _read_shot_pref() or "off").lower()
-    _SHOT_SEQ = _SHOT_SAVED = _SHOT_BYTES = _SHOT_FAILS = 0
-    if _SHOT_MODE not in ("miss", "all"):
-        _SHOT_MODE = "off"
-        return
-    # 目录名沿用 log 的 timestamp，保证一一对应
-    # log 名形如 console_output_2026-11-04_22-15-03.log，末 19 位就是 %Y-%m-%d_%H-%M-%S
-    stem = os.path.splitext(os.path.basename(log_file_path))[0]
-    stamp = stem[-19:] if len(stem) >= 19 else stem
-    _SHOT_DIR = shot_dir or os.path.join(os.path.dirname(log_file_path), "shots_" + stamp)
-    try:
-        os.makedirs(_SHOT_DIR, exist_ok=True)
-        _SHOT_INDEX = open(os.path.join(_SHOT_DIR, "index.tsv"), "w", encoding="utf-8")
-        _SHOT_INDEX.write("序号\t时间\t结果\t来源\t模板\t得分\t阈值\t尺寸\t裁剪偏移\t文件\n")
-    except OSError as error:
-        log_wait(f"无法创建截图目录，已关闭截图: {error}", level=0)
-        _SHOT_MODE = "off"
-
-
-def _render_shot_index():
-    """把本次截图目录渲染成 index.md（图片与它对应的日志区间逐帧对照）。
-
-    只在开了截图档位、且确实存到图时调用。渲染器是 tools/render_shots.py，
-    走 Python 3 的隐式命名空间包导入（tools/ 没有 __init__.py 也能 import）；
-    打包版要能生效，GUI.spec 的 hiddenimports 里必须登记 tools.render_shots。
-
-    任何异常都只提示、不外抛：排查工具失败不能反过来把任务收尾搞崩。
-    """
-    try:
-        import tools.render_shots as render_shots
-        text_lines = render_shots.render_run(_SHOT_DIR)
-        path = render_shots.write_index(_SHOT_DIR, text_lines)
-    except Exception as error:
-        log_shot(f"图文对照生成失败（不影响本次运行）: {error}", level=0)
-        return None
-    log_shot(f"图文对照已生成\n-> {path}", level=0)
-    return path
-
-
-def end_shots():
-    """收尾：打汇总、关 index.tsv、自动生成 index.md
-
-    控制台固定两条 0 级 SHOT 主行，路径走 28 空格续行：
-        MMDD-HH:MM:SS.hh SHOT ----- 本次共保存 8 张 / 约 3 MB
-                                    -> logs\\2026-11\\...\\shots_2026-11-05_21-38-53
-        MMDD-HH:MM:SS.hh SHOT ----- 图文对照已生成
-                                    -> logs\\2026-11\\...\\shots_2026-11-05_21-38-53\\index.md
-    逐张明细一律只进 index.tsv / index.md，不刷控制台。
-    """
-    global _SHOT_MODE, _SHOT_INDEX
-    if _SHOT_INDEX is not None:
-        try:
-            _SHOT_INDEX.close()
-        except Exception:
-            pass
-        _SHOT_INDEX = None
-    if _SHOT_MODE != "off":
-        # 汇总行：张数 + 体积，路径单独一行缩进（一行塞俩太长，日志里会折行）
-        # 体积靠累加每张写盘后的 os.path.getsize，不额外扫目录
-        #（扫几千个文件要几百毫秒，收尾时没必要再付一次）
-        log_shot(
-            f"本次共保存 {_SHOT_SAVED} 张 / 约 {_SHOT_BYTES / 1048576:.0f} MB"
-            f"\n-> {_SHOT_DIR}",
-            level=0,
-        )
-        # 开截图本来就是为了排查，跑完直接把图文对照摆好，省得再手敲命令。
-        # 一张都没存下来就不生成，免得留下一份「没有可渲染的记录」的空文档。
-        if _SHOT_SAVED:
-            _render_shot_index()
-    _SHOT_MODE = "off"
-
-
-def _record_shot(img, origin, model_path, score, threshold, hit,
-                 left_up=None, right_down=None, search_range=None, offset=None):
-    """匹配后调用的唯一截图出口。任何异常都不允许影响匹配结果。
-
-    Img          : 要存档的原始帧（不要传涂黑过/裁剪过的内部工作图）
-    Origin       : match_model / models_in_image / models_all / models_rows
-    Left_up/Right_down : 要画的框；为 None 时只存原图不画框
-    Offset       : 裁剪块时的 (X0, Y0)，写进 index.tsv 供对坐标
-    """
-    global _SHOT_MODE, _SHOT_SEQ, _SHOT_SAVED, _SHOT_BYTES, _SHOT_FAILS
-
-    if _SHOT_MODE == "off":
-        return
-    if _SHOT_MODE == "miss" and hit:
-        return
-    if _SHOT_SAVED >= _SHOT_LIMIT:
-        return
-    try:
-        # ① 画框：与 Flag_show 的调试窗口完全一致
-        if left_up is None:
-            Img_display = img
-        else:
-            Img_display = _draw_boxes(img, left_up, right_down, search_range,
-                                      origin in ("match_model", "models_all"))
-
-        # ② 命名 + 写盘
-        _SHOT_SEQ += 1
-        Name = _shot_name(origin, model_path, score, hit)
-        Path = os.path.join(_SHOT_DIR, Name)
-        if not write_image(Path, Img_display):
-            _SHOT_FAILS += 1
-            if _SHOT_FAILS >= 3:
-                log_wait("截图连续写盘失败，本次运行已停止保存截图", fallback_level0=True)
-                _SHOT_MODE = "off"
-            return
-        _SHOT_SAVED += 1
-        try:
-            _SHOT_BYTES += os.path.getsize(Path)      # 供 end_shots() 打体积汇总
-        except OSError:
-            pass
-        _SHOT_FAILS = 0                               # 成功一次就清零，熔断只针对「连续」失败
-
-        # ③ 只写 index.tsv（图片明细的唯一权威清单）
-        #    不给每张图 print —— GUI 控制台不要出现截图明细，
-        #    「哪句 log 对应哪张图」靠 index.tsv 的序号 + 时间戳事后对齐
-        if _SHOT_INDEX is not None:
-            Height, Width = img.shape[0:2]
-            _SHOT_INDEX.write("\t".join((
-                str(_SHOT_SEQ),
-                datetime.now().strftime("%H:%M:%S.%f")[:-3],
-                "hit" if hit else "miss",
-                origin,
-                os.path.splitext(os.path.basename(model_path or ""))[0] or "-",
-                str(score),
-                str(threshold),
-                f"{Width}x{Height}",
-                f"{offset[0]},{offset[1]}" if offset else "-",
-                Name,
-            )) + "\n")
-            _SHOT_INDEX.flush()
-    except TaskStopped:
-        raise                      # 中断必须一路抛到 main
-    except Exception as error:
-        _SHOT_FAILS += 1
-        log_wait(f"截图保存异常: {error}", fallback_level0=True)
-        if _SHOT_FAILS >= 3:
-            _SHOT_MODE = "off"
-
 
 def _draw_boxes(img, left_up, right_down, search_range=None, is_window_match=False):
     """
@@ -576,7 +378,7 @@ def match_model(img, model_path, threshold, show_flag, search_range=None, is_win
 
     # 区域装不下模板时没有合法匹配位置，按未命中处理，避免 cv2.matchTemplate 抛错
     if Img_region.shape[0] < Img_model_height or Img_region.shape[1] < Img_model_width:
-        _record_shot(img, "match_model", model_path, 1.0, threshold, False,
+        _report_shot(img, "match_model", model_path, 1.0, threshold, False,
                      offset=(x1, y1) if search_range is not None else None)
         return None, 1.0
 
@@ -616,8 +418,8 @@ def match_model(img, model_path, threshold, show_flag, search_range=None, is_win
     else:
         return1 = [Left_up, Right_down]
 
-    # 调试截图：每次匹配判定留一张图（默认档位下 _record_shot 首行即返回）
-    _record_shot(img, "match_model", model_path, return2, threshold, return1 is not None,
+    # 调试截图：每次匹配判定向当前 RunSession 上报，是否存图由它按档位决定
+    _report_shot(img, "match_model", model_path, return2, threshold, return1 is not None,
                  Left_up, Right_down, search_range, (x1, y1) if search_range is not None else None)
 
     return return1, return2
@@ -740,12 +542,12 @@ def match_models_in_image(img, models, threshold, return_best=False):
     # 未命中时也记下最像那张的分数，否则「为什么没认出来」无从判断
     if Results:
         _name, _box, _score = Results[0]
-        _record_shot(img, "models_in_image", _name, _score, threshold, True,
+        _report_shot(img, "models_in_image", _name, _score, threshold, True,
                      _box[0], _box[1])
     elif Best is not None:
-        _record_shot(img, "models_in_image", Best[1], round(Best[0], 3), threshold, False)
+        _report_shot(img, "models_in_image", Best[1], round(Best[0], 3), threshold, False)
     else:
-        _record_shot(img, "models_in_image", "-", "-", threshold, False)
+        _report_shot(img, "models_in_image", "-", "-", threshold, False)
 
     if return_best:
         return Results, Best
@@ -775,7 +577,7 @@ def match_models_in_image_all(img, model_path, threshold, max_matches=10):
     Model_height, Model_width = Img_model.shape[0:2]
     if Model_height > Img_work.shape[0] or Model_width > Img_work.shape[1]:
         # 模板比帧还大属于配置错误，但这也是一次「判定为未命中」，照 G1 留一张图
-        _record_shot(img, "models_all", model_path, 1.0, threshold, False)
+        _report_shot(img, "models_all", model_path, 1.0, threshold, False)
         return []
 
     Positions = []
@@ -801,11 +603,11 @@ def match_models_in_image_all(img, model_path, threshold, max_matches=10):
 
     # 调试截图：传原始 Img，不能传涂黑过的 Img_work（那会看不出当时屏幕什么样）
     if Positions:
-        _record_shot(img, "models_all", model_path, round(Hit_score, 3), threshold, True,
+        _report_shot(img, "models_all", model_path, round(Hit_score, 3), threshold, True,
                      Positions[0][0], Positions[0][1])
     else:
         Last = 1.0 if Last_score is None else round(Last_score, 3)
-        _record_shot(img, "models_all", model_path, Last, threshold, False)
+        _report_shot(img, "models_all", model_path, Last, threshold, False)
 
     return Positions
 
@@ -884,10 +686,10 @@ def match_models_rows(img, models, threshold, max_matches=8, origin_offset=None)
         # 全部模板都没过阈值：这是一次判定为未命中的匹配，照 G1 留一张图。
         # 记最像那张的分数，否则「为什么没认出来」只能靠猜
         if Best is not None:
-            _record_shot(img, "models_rows", Best[1], round(Best[0], 3), threshold, False,
+            _report_shot(img, "models_rows", Best[1], round(Best[0], 3), threshold, False,
                          offset=origin_offset)
         else:
-            _record_shot(img, "models_rows", models[0][1] if models else None, "-",
+            _report_shot(img, "models_rows", models[0][1] if models else None, "-",
                          threshold, False, offset=origin_offset)
         return []
 
@@ -921,13 +723,14 @@ def match_models_rows(img, models, threshold, max_matches=8, origin_offset=None)
     Results.sort(key=lambda item: item[1][0][1])
 
     # 调试截图：一次调用可能有多个命中行，_draw_boxes 只认一个框，
-    # 所以这里自己在副本上把所有框画完，再以 Left_up=None 交给 _record_shot。
+    # 所以这里自己在副本上把所有框画完，再以 Left_up=None 交给 _report_shot。
     # Img_work 是原图别名，直接画会污染调用方的图，必须先 copy。
-    if _SHOT_MODE != "off":
+    # 只有接收器可能存图时才复制，关闭档位不在热路径做额外工作。
+    if _shot_sink_captures():
         Img_shot = np.uint8(img).copy()
         for _name, _box, _score in Results:
             cv2.rectangle(Img_shot, _box[0], _box[1], (0, 0, 255), 2)
-        _record_shot(Img_shot, "models_rows",
+        _report_shot(Img_shot, "models_rows",
                      Results[0][0] if Results else (models[0][0] if models else None),
                      Results[0][2] if Results else 1.0,
                      threshold, bool(Results), left_up=None, offset=origin_offset)

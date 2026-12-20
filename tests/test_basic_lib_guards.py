@@ -150,7 +150,7 @@ def test_match_model_impossible_size_records_boxless_miss_shot(tmp_path, monkeyp
     def fake_record_shot(*args, **kwargs):
         calls.append((args, kwargs))
 
-    monkeypatch.setattr(Basic_Lib, "_record_shot", fake_record_shot)
+    monkeypatch.setattr(Basic_Lib, "_report_shot", fake_record_shot)
 
     box, score = Basic_Lib.match_model(scene, path, 0.05, False)
 
@@ -188,7 +188,7 @@ def test_match_model_impossible_size_shot_keeps_clip_offset(
     def fake_record_shot(*args, **kwargs):
         calls.append((args, kwargs))
 
-    monkeypatch.setattr(Basic_Lib, "_record_shot", fake_record_shot)
+    monkeypatch.setattr(Basic_Lib, "_report_shot", fake_record_shot)
 
     box, score = Basic_Lib.match_model(scene, path, 0.05, False, search_range=search_range)
 

@@ -179,7 +179,7 @@ def test_public_api_lives_in_expected_layer():
         "Log_Lib": ["display_width", "wrap_text", "format_timestamp", "format_lines", "log", "current_context", "log_context"],
         "Basic_Lib": [
             "click", "match_model", "read_config", "write_config", "power_action",
-            "request_stop", "set_shot_sink", "get_shot_sink", "begin_shots",
+            "request_stop", "set_shot_sink", "get_shot_sink",
         ],
         "Device_Lib": ["find_window", "close_emulators", "wait_and_dismiss", "jiejie_read_yield", "find_mumu_manager"],
         "Step_Lib": ["ensure_window", "log_in", "itface_host", "team_preset", "press_esc"],
