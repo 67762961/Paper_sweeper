@@ -166,6 +166,14 @@ def test_collect_counts_runs_pytest_collect_only(monkeypatch):
     assert seen["command"][0] == sys.executable
     assert seen["command"][1:] == ["-m", "pytest", "--collect-only", "-q"]
     assert seen["kwargs"]["cwd"] == check_test_counts.PROJECT_ROOT
+    assert seen["kwargs"]["env"]["PYTHONIOENCODING"] == "utf-8"
+
+
+def test_collect_counts_forces_utf8_when_parent_uses_cp936(monkeypatch):
+    """中文 Windows 默认代码页下，中文测试文件名也不能被解成乱码。"""
+    monkeypatch.setenv("PYTHONIOENCODING", "cp936")
+    counts = check_test_counts.collect_counts()
+    assert counts["tests/test_示例_教学用.py"] == 10
 
 
 def test_collect_counts_reports_failure_output(monkeypatch):

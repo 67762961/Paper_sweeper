@@ -116,7 +116,7 @@ flowchart LR
 │   ├── check_pics.py              模板图引用检查
 │   ├── check_test_counts.py       pytest 用例数校验与回填
 │   └── gen_pic_readme.py          生成 pic/README.md 索引
-├── tests/                         pytest 用例（928 个，纯逻辑不碰窗口）
+├── tests/                         pytest 用例（929 个，纯逻辑不碰窗口）
 ├── logs/<YYYY-MM>/<YYYY-MM-DD>/   运行日志（console_output_*.log / single_<key>_*.log）
 ├── logs/app_crash.log             崩溃日志（随 exe 目录）
 └── __pycache__/ .venv/            环境产物

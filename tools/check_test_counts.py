@@ -156,6 +156,9 @@ def _output_of(result: object) -> str:
 def collect_counts() -> dict[str, int]:
     """跑 pytest --collect-only -q 并返回按文件的用例数。"""
     command = [sys.executable, "-m", "pytest", "--collect-only", "-q"]
+    # 子进程 stdout 默认跟随系统代码页（中文 Windows 是 cp936），这里显式固定为 UTF-8。
+    env = os.environ.copy()
+    env["PYTHONIOENCODING"] = "utf-8"
     result = subprocess.run(
         command,
         cwd=PROJECT_ROOT,
@@ -163,6 +166,7 @@ def collect_counts() -> dict[str, int]:
         text=True,
         encoding="utf-8",
         errors="replace",
+        env=env,
     )
     if result.returncode != 0:
         raise CollectError(
