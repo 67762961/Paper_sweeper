@@ -10,6 +10,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
+from conftest import FROZEN_NOW
 from libs import Basic_Lib, Task_Lib
 
 
@@ -20,23 +21,8 @@ def _write_launch_items(*accounts):
     )
 
 
-_NOW = datetime(2027, 1, 4, 12, 0, 0)  # ISO 2027-W01 周一
-_NOW_STAMP = "2027-01-04 12:00:00"
-_TODAY_STAMP = "2027-01-04 00:00:00"
-
-
-class _FixedDatetime(datetime):
-    """把 Task_Lib 的「现在」固定在 2027-01-04（ISO 2027-W01）周一 12:00"""
-
-    @classmethod
-    def now(cls, tz=None):
-        return _NOW
-
-
-@pytest.fixture
-def fixed_now(monkeypatch):
-    monkeypatch.setattr(Task_Lib, "datetime", _FixedDatetime)
-    return _NOW
+_NOW_STAMP = FROZEN_NOW.strftime("%Y-%m-%d %H:%M:%S")
+_TODAY_STAMP = FROZEN_NOW.strftime("%Y-%m-%d 00:00:00")
 
 
 OLD_STAMP = "2026-01-01 00:00:00"
@@ -87,9 +73,10 @@ def test_ready_after_rejects_future_last_time():
 
 
 def test_shared_task_runs_when_pair_main_pending_despite_other_accounts_done(
-    tmp_config_dir, fixed_now
+    tmp_config_dir, frozen_clock
 ):
     """Last_times 三账号前两个已完成、pair 主账号未完成 → 仍执行并收到 pair"""
+    frozen_clock(Task_Lib)
     _write_launch_items("extra1", "extra2", "master", "slaves")
     today = _TODAY_STAMP
     Basic_Lib.write_config(
@@ -117,9 +104,10 @@ def test_shared_task_runs_when_pair_main_pending_despite_other_accounts_done(
 
 
 def test_shared_task_skips_when_pair_done_even_if_other_account_pending(
-    tmp_config_dir, capsys, fixed_now
+    tmp_config_dir, capsys, frozen_clock
 ):
     """pair 两账号均完成、无关第三账号未完成 → SKIP，状态文件不变"""
+    frozen_clock(Task_Lib)
     _write_launch_items("extra", "master", "slaves")
     today = _TODAY_STAMP
     Basic_Lib.write_config(
@@ -148,9 +136,10 @@ def test_shared_task_skips_when_pair_done_even_if_other_account_pending(
 
 
 def test_shared_task_recovers_from_corrupt_last_times(
-    tmp_config_dir, tmp_state_dir, capsys, fixed_now
+    tmp_config_dir, tmp_state_dir, capsys, frozen_clock
 ):
     """Last_times 损坏时 run_shared_task 先备份恢复，再执行并双写"""
+    frozen_clock(Task_Lib)
     _write_launch_items("master", "slaves")
     broken = "master:\n  寮三十: [未闭合\n"
     (tmp_state_dir / "Last_times.yml").write_text(broken, encoding="utf-8")

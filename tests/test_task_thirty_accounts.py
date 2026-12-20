@@ -12,14 +12,6 @@ from libs import Basic_Lib
 OLD_TIME = "2000-01-03 00:00:00"
 
 
-class _FixedDatetime(datetime):
-    """把真蛇的「现在」固定在 2027-01-04（ISO 2027-W01）周一 12:00"""
-
-    @classmethod
-    def now(cls, tz=None):
-        return cls(2027, 1, 4, 12, 0, 0)
-
-
 def _setting():
     return {
         "启动项": {
@@ -48,7 +40,9 @@ def _install_snake_fakes(monkeypatch):
     return windows, calls
 
 
-def test_real_snake_uses_configured_pair_not_last_times_order(tmp_config_dir, monkeypatch):
+def test_real_snake_uses_configured_pair_not_last_times_order(
+    tmp_config_dir, monkeypatch, frozen_clock
+):
     Basic_Lib.write_config("./config/Setting.yml", _setting())
     Basic_Lib.write_config(
         "./state/Last_times.yml",
@@ -60,6 +54,7 @@ def test_real_snake_uses_configured_pair_not_last_times_order(tmp_config_dir, mo
         },
     )
     windows, calls = _install_snake_fakes(monkeypatch)
+    now = frozen_clock(Task_Thirty)
 
     Task_Thirty.MainTask_Real_Snake()
 
@@ -69,7 +64,7 @@ def test_real_snake_uses_configured_pair_not_last_times_order(tmp_config_dir, mo
         ("御魂装配", ("hwnd:副号", "hwnd:主号"), ("副号", "主号")),
     ]
     loaded = Basic_Lib.read_config("./state/Last_times.yml")
-    current_week = datetime.now().isocalendar()[:2]
+    current_week = now.isocalendar()[:2]
     for account in ("主号", "副号"):
         assert datetime.fromisoformat(loaded[account]["真蛇"]).isocalendar()[:2] == current_week
     assert loaded["额外"]["真蛇"] == OLD_TIME
@@ -144,7 +139,7 @@ def test_thirty_and_real_snake_share_pair_callback(tmp_config_dir, monkeypatch):
     ]
 
 
-def test_real_snake_weekly_gate_uses_iso_year(tmp_config_dir, monkeypatch):
+def test_real_snake_weekly_gate_uses_iso_year(tmp_config_dir, monkeypatch, frozen_clock):
     """跨年同周号（2026-W01 vs 2027-W01）应执行真蛇，而不是误判为本周已完成"""
     Basic_Lib.write_config("./config/Setting.yml", _setting())
     Basic_Lib.write_config(
@@ -155,7 +150,7 @@ def test_real_snake_weekly_gate_uses_iso_year(tmp_config_dir, monkeypatch):
         },
     )
     windows, calls = _install_snake_fakes(monkeypatch)
-    monkeypatch.setattr(Task_Thirty, "datetime", _FixedDatetime)
+    frozen_clock(Task_Thirty)
 
     Task_Thirty.MainTask_Real_Snake()
 
@@ -166,7 +161,7 @@ def test_real_snake_weekly_gate_uses_iso_year(tmp_config_dir, monkeypatch):
     assert loaded["副号"]["真蛇"] == "2027-01-04 12:00:00"
 
 
-def test_real_snake_weekly_gate_skips_same_iso_week(tmp_config_dir, monkeypatch):
+def test_real_snake_weekly_gate_skips_same_iso_week(tmp_config_dir, monkeypatch, frozen_clock):
     """同一 ISO 年+周内已完成的真蛇仍应 SKIP，不重复执行"""
     Basic_Lib.write_config("./config/Setting.yml", _setting())
     Basic_Lib.write_config(
@@ -177,7 +172,7 @@ def test_real_snake_weekly_gate_skips_same_iso_week(tmp_config_dir, monkeypatch)
         },
     )
     windows, calls = _install_snake_fakes(monkeypatch)
-    monkeypatch.setattr(Task_Thirty, "datetime", _FixedDatetime)
+    frozen_clock(Task_Thirty)
 
     Task_Thirty.MainTask_Real_Snake()
 

@@ -14,6 +14,7 @@ import sys
 import numpy as np
 import pytest
 
+from conftest import FROZEN_NOW
 from app import main
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -43,16 +44,16 @@ def _reset_shot_state():
 # ------------------------------------------------------- 日志目录分层
 
 
-def test_log_stream_uses_year_month_day_dirs(tmp_path, monkeypatch):
+def test_log_stream_uses_year_month_day_dirs(tmp_path, monkeypatch, frozen_clock):
     """日志应落在 logs/<YYYY-MM>/<YYYY-MM-DD>/ 下，而不是直接 logs/<YYYY-MM-DD>/"""
     monkeypatch.chdir(tmp_path)
+    frozen_clock(main)
 
     with main._log_stream(None, "console_output") as log_path:
         print("hello")
 
-    today = datetime.date.today()
     expected_dir = os.path.join(
-        "logs", today.strftime("%Y-%m"), today.strftime("%Y-%m-%d")
+        "logs", FROZEN_NOW.strftime("%Y-%m"), FROZEN_NOW.strftime("%Y-%m-%d")
     )
     assert os.path.dirname(log_path) == expected_dir
     assert os.path.exists(log_path)
@@ -257,14 +258,30 @@ def test_plan_day_cleanup_cutoff_boundary(day_month):
     assert [os.path.basename(p) for p in stale] == ["2026-10-20"]
 
 
-def test_plan_day_cleanup_defaults_to_today(day_month, monkeypatch):
-    """不传 today 时仍按 date.today() 算 cutoff"""
-    class _FixedDate(datetime.date):
-        @classmethod
-        def today(cls):
-            return cls(2026, 11, 20)
+@pytest.mark.parametrize(
+    ("today", "month", "stale_day", "kept_day"),
+    [
+        (datetime.date(2024, 3, 1), "2024-02", "2024-02-28", "2024-02-29"),
+        (datetime.date(2027, 1, 1), "2026-12", "2026-12-30", "2026-12-31"),
+    ],
+)
+def test_plan_day_cleanup_cutoff_across_month_and_year(
+    tmp_path, today, month, stale_day, kept_day
+):
+    """keep_days=1 时 cutoff 前一天删、当天留：覆盖闰年 2 月与跨年"""
+    month_dir = tmp_path / month
+    month_dir.mkdir()
+    for day in (stale_day, kept_day):
+        (month_dir / day).mkdir()
 
-    monkeypatch.setattr(clean_logs.datetime, "date", _FixedDate)
+    stale = clean_logs.plan_day_cleanup([(month, str(month_dir))], 1, today=today)
+    assert [os.path.basename(p) for p in stale] == [stale_day]
+    assert (month_dir / kept_day).is_dir()
+
+
+def test_plan_day_cleanup_defaults_to_today(day_month, monkeypatch):
+    """不传 today 时走 _today()，测试只替换这个收口函数"""
+    monkeypatch.setattr(clean_logs, "_today", lambda: _FIXED_TODAY)
     for name in ("2026-10-20", "2026-10-21"):
         (day_month / name).mkdir()
 
@@ -294,6 +311,36 @@ def test_missing_logs_dir_is_safe(tmp_path, monkeypatch):
     assert clean_logs.iter_month_dirs() == []
     to_delete, kept = clean_logs.plan_month_cleanup(6)
     assert to_delete == [] and kept == []
+
+
+def test_main_default_keep_days_zero_keeps_day_dirs(fake_logs, monkeypatch, capsys):
+    """--apply 且缺省 --keep-days 0 时，不应删任何日期目录"""
+    monkeypatch.setattr(clean_logs, "LOGS_DIR", str(fake_logs))
+    monkeypatch.setattr(sys, "argv", ["clean_logs.py", "--apply", "--keep-months", "99"])
+
+    assert clean_logs.main() == 0
+
+    day_dirs = [p for p in fake_logs.glob("20??-??/20??-??-??") if p.is_dir()]
+    assert len(day_dirs) == 8
+    assert "保留天数" not in capsys.readouterr().out
+
+
+def test_main_keep_days_30_deletes_only_days_before_cutoff(fake_logs, monkeypatch, capsys):
+    """--keep-days 30 + 固定 today：cutoff 前删，cutoff 当天及之后留"""
+    monkeypatch.setattr(clean_logs, "LOGS_DIR", str(fake_logs))
+    monkeypatch.setattr(clean_logs, "_today", lambda: _FIXED_TODAY)
+    (fake_logs / "2026-10" / "2026-10-25").mkdir()
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["clean_logs.py", "--apply", "--keep-months", "99", "--keep-days", "30"],
+    )
+
+    assert clean_logs.main() == 0
+
+    day_dirs = sorted(p.name for p in fake_logs.glob("20??-??/20??-??-??") if p.is_dir())
+    assert day_dirs == ["2026-10-25"]
+    assert "保留天数：最近 30 天" in capsys.readouterr().out
 
 
 def test_dir_size_and_human_size(fake_logs):

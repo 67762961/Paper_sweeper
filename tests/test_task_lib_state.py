@@ -9,6 +9,7 @@ from datetime import datetime
 
 import pytest
 
+from conftest import FROZEN_NOW
 from libs import Basic_Lib, Task_Lib
 
 
@@ -193,9 +194,12 @@ def test_shared_task_rejects_invalid_pair(tmp_config_dir, pair_result, capsys):
     assert "主副账号" in output
 
 
-def test_shared_task_uses_configured_pair_when_launch_order_differs(tmp_config_dir):
+def test_shared_task_uses_configured_pair_when_launch_order_differs(
+    tmp_config_dir, frozen_clock
+):
+    frozen_clock(Task_Lib)
     _write_launch_items("extra", "slaves", "master")
-    today = datetime.now().strftime("%Y-%m-%d")
+    today = FROZEN_NOW.strftime("%Y-%m-%d")
     old = "2026-01-01 00:00:00"
     Basic_Lib.write_config(
         "./state/Last_times.yml",
@@ -220,9 +224,10 @@ def test_shared_task_uses_configured_pair_when_launch_order_differs(tmp_config_d
     assert loaded["extra"]["寮三十"] == f"{today} 00:00:00"
 
 
-def test_shared_task_skips_when_configured_pair_already_done(tmp_config_dir):
+def test_shared_task_skips_when_configured_pair_already_done(tmp_config_dir, frozen_clock):
+    frozen_clock(Task_Lib)
     _write_launch_items("extra", "master", "slaves")
-    today = datetime.now().strftime("%Y-%m-%d")
+    today = FROZEN_NOW.strftime("%Y-%m-%d")
     old = "2026-01-01 00:00:00"
     Basic_Lib.write_config(
         "./state/Last_times.yml",

@@ -7,6 +7,8 @@
 
 import os
 import sys
+from datetime import date, datetime, timedelta
+from types import ModuleType, SimpleNamespace
 
 import pytest
 
@@ -14,6 +16,55 @@ import pytest
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
+
+
+FROZEN_NOW = datetime(2027, 1, 4, 12, 0, 0)  # ISO 2027-W01 周一 12:00
+
+
+class FrozenDatetime(datetime):
+    """把 now() 冻结在 FROZEN_NOW；测试代码只调用无时区 now()，tz 参数仅保留签名。"""
+
+    @classmethod
+    def now(cls, tz=None):
+        return FROZEN_NOW if tz is None else FROZEN_NOW.replace(tzinfo=tz)
+
+
+class FrozenDate(date):
+    """把 today() 冻结在 FROZEN_NOW 的日期。"""
+
+    @classmethod
+    def today(cls):
+        return FROZEN_NOW.date()
+
+
+@pytest.fixture()
+def frozen_clock(monkeypatch):
+    """返回安装函数，把指定模块读到的「现在」冻结为 FROZEN_NOW。
+
+    兼容两种导入方式：`from datetime import datetime` 的模块直接替换成
+    FrozenDatetime；`import datetime` 的模块（如 app.main）替换成带
+    .datetime/.date 的 facade。只改传入模块的引用，不碰全局 datetime。
+    """
+
+    def install(module):
+        current = getattr(module, "datetime", None)
+        if isinstance(current, ModuleType):
+            monkeypatch.setattr(
+                module,
+                "datetime",
+                SimpleNamespace(
+                    datetime=FrozenDatetime,
+                    date=FrozenDate,
+                    timedelta=timedelta,
+                ),
+            )
+        elif isinstance(current, type) and issubclass(current, datetime):
+            monkeypatch.setattr(module, "datetime", FrozenDatetime)
+        else:
+            raise TypeError(f"{module.__name__} 没有可冻结的 datetime 引用")
+        return FROZEN_NOW
+
+    return install
 
 
 @pytest.fixture()

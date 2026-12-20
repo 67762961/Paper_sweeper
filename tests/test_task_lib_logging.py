@@ -1,10 +1,9 @@
 # -*- coding: utf-8 -*-
 """Task_Lib 模板日志的上下文归属与恢复回归。"""
 
-from datetime import datetime
-
 import pytest
 
+from conftest import FROZEN_NOW
 from libs import Basic_Lib, Device_Lib, Log_Lib, Task_Lib
 
 
@@ -70,9 +69,12 @@ def test_run_shared_task_work_defaults_to_primary_account_context(tmp_config_dir
     assert "TIME ----- 寮三十\u3000 副 读取上次账号 slaves 完成寮三十任务时间" in output
 
 
-def test_run_shared_task_skip_logs_use_each_account_context(tmp_config_dir, capsys):
+def test_run_shared_task_skip_logs_use_each_account_context(
+    tmp_config_dir, capsys, frozen_clock
+):
+    frozen_clock(Task_Lib)
     _write_launch_items("master", "slaves")
-    today = datetime.now().strftime("%Y-%m-%d 00:00:00")
+    today = FROZEN_NOW.strftime("%Y-%m-%d 00:00:00")
     Basic_Lib.write_config(
         "./state/Last_times.yml",
         {"master": {"寮三十": today}, "slaves": {"寮三十": today}},
