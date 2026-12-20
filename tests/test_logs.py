@@ -186,7 +186,7 @@ def fake_logs(tmp_path):
     logs = tmp_path / "logs"
     logs.mkdir()
     for month in ("2026-03", "2026-04", "2026-05", "2026-06", "2026-07", "2026-08", "2026-09", "2026-10"):
-        day_dir = logs / month / "2026-10-21"
+        day_dir = logs / month / f"{month}-15"
         day_dir.mkdir(parents=True)
         (day_dir / "x.log").write_text("log", encoding="utf-8")
     (logs / "not-a-month").mkdir()
@@ -225,17 +225,62 @@ def test_plan_month_cleanup_keep_zero_deletes_all(fake_logs, monkeypatch):
     assert kept == []
 
 
-def test_plan_day_cleanup_removes_old_days(fake_logs, monkeypatch):
-    monkeypatch.setattr(clean_logs, "LOGS_DIR", str(fake_logs))
-    month_dir = fake_logs / "2026-10"
-    old_day = month_dir / "2020-01-01"
-    old_day.mkdir()
-    _to_delete, kept = clean_logs.plan_month_cleanup(6)
+@pytest.fixture()
+def day_month(tmp_path):
+    """单独一个月份目录，按天清理的用例不受 fake_logs 其它月份干扰"""
+    month_dir = tmp_path / "2026-10"
+    month_dir.mkdir()
+    return month_dir
 
-    stale = clean_logs.plan_day_cleanup(kept, 30)
-    names = [os.path.basename(p) for p in stale]
-    assert "2020-01-01" in names
-    assert "2026-10-21" not in names, "最近日期不应被删"
+
+_FIXED_TODAY = datetime.date(2026, 11, 20)
+
+
+def test_plan_day_cleanup_removes_old_days(day_month):
+    """固定 today 后旧日期必删，不再依赖运行时的真实日期"""
+    (day_month / "2020-01-01").mkdir()
+
+    stale = clean_logs.plan_day_cleanup(
+        [("2026-10", str(day_month))], 30, today=_FIXED_TODAY
+    )
+    assert [os.path.basename(p) for p in stale] == ["2020-01-01"]
+
+
+def test_plan_day_cleanup_cutoff_boundary(day_month):
+    """cutoff=2026-10-21：恰好 30 天保留，31 天删除，更晚的保留"""
+    for name in ("2026-10-20", "2026-10-21", "2026-10-22"):
+        (day_month / name).mkdir()
+
+    stale = clean_logs.plan_day_cleanup(
+        [("2026-10", str(day_month))], 30, today=_FIXED_TODAY
+    )
+    assert [os.path.basename(p) for p in stale] == ["2026-10-20"]
+
+
+def test_plan_day_cleanup_defaults_to_today(day_month, monkeypatch):
+    """不传 today 时仍按 date.today() 算 cutoff"""
+    class _FixedDate(datetime.date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 11, 20)
+
+    monkeypatch.setattr(clean_logs.datetime, "date", _FixedDate)
+    for name in ("2026-10-20", "2026-10-21"):
+        (day_month / name).mkdir()
+
+    stale = clean_logs.plan_day_cleanup([("2026-10", str(day_month))], 30)
+    assert [os.path.basename(p) for p in stale] == ["2026-10-20"]
+
+
+def test_plan_day_cleanup_skips_invalid_day_names(day_month):
+    """形似日期但日期非法（2026-10-32）以及非日期目录，跳过不报错"""
+    for name in ("2026-10-32", "not-a-day", "2020-01-01"):
+        (day_month / name).mkdir()
+
+    stale = clean_logs.plan_day_cleanup(
+        [("2026-10", str(day_month))], 30, today=_FIXED_TODAY
+    )
+    assert [os.path.basename(p) for p in stale] == ["2020-01-01"]
 
 
 def test_plan_day_cleanup_disabled_by_zero(fake_logs, monkeypatch):
