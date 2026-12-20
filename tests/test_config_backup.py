@@ -9,7 +9,6 @@
 """
 
 import glob
-import os
 
 import pytest
 
@@ -66,9 +65,10 @@ def test_corrupt_config_logs_backup_path(tmp_config_dir, capsys, tmp_state_dir):
     Task_Lib.check_lasttime("master", "邮件领取")
 
     output = capsys.readouterr().out
-    assert "WAIT-" in output
-    assert ".corrupt-" in output, "日志里应出现备份文件名"
-    assert ".bak" in output
+    assert " WAIT ----- " in output
+    compact = "".join(output.split())
+    assert "corrupt-" in compact, "日志里应出现备份文件名"
+    assert ".bak" in compact
 
 
 def test_healthy_config_is_not_backed_up(tmp_config_dir, tmp_state_dir):

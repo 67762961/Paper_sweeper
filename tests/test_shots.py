@@ -5,7 +5,7 @@
 
 1. 默认档位（off）完全零开销，不建目录、不写盘；
 2. `miss` 只存未命中，`all` 逐张全存，同一帧连调 5 次就是 5 张图（不做去重）；
-3. 图片明细只落 `index.tsv`，控制台一条 `SHOT- #` 都不许有；
+3. 图片明细只落 `index.tsv`，控制台不许出现逐张 SHOT 明细；
 4. 写盘出错不影响匹配结果，但连续失败 3 次要熔断；
 5. `TaskStopped` 不能被 `_record_shot` 的兜底 except 吃掉。
 
@@ -19,6 +19,8 @@ import numpy as np
 import pytest
 
 from libs import Basic_Lib
+from libs.Log_Lib import log_context
+from tools.render_shots import parse_new_log_lines
 
 # 真正的偏好读取函数：autouse 夹具会把它换成「永远没有配置」的替身，
 # 需要验真实读盘逻辑的用例从这里取回原件（模块导入时抓一次，之后不受 setattr 影响）。
@@ -49,6 +51,12 @@ def _reset_shot_state(monkeypatch):
         Basic_Lib._SHOT_INDEX.close()
         Basic_Lib._SHOT_INDEX = None
     Basic_Lib._SHOT_MODE = "off"
+
+
+@pytest.fixture(autouse=True)
+def _shot_log_context():
+    with log_context(task="截图测试", account="master"):
+        yield
 
 
 def _frame(width=160, height=120):
@@ -198,7 +206,7 @@ def test_all档每次匹配都出一张(tmp_path):
 
 
 def test_不留每张图的log行(tmp_path, capsys):
-    """控制台不许出现逐张 SHOT- 行；收尾只有汇总与指路两条"""
+    """控制台不许出现逐张 SHOT 明细；收尾只有汇总与指路两条"""
     frame = _frame()
     _start(tmp_path, "all")
     for _ in range(3):
@@ -207,13 +215,16 @@ def test_不留每张图的log行(tmp_path, capsys):
     Basic_Lib.end_shots()
 
     out = capsys.readouterr().out
-    assert "SHOT- #" not in out, "逐张明细行已取消，图片清单只落 index.tsv"
-    shot_lines = [line for line in out.splitlines() if line.startswith("SHOT-")]
-    assert len(shot_lines) == 2, f"收尾应只有汇总与指路两条，实际 {shot_lines}"
-    assert "本次共保存 3 张" in shot_lines[0]
-    assert "图文对照已生成" in shot_lines[1]
-    # 两行都顶格，与 TASK- 同级
-    assert all(not line.startswith(" ") for line in shot_lines)
+    assert all(not record.text.startswith("#") for record in parse_new_log_lines(out.splitlines())), (
+        "逐张明细行已取消，图片清单只落 index.tsv"
+    )
+    records = [record for record in parse_new_log_lines(out.splitlines()) if record.tag == "SHOT"]
+    main_records = [record for record in records if not record.is_continuation]
+    assert len(main_records) == 2, f"收尾应只有汇总与指路两条，实际 {main_records}"
+    assert "本次共保存 3 张" in main_records[0].text
+    assert "图文对照已生成" in main_records[1].text
+    # 两条主行都顶格，与 TASK 同级
+    assert all(record.level == 0 for record in main_records)
 
 
 def test_达到上限后停止(tmp_path, monkeypatch):
@@ -419,7 +430,7 @@ def test_一张图都没存时不生成index_md(tmp_path, capsys):
 
 
 def test_收尾打两行SHOT提示(tmp_path, capsys):
-    """收尾只多两行 SHOT-：一行汇总、一行指路；路径另起缩进行"""
+    """收尾只多两行 SHOT：一行汇总、一行指路；路径另起缩进行"""
     _start(tmp_path, "all")
     Basic_Lib._record_shot(_frame(), "match_model", "./pic/common/确定.png", 0.300, 0.05, True,
                      left_up=(10, 10), right_down=(50, 50))
@@ -427,10 +438,15 @@ def test_收尾打两行SHOT提示(tmp_path, capsys):
 
     out = capsys.readouterr().out
     # 注意别用「图文对照」当过滤词：tmp_path 目录名本身就含这几个字
-    hint_lines = [line for line in out.splitlines() if line.startswith("SHOT- ----- 图文对照")]
-    assert len(hint_lines) == 1, f"只该有一行指路，实际 {hint_lines}"
-    assert "index.md" not in hint_lines[0], "路径另起一行缩进，不挤在标题里"
-    assert f"        -> {os.path.join(Basic_Lib._SHOT_DIR, 'index.md')}" in out
+    records = [record for record in parse_new_log_lines(out.splitlines()) if record.tag == "SHOT"]
+    main_records = [record for record in records if not record.is_continuation]
+    hint_records = [record for record in main_records if "图文对照已生成" in record.text]
+    assert len(hint_records) == 1, f"只该有一行指路，实际 {hint_records}"
+    assert "index.md" not in hint_records[0].text, "路径另起一行缩进，不挤在标题里"
+    assert any(record.is_continuation for record in records), "路径应走续行缩进"
+    assert f"-> {os.path.join(Basic_Lib._SHOT_DIR, 'index.md')}" in "".join(
+        record.text for record in records
+    )
 
 
 def test_渲染失败不影响收尾(tmp_path, capsys, monkeypatch):
@@ -639,4 +655,3 @@ def test_钩子_关闭时一次都不写(tmp_path, scene_and_template):
 
     assert Basic_Lib._SHOT_SAVED == 0
     assert sorted(os.listdir(tmp_path)) == before, "off 档不许落下任何截图目录或文件"
-

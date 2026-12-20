@@ -56,9 +56,9 @@ COLOR_STATUS_RUNNING = "#0d6bc2"    # 运行中：播放三角
 
 # ---- 日志行着色 ----
 COLOR_LOG_TEXT = "#1f2328"          # 无前缀日志（正文）
-COLOR_LOG_ERROR = "#c42b1c"         # ERROR / 错误
-COLOR_LOG_SKIP = "#c77700"          # SKIP-
-COLOR_LOG_TASK = "#0f5fa0"          # TASK- / MAIN-
+COLOR_LOG_ERROR = "#c42b1c"         # EROR
+COLOR_LOG_SKIP = "#c77700"          # SKIP
+COLOR_LOG_TASK = "#0f5fa0"          # TASK / MAIN
 
 # ---- 深色主题取值（未列出的 token 沿用浅色取值） ----
 _DARK_COLORS = {
@@ -138,7 +138,8 @@ SIZE_ICON_BUTTON = 26               # 齿轮 / 运行按钮尺寸
 SIZE_TOGGLE_WIDTH = 44
 SIZE_TOGGLE_HEIGHT = 24
 HEIGHT_TASK_ROW = 62
-WIDTH_LEFT_PANEL = 488
+# 缩窄左栏 68px，默认窗口下给右侧日志让出位置（1 级前缀 44 + 消息格 41）
+WIDTH_LEFT_PANEL = 420
 SIZE_RUN_BUTTON_HEIGHT = 40
 
 RADIUS_CARD = 6                     # 任务行圆角

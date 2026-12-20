@@ -8,12 +8,13 @@
 3. 为兼容旧脚本/测试而转出主要界面类。
 """
 
-import logging
 import os
 import sys
+import traceback
 
 from PyQt6.QtWidgets import QApplication, QMessageBox
 
+from libs import Log_Lib
 from ui.icons import IconButton, StatusIcon
 from ui.panels import LeftPanel, RightPanel
 from ui.theme_manager import apply_theme, init_theme, toggle_theme
@@ -33,19 +34,15 @@ def _base_dir():
 
 
 LOG_DIR = os.path.join(_base_dir(), "logs")
-CRASH_LOG_PATH = os.path.join(LOG_DIR, "app_crash.log")
+# 默认与 Log_Lib.CRASH_LOG_PATH 指向同一文件（冻结后 __file__ 在临时解压目录，以 GUI 为准）
+Log_Lib.CRASH_LOG_PATH = os.path.join(LOG_DIR, "app_crash.log")
+CRASH_LOG_PATH = Log_Lib.CRASH_LOG_PATH
 
-try:
-    os.makedirs(LOG_DIR, exist_ok=True)
-    logging.basicConfig(
-        filename=CRASH_LOG_PATH,
-        level=logging.DEBUG,
-        format="%(asctime)s - %(levelname)s - %(message)s",
-        encoding="utf-8",
-    )
-except OSError:
-    # 目录不可写时退回不写文件，至少别让界面起不来
-    logging.basicConfig(level=logging.DEBUG, format="%(asctime)s - %(levelname)s - %(message)s")
+
+def _write_crash_log(text):
+    """追加写入未捕获异常；目录不可写时静默跳过，不能反过来影响界面。"""
+    Log_Lib.CRASH_LOG_PATH = CRASH_LOG_PATH
+    Log_Lib.append_crash_log(text)
 
 
 def handle_exception(exc_type, exc_value, exc_traceback):
@@ -53,16 +50,19 @@ def handle_exception(exc_type, exc_value, exc_traceback):
     if issubclass(exc_type, KeyboardInterrupt):
         sys.__excepthook__(exc_type, exc_value, exc_traceback)
         return
-    logging.critical("未捕获的异常:", exc_info=(exc_type, exc_value, exc_traceback))
-    # 打包版（console=False）或 pythonw 下 sys.stdout 可能为 None，打印需兜底
+    detail = "".join(traceback.format_exception(exc_type, exc_value, exc_traceback)).rstrip()
+    text = f"未捕获的异常:\n{detail}"
+    # 落盘与 0 级 EROR 互不牵连：CRASH_LOG_PATH 可能被测试或运行期改写，先同步再持久化
+    _write_crash_log(text)
     try:
-        print(f"发生致命错误，详情请查看日志文件: {CRASH_LOG_PATH}")
+        Log_Lib.log_eror(text, level=0)
     except Exception:
         pass
 
 
 def main():
     """创建应用、初始化主题并显示主窗口"""
+    Log_Lib.CRASH_LOG_PATH = CRASH_LOG_PATH
     sys.excepthook = handle_exception
 
     app = QApplication(sys.argv)

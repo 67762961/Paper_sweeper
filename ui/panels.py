@@ -5,7 +5,7 @@
 由库自动切换），轮廓按钮与日志行着色显式给出深浅两套取值。
 """
 
-import logging
+import re
 
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QTextCharFormat, QTextCursor
@@ -28,19 +28,21 @@ from qfluentwidgets import (
 )
 from qfluentwidgets.common import setCustomStyleSheet
 
+from libs.Log_Lib import log_eror_persist
 from app.main import TASK_REGISTRY, entry_done_today, latest_completion, read_completions, read_task_switches
 from . import prefs as ui_prefs
 from . import theme
 from .widgets import TaskRow, ToggleSwitch
 
-# 日志行首关键字 → 颜色 token（深浅两套取值由 theme 提供）
+# 新格式日志行首 TAG → 颜色 token（深浅两套取值由 theme 提供）
 LOG_LINE_COLORS = (
-    ("ERROR", "COLOR_LOG_ERROR"),
-    ("错误", "COLOR_LOG_ERROR"),
-    ("SKIP-", "COLOR_LOG_SKIP"),
-    ("TASK-", "COLOR_LOG_TASK"),
-    ("MAIN-", "COLOR_LOG_TASK"),
+    ("EROR", "COLOR_LOG_ERROR"),
+    ("SKIP", "COLOR_LOG_SKIP"),
+    ("TASK", "COLOR_LOG_TASK"),
+    ("MAIN", "COLOR_LOG_TASK"),
 )
+# 新格式主行：时间戳后 1 个空格是 0 级、5 个空格是 1 级，随后固定为 4 字母 TAG。
+_NEW_LOG_TAG_RE = re.compile(r"^\d{4}-\d{2}:\d{2}:\d{2}\.\d{2} {1,5}([A-Z]{4}) ")
 
 
 def run_button_qss(dark):
@@ -209,7 +211,7 @@ class LeftPanel(QFrame):
         try:
             switches = read_task_switches()
         except Exception as error:
-            logging.warning("读取任务开关失败，按全部开启处理: %s", error)
+            log_eror_persist(f"读取任务开关失败，按全部开启处理: {error}", level=0)
             switches = {}
 
         for entry in TASK_REGISTRY:
@@ -231,7 +233,7 @@ class LeftPanel(QFrame):
         try:
             completions = read_completions()
         except Exception as error:
-            logging.warning("读取任务完成时间失败: %s", error)
+            log_eror_persist(f"读取任务完成时间失败: {error}", level=0)
             completions = {}
 
         for entry in TASK_REGISTRY:
@@ -242,7 +244,7 @@ class LeftPanel(QFrame):
             try:
                 row.set_today_done(entry_done_today(entry, completions))
             except Exception as error:
-                logging.warning("判定任务 %s 今日状态失败: %s", entry.key, error)
+                log_eror_persist(f"判定任务 {entry.key} 今日状态失败: {error}", level=0)
                 row.set_today_done(False)
 
     def set_busy(self, busy):
@@ -287,6 +289,7 @@ class RightPanel(QFrame):
         self.close_emulator_button = None
         self.button_settings_button = None
         self.progress = None
+        self._previous_color = None
         self.init_ui()
 
     def init_ui(self):
@@ -430,6 +433,7 @@ class RightPanel(QFrame):
     def clear_log(self):
         """清空日志区"""
         self.textbox.clear()
+        self._previous_color = None
 
     def on_auto_scroll_changed(self, checked):
         """自动滚动开关变化：立即生效并持久化"""
@@ -460,6 +464,7 @@ class RightPanel(QFrame):
         scrollbar = self.textbox.verticalScrollBar()
         position = scrollbar.value()
         self.textbox.clear()
+        self._previous_color = None
         self.update_console(text)
         if not self.auto_scroll:
             scrollbar.setValue(min(position, scrollbar.maximum()))
@@ -469,10 +474,20 @@ class RightPanel(QFrame):
         self.update_console(f"\n{'=' * 60}\n{text}\n{'=' * 60}\n\n")
 
     @staticmethod
-    def color_for(line):
-        """按日志前缀返回当前主题下的着色，返回 None 表示使用正文颜色"""
-        for keyword, token in LOG_LINE_COLORS:
-            if keyword in line:
+    def color_for(line, previous_color=None):
+        """按行首 TAG 返回当前主题下的着色；续行继承上一条主行颜色。
+
+        只解析新格式的固定字段，不再在整行里找旧 ``TAG-`` 子串，避免正文误着色。
+        返回 None 表示使用正文颜色。
+        """
+        match = _NEW_LOG_TAG_RE.match(line)
+        if match is None:
+            # 新格式续行只补 28 或 44 个前导空格，没有 TAG。
+            if previous_color is not None and line.startswith(" " * 28):
+                return previous_color
+            return None
+        for tag, token in LOG_LINE_COLORS:
+            if tag == match.group(1):
                 return theme.color(token)
         return None
 
@@ -482,11 +497,15 @@ class RightPanel(QFrame):
         cursor.movePosition(QTextCursor.MoveOperation.End)
         # 无前缀的正文也显式给颜色：不依赖控件调色板，深浅色下都保证可读
         default_color = QColor(theme.color("COLOR_LOG_TEXT"))
+        previous_color = self._previous_color
 
         for line in message.splitlines(keepends=True):
+            color = self.color_for(line, previous_color)
+            previous_color = color or default_color.name()
             fmt = QTextCharFormat()
-            fmt.setForeground(QColor(self.color_for(line) or default_color))
+            fmt.setForeground(QColor(color or default_color))
             cursor.insertText(line, fmt)
+        self._previous_color = previous_color
 
         self.textbox.setTextCursor(cursor)
         if self.auto_scroll:

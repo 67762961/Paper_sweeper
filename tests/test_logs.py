@@ -79,9 +79,15 @@ def test_log_stream_filename_contains_prefix_and_timestamp(tmp_path, monkeypatch
 def test_log_stream_writes_content(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     with main._log_stream(None, "console_output") as log_path:
-        print("TASK- ----- 测试输出")
+        main.log_main("测试输出", level=0)
     content = open(log_path, encoding="utf-8").read()
-    assert "TASK- ----- 测试输出" in content
+    from tools.render_shots import parse_new_log_lines
+
+    records = parse_new_log_lines(content.splitlines())
+    assert len(records) == 1
+    assert records[0].level == 0
+    assert records[0].tag == "MAIN"
+    assert records[0].text == "测试输出"
 
 
 def test_log_stream_restores_stdout_on_error(tmp_path, monkeypatch):
@@ -133,7 +139,7 @@ def test_log_stream_日志放进截图目录(tmp_path, monkeypatch):
 
 
 def test_log_stream_收尾只多两行SHOT(tmp_path, monkeypatch):
-    """截图明细不进控制台：整场只在收尾多两行 SHOT-（汇总 + 指路）"""
+    """截图明细不进控制台：整场只在收尾多两行 SHOT（汇总 + 指路）"""
     from libs import Basic_Lib
 
     monkeypatch.chdir(tmp_path)
@@ -141,17 +147,20 @@ def test_log_stream_收尾只多两行SHOT(tmp_path, monkeypatch):
     Basic_Lib._SHOT_MODE = "off"
 
     with main._log_stream(None, "console_output") as log_path:
-        print("TASK- ----- 干正事")
+        main.log_main("干正事", level=0)
         for _ in range(5):
             Basic_Lib._record_shot(np.zeros((20, 30, 3), dtype=np.uint8), "match_model",
                              "./pic/common/确定.png", 0.3, 0.05, True, (1, 1), (10, 10))
 
     content = open(log_path, encoding="utf-8").read()
-    shot_lines = [l for l in content.splitlines() if l.startswith("SHOT-")]
-    assert len(shot_lines) == 2, f"5 张图只该有 2 行收尾，实际 {shot_lines}"
-    assert "SHOT- ----- 本次共保存 5 张" in shot_lines[0]
-    assert "SHOT- ----- 图文对照已生成" in shot_lines[1]
-    assert "SHOT- #" not in content, "逐张明细行不该出现在日志里"
+    from tools.render_shots import parse_new_log_lines
+
+    records = [record for record in parse_new_log_lines(content.splitlines()) if record.tag == "SHOT"]
+    main_records = [record for record in records if not record.is_continuation]
+    assert len(main_records) == 2, f"5 张图只该有 2 条收尾，实际 {main_records}"
+    assert "本次共保存 5 张" in main_records[0].text
+    assert "图文对照已生成" in main_records[1].text
+    assert all(not record.text.startswith("#") for record in records), "逐张明细行不该出现在日志里"
 
 
 def test_log_stream_关闭时不建截图目录(tmp_path, monkeypatch):

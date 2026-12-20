@@ -15,12 +15,13 @@
 3. 输出 shots_<stamp>/index.md：**一张图 → 它之后那段日志 → 下一张图**；
 4. 顶部给汇总（张数 / 命中率 / 体积 / 跨度 / 按模板统计 / 未对齐的帧）。
 
-图与日志怎么对上：日志行本身不带时间戳，但每条匹配结果几乎都会把得分打进
-`INFO- 0.312 未找到太鼓` 这样的行里，而 index.tsv 的「得分」列是同一份数字
-（Basic_Lib 的得分是 float，日志与 index.tsv 都写它的 str 形式，可能是 0.3 这样的短小数）。
-于是把「帧序号有序」与「日志行号有序」同时满足的配对整体求最长公共子序列
-（LCS，用 Hunt-Szymanski + 二分 LIS），把「这一帧的判定之后、下一帧的判定之前」的
-日志行归给这一帧。找不到得分的帧（调用方压根没打印）记为未对齐，不编造上下文。
+图与日志怎么对上：每条匹配结果几乎都会把得分打进日志，而 index.tsv 的「得分」列
+是同一份数字（Basic_Lib 的得分是 float，旧日志与 index.tsv 可能写 0.3 这样的短小数）。
+新格式日志的分数固定占 5 列，按行结构读取；旧格式没有时间戳，只认行首 TAG 后的
+固定分数槽，正文里的 `0.xxx` 不算得分。两种日志都把「帧序号有序」与「日志行号有序」同时满足的配对整体求最长
+公共子序列（LCS，用 Hunt-Szymanski + 二分 LIS），把「这一帧的判定之后、下一帧的判定
+之前」的日志行归给这一帧。找不到得分的帧（调用方压根没打印）记为未对齐，不编造上下文。
+新格式的毫秒只保留两位，旧日志又没有时间戳，所以对齐仍以得分为准，不按时间猜测。
 
 为什么不用「往后找第一处同分行」的贪心：同一次运行里同一个得分会反复出现
 （实测一次 379 帧的运行里 `0.011` 出现 19 次、`0.012` 出现 15 次），贪心会先把
@@ -33,30 +34,175 @@ import argparse
 import bisect
 import datetime
 import glob
+import math
 import os
 import re
 import sys
+from dataclasses import dataclass, replace
 
 # 项目根目录 = 本文件的上上级
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LOGS_DIR = os.path.join(PROJECT_ROOT, "logs")
+if PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, PROJECT_ROOT)
+
+from libs import Log_Lib  # noqa: E402
+from libs.Log_Lib import display_width as _display_width  # noqa: E402
 
 SHOT_PREFIX = "shots_"
 INDEX_NAME = "index.tsv"
 OUTPUT_NAME = "index.md"
 
-# 日志里出现的得分 token：index.tsv 的得分列就是同一份数字（Basic_Lib 里 round(float(min_val), 3)，
-# 日志与 index.tsv 都写 str(score)，所以可能是 0.3、0.05、0.300 这类 1~3 位小数）。
-# 前后不能再接数字或小数点，避免把 0.0115 这类更长的小数误认成 0.011。
-# 不认 1.000：那是未命中时调用方写的兜底值，日志里没有对应行，
-# 认了会把 NULL 配给不相干的日志。
-SCORE_TOKEN_PATTERN = re.compile(r"(?<![\d.])0\.\d{1,3}(?!\d)")
+# 旧格式的得分只认行首 TAG- 后的固定分数槽：index.tsv 的得分列就是同一份数字
+# （Basic_Lib 里 round(float(min_val), 3)，所以可能是 0.3、0.05、0.300）。
+# 后面不能接数字，避免把 0.0115 这类更长的小数误认成 0.011；不认 1.000 的兜底值。
+_OLD_LOG_SCORE_RE = re.compile(r"^\s*[A-Z]{4}- (?P<score>0\.\d{1,3})(?!\d)")
 
 # 连续这么多次「同模板 + 同结果」就折叠（轮询场景动辄上百张几乎一样的画面）
 FOLD_MIN = 4
 
 # 开头那段没有任何帧可归属的日志行，超过这个行数就折起来
 LEAD_MAX_LINES = 12
+
+# 新格式日志的固定列宽（与 libs/Log_Lib.py 的规范一致）
+NEW_LOG_WIDTH = 85
+NEW_LEVEL0_PREFIX = 28
+NEW_LEVEL1_PREFIX = 44
+NEW_TIMESTAMP_WIDTH = 16
+_NEW_TIMESTAMP_RE = re.compile(r"^\d{4}-\d{2}:\d{2}:\d{2}\.\d{2}$")
+_NEW_TAG_RE = re.compile(r"^[A-Z]{4}$")
+_NEW_SCORE_FIELD_RE = re.compile(r"^(?:-----|\d\.\d{3})$")
+
+
+@dataclass(frozen=True)
+class LogRecord:
+    """新格式日志的一行：主行带完整字段，续行继承所属主行的字段。"""
+
+    line_no: int
+    level: int
+    timestamp: str
+    tag: str
+    score: str | None
+    task: str | None
+    account: str | None
+    text: str
+    is_continuation: bool = False
+
+
+def _take_columns(text, width):
+    """从 text 头部取恰好 width 显示列的字段，返回 (字段, 剩余文本)；不够返回 (None, text)。"""
+    used = 0
+    for index, ch in enumerate(text):
+        used += Log_Lib._char_width(ch)
+        if used == width:
+            return text[:index + 1], text[index + 1:]
+        if used > width:
+            return None, text
+    return None, text
+
+
+def _strip_level0_padding(line, payload):
+    """去掉 0 级行尾补位；正文以 - 结尾时只切到零宽标记前。"""
+    if Log_Lib.LEVEL0_PADDING_MARKER in payload:
+        return payload.split(Log_Lib.LEVEL0_PADDING_MARKER, 1)[0]
+    return payload.rstrip("-") if _display_width(line) == NEW_LOG_WIDTH else payload
+
+
+def _strip_continuation_marker(payload):
+    """去掉续行缩进后的零宽标记；无标记时原样返回（兼容旧日志）。"""
+    if payload.startswith(Log_Lib.CONTINUATION_MARKER):
+        return payload[len(Log_Lib.CONTINUATION_MARKER):]
+    return payload
+
+
+def parse_new_log_line(line, line_no=0):
+    """把一条新格式主行解析成 LogRecord；不是主行时返回 None（旧格式行也返回 None）。
+
+    0 级行尾的 `-` 是补位，解析出的 text 会去掉它；1 级的 task/account 槽按显示列切，
+    task 保留完整名称（去掉全角补位空格），account 保留两位简称。ACCT 也是普通 1 级行。
+    """
+    if len(line) < NEW_LEVEL0_PREFIX:
+        return None
+    timestamp = line[:NEW_TIMESTAMP_WIDTH]
+    if not _NEW_TIMESTAMP_RE.match(timestamp) or line[NEW_TIMESTAMP_WIDTH] != " ":
+        return None
+    rest = line[NEW_TIMESTAMP_WIDTH + 1:]
+    level = 0
+    if rest.startswith("    "):
+        level = 1
+        rest = rest[4:]
+    if len(rest) < 11:
+        return None
+    tag = rest[:4]
+    score_field = rest[5:10]
+    if (not _NEW_TAG_RE.match(tag) or rest[4] != " " or rest[10] != " "
+            or not _NEW_SCORE_FIELD_RE.match(score_field)):
+        return None
+    payload = rest[11:]
+    score = None if score_field == "-----" else score_field
+    if level == 0:
+        text = _strip_level0_padding(line, payload)
+        return LogRecord(line_no, 0, timestamp, tag, score, None, None, text)
+
+    task_field, after_task = _take_columns(payload, 8)
+    if task_field is None or not after_task.startswith(" "):
+        return None
+    account_field, after_account = _take_columns(after_task[1:], 2)
+    if account_field is None or not after_account.startswith(" "):
+        return None
+    return LogRecord(
+        line_no, 1, timestamp, tag, score,
+        task_field.rstrip(" 　"), account_field.rstrip(" "), after_account[1:],
+    )
+
+
+def parse_new_log_lines(lines):
+    """逐行解析新格式日志，返回按行号排列的 LogRecord（含续行）。
+
+    续行不带时间戳/标签/分数，按 28（0 级）或 44（1 级）个前导空格识别，去掉缩进后的
+    零宽续行标记并继承上一条主行；无标记的新格式旧日志仍按空格兜底。0 级续行末尾同样
+    会去掉 `-` 补位。旧格式行原样跳过（返回列表中不出现）。
+    """
+    records = []
+    current = None
+    for line_no, line in enumerate(lines):
+        record = parse_new_log_line(line, line_no)
+        if record is not None:
+            records.append(record)
+            current = record
+            continue
+        if not line.strip():
+            continue
+        if current is not None and current.level == 0 and line.startswith(" " * NEW_LEVEL0_PREFIX):
+            payload = _strip_continuation_marker(line[NEW_LEVEL0_PREFIX:])
+            text = _strip_level0_padding(line, payload)
+            if not text.strip():
+                continue
+            records.append(replace(current, line_no=line_no, text=text, is_continuation=True))
+            continue
+        if current is not None and current.level == 1 and line.startswith(" " * NEW_LEVEL1_PREFIX):
+            text = _strip_continuation_marker(line[NEW_LEVEL1_PREFIX:])
+            if not text.strip():
+                continue
+            records.append(replace(
+                current, line_no=line_no, text=text, is_continuation=True,
+            ))
+            continue
+        current = None
+    return records
+
+
+def _score_key(token):
+    """把得分 token 归一成 3 位小数字符串，供新旧格式与 index.tsv 互相比较。"""
+    if not token:
+        return None
+    try:
+        value = float(token)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(value):
+        return None
+    return f"{value:.3f}"
 
 
 # ----------------------------------------------------------------- 读文件
@@ -162,17 +308,28 @@ def align_rows(rows, lines):
 
     # 得分 -> 出现它的日志行号（一次扫描建索引，避免逐帧重扫日志）
     line_numbers = {}
+    new_records = {record.line_no: record for record in parse_new_log_lines(lines)}
     for index, line in enumerate(lines):
-        for match in SCORE_TOKEN_PATTERN.finditer(line):
-            line_numbers.setdefault(match.group(0), []).append(index)
+        record = new_records.get(index)
+        if record is not None:
+            # 新格式按结构取分数：续行、消息正文里的数字都不算得分。
+            tokens = [] if record.is_continuation or record.score is None else [record.score]
+        else:
+            # 旧格式只从行首 TAG- 后的固定分数槽取分，正文里的数字不是得分。
+            match = _OLD_LOG_SCORE_RE.match(line)
+            tokens = [match.group("score")] if match else []
+        for token in tokens:
+            key = _score_key(token)
+            if key is not None:
+                line_numbers.setdefault(key, []).append(index)
 
     tails = []        # tails[k]：长度为 k+1 的上升子序列的末尾行号
     nodes = []        # 只追加：nodes[i] = (帧号, 行号, 父节点下标)
     slot_node = []    # slot_node[k]：tails[k] 对应的节点下标
 
     for frame, row in enumerate(rows):
-        score = (row["得分"] or "").strip()
-        candidates = line_numbers.get(score)
+        score = _score_key((row["得分"] or "").strip())
+        candidates = line_numbers.get(score) if score is not None else None
         if not candidates:
             continue
         for line_no in reversed(candidates):
@@ -427,7 +584,7 @@ def render_run(shot_dir, miss_only=False, by_template=False, fold=True):
 
     out.extend(build_summary(run_name, rows, lines, log_name, len(lines), shot_dir))
 
-    # 第一帧之前的日志，是这次运行的开头（TASK- 分隔线、账号切换、SKIP- 之类）
+    # 第一帧之前的日志，是这次运行的开头（任务开始、账号切换、跳过说明之类）
     first_start = next((row["_区间"][0] for row in rows if row["_区间"][0] is not None), None)
     if first_start:
         leading = lines[:first_start]

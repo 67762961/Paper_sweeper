@@ -1,7 +1,6 @@
 # -*- coding: utf-8 -*-
 """设置弹窗：主题、日志偏好与日志目录入口。"""
 
-import logging
 import os
 
 from PyQt6.QtWidgets import QHBoxLayout
@@ -16,6 +15,7 @@ from qfluentwidgets import (
 )
 
 from . import prefs
+from libs.Log_Lib import log_eror_persist
 from .theme_manager import THEME_LABELS
 from .widgets import ToggleSwitch
 
@@ -30,7 +30,7 @@ def open_path(path):
     if hasattr(os, "startfile"):
         os.startfile(path)  # noqa: S606 - Windows 下打开资源管理器
     else:
-        logging.warning("当前平台不支持直接打开路径: %s", path)
+        log_eror_persist(f"当前平台不支持直接打开路径: {path}", level=0)
 
 
 class SettingsDialog(MessageBoxBase):

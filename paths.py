@@ -24,6 +24,8 @@
 import os
 import shutil
 
+from libs.Log_Lib import log_move, log_wait
+
 # ---- 目录 ----
 CONFIG_DIR = "config"   # 静态配置，用户手改
 STATE_DIR = "state"     # 运行期状态，程序读写
@@ -58,10 +60,10 @@ def ensure_state_dir():
             continue
         try:
             shutil.move(old_path, new_path)
-            print("        MOVE- ----- 状态文件迁移:", old_path, "->", new_path)
+            log_move(f"状态文件迁移: {old_path} -> {new_path}", level=0)
             moved += 1
         except OSError as error:
             # 迁移失败不阻塞启动：程序会在新位置重新初始化，
             # 但要把原路径打出来，方便用户手动搬
-            print("        WAIT- ----- 状态文件迁移失败:", old_path, "->", new_path, ":", error)
+            log_wait(f"状态文件迁移失败: {old_path} -> {new_path}: {error}", level=0)
     return moved

@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 
 from libs import Basic_Lib
+from libs.Log_Lib import log_context
 
 
 def _make_scene(seed=0):
@@ -34,6 +35,12 @@ def _reset_template_cache():
     yield
     Basic_Lib.clear_template_cache()
     Basic_Lib.reset_stop()
+
+
+@pytest.fixture(autouse=True)
+def _basic_log_context():
+    with log_context(task="基础库", account="master"):
+        yield
 
 
 # ------------------------------------------------------------ match_model 尺寸保护
@@ -257,7 +264,7 @@ def test_write_image_rejects_unsupported_suffix_without_writing(tmp_path, capsys
 
     assert not target.exists()
     output = capsys.readouterr().out
-    assert "WAIT- ----- 截图写盘失败:" in output
+    assert "截图写盘失败:" in output
     assert "不支持的图片后缀:" in output
 
 
@@ -266,4 +273,4 @@ def test_write_image_missing_directory_still_returns_false(tmp_path, capsys):
     target = tmp_path / "不存在目录" / "截图.png"
 
     assert Basic_Lib.write_image(target, _make_scene(seed=11)) is False
-    assert "WAIT- ----- 截图写盘失败:" in capsys.readouterr().out
+    assert "截图写盘失败:" in capsys.readouterr().out

@@ -8,6 +8,7 @@ import ctypes
 import pydirectinput
 import paths
 import subprocess
+from libs.Log_Lib import log_info, log_quit, log_step, log_wait
 from libs.Basic_Lib import (
     _sleep_with_stop,
     check_stop,
@@ -27,7 +28,7 @@ def press_esc(hwnd):
     _sleep_with_stop(0.1)
     pydirectinput.press("esc")
     _sleep_with_stop(0.1)
-    print("        QUIT- ccccc 按Esc退出")
+    log_quit("按Esc退出", fallback_level0=True)
     return itface_quit(hwnd)
 
 
@@ -43,7 +44,7 @@ def ensure_window(title, attempts=3):
         hwnd = find_window(title)
         if hwnd:
             return hwnd
-        print("        INFO- ----- 未检测到窗口", title, "正在尝试启动游戏")
+        log_info(f"未检测到窗口 {title} 正在尝试启动游戏", fallback_level0=True)
         log_in(title)
     return find_window(title)
 
@@ -53,11 +54,11 @@ def log_in(title):
     config = read_config(paths.SETTING)
     launch_cmd = config["启动项"][title]["启动命令"]
     subprocess.Popen(launch_cmd, shell=True)
-    print("        INFO- -----", title, "正在启动")
+    log_info(f"{title} 正在启动", fallback_level0=True)
     _sleep_with_stop(25)
     Hwnd = find_window(title)
     if not Hwnd:
-        print("        INFO- -----", title, "启动后仍未检测到窗口")
+        log_info(f"{title} 启动后仍未检测到窗口", fallback_level0=True)
         return None
 
     for Wait in range(100):
@@ -65,17 +66,17 @@ def log_in(title):
         Range, Matchs = find_match_in_window(Hwnd, "./pic/common/适龄提示标.png", 0.03, 0)
         if Range:
             wait_and_dismiss(1)
-            print("        INFO-", Matchs, "检测到适龄提示界面 点击进入游戏")
+            log_info("检测到适龄提示界面 点击进入游戏", score=Matchs)
             click(Hwnd, [(830, 940), (1085, 1010)], 1)
             wait_and_dismiss(1)
             Range, Matchs = find_match_in_window(Hwnd, "./pic/common/适龄提示标.png", 0.03, 0)
             if not Range:
-                print("        INFO-", Matchs, "未检测到适龄提示界面 已经进入游戏")
+                log_info("未检测到适龄提示界面 已经进入游戏", score=Matchs)
                 wait_and_dismiss(5)
                 return 1
         else:
-            print("        INFO-", Matchs, "未检测到适龄提示界面")
-            print("        WAIT- wwwww 等待准备 已等待 {waittime} 秒".format(waittime=Wait * 1 + 20))
+            log_info("未检测到适龄提示界面", score=Matchs)
+            log_wait(f"等待准备 已等待 {Wait * 1 + 20} 秒")
             wait_and_dismiss(1)
 
 
@@ -91,11 +92,11 @@ def itface_quit(hwnd):
     # 注：此处退出界面条件可以极为苛刻 一般识别取值为0.006
     Range, Matchs = find_match_in_window(hwnd, "./pic/courtyard/退出游戏.png", 0.01, 0)
     if Range:
-        print("        INFO-", Matchs, "检测到退出界面")
+        log_info("检测到退出界面", score=Matchs)
         find_and_click_window(hwnd, "./pic/courtyard/取消退出.png", 0.03, "取消退出", "取消退出失败")
         return 1
     else:
-        print("        INFO-", Matchs, "未检测到退出界面")
+        log_info("未检测到退出界面", score=Matchs)
         return 0
 
 
@@ -142,12 +143,12 @@ def itface_host(hwnd):
             img, [("主界面", _HOST_MAIN)], _HOST_MAIN_THRESHOLD, return_best=True
         )
         if main_hits:
-            print("        INFO-", main_hits[0][2], "检测到进入庭院")
+            log_info("检测到进入庭院", score=main_hits[0][2])
             return 1
         if main_best is None:
-            print("        INFO- 未检测到庭院界面")
+            log_info("未检测到庭院界面")
         else:
-            print("        INFO-", round(main_best[0], 3), "未检测到庭院界面")
+            log_info("未检测到庭院界面", score=round(main_best[0], 3))
 
         hits = {}
         for name, path, fixed_threshold in _HOST_CANDIDATES:
@@ -172,11 +173,11 @@ def itface_host(hwnd):
         name, box, score = picked
         click(hwnd, box, 1)
         tried.add(name)
-        print("        INFO-", score, _HOST_HIT_LOGS[name])
+        log_info(_HOST_HIT_LOGS[name], score=score)
         if name == "一键返回庭院":
             wait_and_dismiss(2)
 
-    print("        STEP- vvvvv 状态机轮次耗尽")
+    log_step("状态机轮次耗尽")
     return 0
 
 
@@ -194,20 +195,20 @@ def itface_scroll(hwnd):
     # 检测底部卷轴是否展开
     Range, Matchs = find_match_in_window(hwnd, "./pic/courtyard/式神录.png", 0.05, 0)
     if not Range:
-        print("        INFO-", Matchs, "检测到卷轴尚未打开 点击打开卷轴")
+        log_info("检测到卷轴尚未打开 点击打开卷轴", score=Matchs)
         # 坐标法点击展开卷轴
         Range = ((1780, 970), (1910, 1120))
         click(hwnd, Range, 2)
 
         Range, Matchs = find_match_in_window(hwnd, "./pic/courtyard/式神录.png", 0.05, 0)
         if Range:
-            print("        INFO-", Matchs, "检测到卷轴已经打开")
+            log_info("检测到卷轴已经打开", score=Matchs)
             return 1
         else:
-            print("        INFO-", Matchs, "打开卷轴失败")
+            log_info("打开卷轴失败", score=Matchs)
             return 0
     else:
-        print("        INFO-", Matchs, "检测到卷轴已经打开")
+        log_info("检测到卷轴已经打开", score=Matchs)
         return 1
 
 
@@ -225,11 +226,11 @@ def itface_guild(hwnd):
     Range, Matchs = find_match_in_window(hwnd, "./pic/guild/阴阳寮.png", 0.05, 0)
     if Range:
         click(hwnd, Range, 1)
-        print("        INFO-", Matchs, "进入阴阳寮")
+        log_info("进入阴阳寮", score=Matchs)
         _sleep_with_stop(1)
         return 1
     else:
-        print("        INFO-", Matchs, "进入阴阳寮失败")
+        log_info("进入阴阳寮失败", score=Matchs)
         return 0
 
 
@@ -272,39 +273,39 @@ def itface_explore(hwnd):
             case "庭院界面":
                 Find = find_and_click_window(hwnd, "./pic/courtyard/阴阳术.png", 0.05, "点击阴阳术图标", "未检测到阴阳术图标")
                 if Find:
-                    print("        STEP- vvvvv 跳转阴阳术界面")
+                    log_step("跳转阴阳术界面")
                     current_state = "阴阳术界面"
                 else:
-                    print("        STEP- vvvvv 跳转异常退出界面")
+                    log_step("跳转异常退出界面")
                     current_state = "异常退出"
             case "阴阳术界面":
                 Find = find_and_click_window(hwnd, "./pic/courtyard/御神.png", 0.05, "点击御神按钮", "未检测到御神按钮")
                 if Find:
-                    print("        STEP- vvvvv 跳转御神界面")
+                    log_step("跳转御神界面")
                     current_state = "御神界面"
                 else:
-                    print("        STEP- vvvvv 跳转异常退出界面")
+                    log_step("跳转异常退出界面")
                     current_state = "异常退出"
             case "御神界面":
                 Find = find_and_click_window(hwnd, "./pic/courtyard/前往六道.png", 0.05, "点击前往六道按钮", "未检测到前往六道按钮")
                 if Find:
-                    print("        STEP- vvvvv 跳转六道界面")
+                    log_step("跳转六道界面")
                     current_state = "六道界面"
                 else:
-                    print("        STEP- vvvvv 跳转异常退出界面")
+                    log_step("跳转异常退出界面")
                     current_state = "异常退出"
             case "六道界面":
-                print("        INFO- -----点击退出区域")
+                log_info("点击退出区域")
                 wait_and_dismiss(1)
                 Range = [(20, 105), (91, 175)]
                 click(hwnd, Range, 2)
                 Range, Matchs = find_match_in_window(hwnd, "./pic/digui/地鬼图标.png", 0.05, 0)
                 if Range:
-                    print("        INFO-", Matchs, "检测到地鬼入口 已进入探索界面")
+                    log_info("检测到地鬼入口 已进入探索界面", score=Matchs)
                     return 1
                 else:
-                    print("        INFO-", Matchs, "未检测到地鬼入口 似乎未进入探索界面")
-                    print("        STEP- vvvvv 跳转异常退出界面")
+                    log_info("未检测到地鬼入口 似乎未进入探索界面", score=Matchs)
+                    log_step("跳转异常退出界面")
                     current_state = "异常退出"
             case "异常退出":
                 itface_host(hwnd)
@@ -327,46 +328,46 @@ def team_preset(hwnd, preset_group, preset_name):
                 Find = find_and_click_window(hwnd, "./pic/courtyard/式神录.png", 0.05, "点击式神录", "未检测到式神录")
                 wait_and_dismiss(1)
                 if Find:
-                    print("        STEP- vvvvv 跳转式神录界面")
+                    log_step("跳转式神录界面")
                     current_state = "式神录界面"
                 else:
-                    print("        STEP- vvvvv 跳转异常退出界面")
+                    log_step("跳转异常退出界面")
                     current_state = "异常退出"
             case "式神录界面":
                 Find = find_and_click_window(hwnd, "./pic/team/预设选项.png", 0.05, "点击预设选项", "未检测到预设选项")
                 if Find:
-                    print("        STEP- vvvvv 跳转队伍预设")
+                    log_step("跳转队伍预设")
                     current_state = "队伍预设"
                 else:
-                    print("        STEP- vvvvv 跳转异常退出界面")
+                    log_step("跳转异常退出界面")
                     current_state = "异常退出"
             case "队伍预设":
                 Range, Matchs = find_match_in_window(hwnd, f"./pic/team/{preset_group}.png", 0.01, 0)
                 if Range:
                     Find = find_and_click_window(hwnd, f"./pic/team/{preset_group}.png", 0.01, f"选择预设编组 {preset_group}", f"未检测到预设编组 {preset_group}")
                     if Find:
-                        print("        STEP- vvvvv 跳转组内预设")
+                        log_step("跳转组内预设")
                         current_state = "组内预设"
                     else:
-                        print("        STEP- vvvvv 跳转异常退出界面")
+                        log_step("跳转异常退出界面")
                         current_state = "异常退出"
                 else:
-                    print("        INFO-", Matchs, "似乎已经在预设组", preset_group, "中")
-                    print("        STEP- vvvvv 跳转组内预设")
+                    log_info(f"似乎已经在预设组 {preset_group} 中", score=Matchs)
+                    log_step("跳转组内预设")
                     current_state = "组内预设"
             case "组内预设":
                 Range, Matchs = find_match_in_window(hwnd, f"./pic/team/{preset_name}.png", 0.01, 0)
                 if Range:
                     Find = find_and_click_window(hwnd, f"./pic/team/{preset_name}.png", 0.01, f"选择预设队伍 {preset_name}", f"未检测到预设队伍 {preset_name}")
                     if Find:
-                        print("        STEP- vvvvv 跳转应用预设")
+                        log_step("跳转应用预设")
                         current_state = "应用预设"
                     else:
-                        print("        STEP- vvvvv 跳转异常退出界面")
+                        log_step("跳转异常退出界面")
                         current_state = "异常退出"
                 else:
-                    print("        INFO-", Matchs, "似乎已经选中预设队伍", preset_name)
-                    print("        STEP- vvvvv 跳转应用预设")
+                    log_info(f"似乎已经选中预设队伍 {preset_name}", score=Matchs)
+                    log_step("跳转应用预设")
                     current_state = "应用预设"
             case "应用预设":
                 Find = find_and_click_window(hwnd, "./pic/team/应用御魂预设.png", 0.03, "点击应用御魂预设", "未检测到应用御魂预设按钮")
@@ -374,24 +375,24 @@ def team_preset(hwnd, preset_group, preset_name):
                     Range, Matchs = find_match_in_window(hwnd, "./pic/common/确定.png", 0.05, 0)
                     if Range:
                         click(hwnd, Range, 0.5)
-                        print("        INFO-", Matchs, "点击确认")
+                        log_info("点击确认", score=Matchs)
                     else:
-                        print("        INFO-", Matchs, "未发现二次确认按钮 似乎已经是此配置")
+                        log_info("未发现二次确认按钮 似乎已经是此配置", score=Matchs)
                     if Find:
                         Range, Matchs = find_match_in_window(hwnd, "./pic/common/确定.png", 0.05, 0)
                         if Range:
                             click(hwnd, Range, 0.5)
-                            print("        INFO-", Matchs, "点击确认更换御灵")
+                            log_info("点击确认更换御灵", score=Matchs)
                         else:
-                            print("        INFO-", Matchs, "未发现二次确认按钮 似乎已经是此配置")
-                    print("        STEP- vvvvv 跳转结束界面")
+                            log_info("未发现二次确认按钮 似乎已经是此配置", score=Matchs)
+                    log_step("跳转结束界面")
                     current_state = "结束"
                 else:
-                    print("        STEP- vvvvv 跳转异常退出界面")
+                    log_step("跳转异常退出界面")
                     current_state = "异常退出"
             case "结束":
                 press_esc(hwnd)
-                print("        STEP- vvvvv 御魂预设", f"{preset_group}", f"{preset_name}" " 装配完成")
+                log_step(f"御魂预设 {preset_group} {preset_name} 装配完成")
                 return 1
             case "异常退出":
                 itface_host(hwnd)

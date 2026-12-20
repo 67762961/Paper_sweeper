@@ -11,6 +11,7 @@
 
 import os
 import sys
+from datetime import datetime
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOOLS_DIR = os.path.join(PROJECT_ROOT, "tools")
@@ -19,6 +20,7 @@ for path in (TOOLS_DIR,):
         sys.path.insert(0, path)
 
 import render_shots  # noqa: E402
+from libs import Log_Lib  # noqa: E402
 
 HEADER = "序号\t时间\t结果\t来源\t模板\t得分\t阈值\t尺寸\t裁剪偏移\t文件\n"
 STAMP = "2026-11-05_20-18-13"
@@ -49,6 +51,18 @@ def row(seq, result, template, score, threshold=0.05, name=None):
         score, threshold, "1930x1165", "-",
         name if name is not None else "%06d_%s_%s_%s.jpg" % (seq, result, template, score),
     ]
+
+
+PROBE_WHEN = datetime(2026, 12, 19, 20, 18, 13, 120000)
+
+
+def new_line(text, *, tag="INFO", level=1, score=None, task="邮件领取", account="master"):
+    """用新格式生产端造日志行，保证测试里的列宽与真实输出一致。"""
+    return Log_Lib.format_lines(
+        tag, text, level=level, score=score,
+        task=task if level else None, account=account if level else None,
+        when=PROBE_WHEN,
+    )
 
 
 # ------------------------------------------------------------------ 读 index.tsv
@@ -163,6 +177,124 @@ def test_align得分非三位小数不对齐(tmp_path):
     ))
     log_path = render_shots.find_log(os.path.join(str(tmp_path), render_shots.SHOT_PREFIX + STAMP))
     assert render_shots.align_rows(rows, render_shots.read_log(log_path)) == [None]
+
+
+def test_align旧格式只认行首固定分数槽():
+    lines = [
+        "        INFO- ----- 命中目标 0.750毫秒",
+        "        TASK- 旧分隔线 0.780",
+        "        INFO- 0.750命中后文",
+        "        INFO- 0.0115 长小数",
+        "        INFO- 0.012 正常",
+    ]
+    rows = [{"得分": "0.750"}, {"得分": "0.780"}, {"得分": "0.011"}, {"得分": "0.012"}]
+    assert render_shots.align_rows(rows, lines) == [2, None, None, 4]
+
+
+def test_parse_new_log_line零级去掉行尾补位():
+    line = new_line("完整运行流程开始", tag="TASK", level=0)[0]
+    assert Log_Lib.display_width(line) == 85
+    assert line.endswith("-")
+    record = render_shots.parse_new_log_line(line, line_no=4)
+    assert record is not None
+    assert (record.line_no, record.level, record.tag) == (4, 0, "TASK")
+    assert record.timestamp == "1219-20:18:13.12"
+    assert record.score is None
+    assert record.task is None and record.account is None
+    assert record.text == "完整运行流程开始"
+
+
+def test_parse_new_log_line零级保留正文末尾短横线():
+    line = new_line("正文以短横线结尾-", tag="TASK", level=0)[0]
+    record = render_shots.parse_new_log_line(line)
+    assert record is not None
+    assert record.text == "正文以短横线结尾-"
+
+    exact = new_line("a" * 56 + "-", tag="INFO", level=0)[0]
+    assert Log_Lib.display_width(exact) == 85
+    record = render_shots.parse_new_log_line(exact)
+    assert record is not None and record.text == "a" * 56 + "-"
+
+    lines = new_line("a" * 57 + "-", tag="INFO", level=0)
+    assert len(lines) == 2
+    records = render_shots.parse_new_log_lines(lines)
+    assert len(records) == 2
+    assert records[1].is_continuation is True
+    assert records[1].text == "-"
+
+
+def test_parse_new_log_line一级与ACCT全名():
+    line = new_line("检测到进入庭院", score=0.012, task="结界突破", account="slaves")[0]
+    record = render_shots.parse_new_log_line(line)
+    assert record is not None
+    assert (record.level, record.tag, record.score) == (1, "INFO", "0.012")
+    assert (record.task, record.account) == ("结界突破", "副")
+    assert record.text == "检测到进入庭院"
+
+    acct_line = new_line("切换到 master 账号", tag="ACCT", task="邮件领取", account="master")[0]
+    acct = render_shots.parse_new_log_line(acct_line)
+    assert acct is not None
+    assert acct.tag == "ACCT"
+    assert acct.text == "切换到 master 账号"
+
+
+def test_parse_new_log_line混合宽字符task槽():
+    line = new_line("检测到进入庭院", score=0.012, task="AB中文C", account="master")[0]
+    assert Log_Lib.display_width("AB中文C") == 7
+    record = render_shots.parse_new_log_line(line)
+    assert record is not None
+    assert (record.task, record.account, record.text) == ("AB中文C", "主", "检测到进入庭院")
+
+
+def test_parse_new_log_lines续行继承主行字段():
+    lines = new_line("检测到目标结界并准备进入战斗，开始选择预设队伍并挑战", score=0.012)
+    assert len(lines) == 2
+    assert lines[1].startswith(" " * 44)
+    records = render_shots.parse_new_log_lines(lines)
+    assert len(records) == 2
+    assert records[1].is_continuation is True
+    assert (records[1].level, records[1].tag, records[1].score) == (1, "INFO", "0.012")
+    assert lines[1][44:] == Log_Lib.CONTINUATION_MARKER + records[1].text
+
+    zero_lines = new_line("长" * 40, tag="INFO", level=0)
+    assert len(zero_lines) == 2
+    assert zero_lines[1].startswith(" " * 28)
+    assert zero_lines[1].endswith("-")
+    zero_records = render_shots.parse_new_log_lines(zero_lines)
+    assert len(zero_records) == 2
+    assert zero_records[1].is_continuation is True
+    assert zero_records[1].text == zero_lines[1][28:].removeprefix(Log_Lib.CONTINUATION_MARKER).rstrip("-")
+
+
+def test_align新格式按结构取分且忽略正文数字(tmp_path):
+    lines = [
+        new_line("检测到进入庭院", score=0.3)[0],
+        new_line("正文 0.500 不是判定分", score=None)[0],
+        new_line("未找到太鼓", score=0.312)[0],
+    ]
+    shot_dir = write_shot_dir(
+        tmp_path,
+        [row(1, "hit", "主界面", "0.3"), row(2, "hit", "太鼓", "0.312"),
+         row(3, "miss", "未知", "0.500")],
+        log_lines=lines,
+    )
+    rows = render_shots.parse_index(shot_dir)
+    assert render_shots.align_rows(rows, lines) == [0, 2, None]
+
+
+def test_渲染新格式日志与续行(tmp_path):
+    lines = [
+        new_line("完整运行流程开始", tag="TASK", level=0)[0],
+        *new_line("检测到目标结界并准备进入战斗，开始选择预设队伍并挑战", score=0.123),
+        new_line("切换到 master 账号", tag="ACCT", task="邮件领取", account="master")[0],
+    ]
+    shot_dir = write_shot_dir(
+        tmp_path, [row(1, "hit", "主界面", "0.123")], log_lines=lines,
+    )
+    text = "\n".join(render_shots.render_run(shot_dir))
+    assert "## #0001 hit · 主界面 · 0.123" in text
+    assert lines[1] in text and lines[2] in text
+    assert "未对齐的帧" not in text
 
 
 def test_同分密集时不错位(tmp_path):
@@ -431,3 +563,14 @@ class _Args:
     def __init__(self, log=None, all=False):
         self.log = log
         self.all = all
+
+
+def test_align旧格式正文分数不算候选():
+    lines = ["        INFO- ----- 命中目标 0.750毫秒"]
+    assert render_shots.align_rows([{"得分": "0.750"}], lines) == [None]
+
+
+def test_align旧格式真正分数槽优先且正文同数字不算候选():
+    lines = ["        INFO- 0.100 命中 0.321 附近"]
+    assert render_shots.align_rows([{"得分": "0.100"}], lines) == [0]
+    assert render_shots.align_rows([{"得分": "0.321"}], lines) == [None]

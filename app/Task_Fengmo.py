@@ -1,4 +1,5 @@
 from datetime import datetime, time
+from libs.Log_Lib import log_info
 from libs.Task_Lib import check_lasttime, run_accounts_task, ready_daily
 from libs.Step_Lib import ensure_window, itface_daily, press_esc
 from libs.Device_Lib import wait_and_dismiss
@@ -22,7 +23,7 @@ def Task_Fengmo(Hwnd, Account):
     :param Hwnd:    窗口句柄
     :param Account: 账号
     """
-    print("        INFO- ----- 前往逢魔界面")
+    log_info("前往逢魔界面")
     itface_daily(Hwnd)
     Range = find_and_click_window(Hwnd, "./pic/fengmo/逢魔图标.png", 0.05, "点击逢魔图标", "未检测到逢魔图标")
     Range = find_and_click_window(Hwnd, "./pic/courtyard/前往.png", 0.05, "点击前往", "未检测到前往图标")
@@ -40,21 +41,21 @@ def meirifengmo(Hwnd):
     for i in range(3):
         Find, Matchs = find_match_in_window(Hwnd, "./pic/fengmo/定位.png", 0.06, 0)
         if Find:
-            print("        INFO-", Matchs, "已进入逢魔地图界面")
+            log_info("已进入逢魔地图界面", score=Matchs)
             break
         else:
-            print("        INFO-", Matchs, "未进入逢魔地图界面 等待10s")
+            log_info("未进入逢魔地图界面 等待10s", score=Matchs)
             wait_and_dismiss(10)
 
     # 点四下逢魔
     while True:
         Range, Matchs = find_match_in_window(Hwnd, "./pic/fengmo/逢魔次数.png", 0.03, 0)
         if Range:
-            print("        INFO-", Matchs, "还有逢魔次数")
+            log_info("还有逢魔次数", score=Matchs)
             find_and_click_window(Hwnd, "./pic/fengmo/现世逢魔.png", 0.07, "点击现世逢魔", "未检测到现世逢魔图标")
             wait_and_dismiss(2.5)
         else:
-            print("        INFO-", Matchs, "逢魔次数耗尽")
+            log_info("逢魔次数耗尽", score=Matchs)
             break
 
     # 领取逢魔奖励
@@ -63,20 +64,20 @@ def meirifengmo(Hwnd):
         if flag:
             Range, Matchs = find_match_in_window(Hwnd, "./pic/common/获得奖励.png", 0.05, 0)
             if Range:
-                print("        INFO-", Matchs, "逢魔奖励领取成功")
+                log_info("逢魔奖励领取成功", score=Matchs)
                 wait_and_dismiss(2)
                 press_esc(Hwnd)
                 break
             else:
-                print("        INFO-", Matchs, "逢魔奖励领取失败")
+                log_info("逢魔奖励领取失败", score=Matchs)
         else:
             for j in range(10):
                 Range, Matchs = find_match_in_window(Hwnd, "./pic/fengmo/逢魔奖励已领取.png", 0.05, 0)
                 if Range:
-                    print("        INFO-", Matchs, "逢魔奖励已经被领取")
+                    log_info("逢魔奖励已经被领取", score=Matchs)
                     break
                 else:
-                    print("        INFO-", Matchs, "逢魔奖励未正确领取")
+                    log_info("逢魔奖励未正确领取", score=Matchs)
                     wait_and_dismiss(0.5)
             break
 
@@ -126,11 +127,11 @@ def fengmoboss(Hwnd):
                 wait_and_dismiss(3)
                 Range, Matchs = find_match_in_window(Hwnd, "./pic/fengmo/阵容预设.png", 0.05, 0)
                 if Range:
-                    print("        INFO-", Matchs, "已经进入备战场景")
+                    log_info("已经进入备战场景", score=Matchs)
                     found_battle_scene = True
                     return 1
                 else:
-                    print("        INFO-", Matchs, "未进入备战场景")
+                    log_info("未进入备战场景", score=Matchs)
                     press_esc(Hwnd)
                     wait_and_dismiss(0.5)
                     p = 0

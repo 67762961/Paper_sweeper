@@ -10,6 +10,7 @@ from libs.Task_Lib import (
     jiejie_yield_cap,
     jiejie_card_type,
 )
+from libs.Log_Lib import log_info, log_step, log_wait
 from libs.Step_Lib import ensure_window, itface_host, itface_guild, press_esc
 from libs.Device_Lib import wait_and_dismiss, jiejie_read_yield
 from libs.Basic_Lib import (
@@ -87,73 +88,67 @@ def Jiejieyangcheng(current_state, Hwnd, Account=None):
     # 让子函数各读一遍不仅浪费，还会在用户中途改配置时前后不一致。
     settings = load_jiejie_settings(Account)
     for warning in settings["warnings"]:
-        print("        INFO- ----- 结界养成配置", warning)
+        log_info(f"结界养成配置 {warning}")
     card_order = jiejie_card_order(settings["card"])
     priority_cards = jiejie_priority_cards(settings["priority"])
-    print(
-        "        INFO- ----- 结界卡放置顺序",
-        " → ".join(card_order),
-    )
-    print(
-        "        INFO- ----- 寄养优先级",
-        " → ".join(name for name, _ in priority_cards),
-    )
+    log_info("结界卡放置顺序 " + "→".join(card_order))
+    log_info("寄养 " + "→".join(name for name, _ in priority_cards))
 
     # 重置结束标记
     Finish = 0
-    print("        STEP- vvvvv 从{First_state}开始".format(First_state=current_state))
+    log_step("从{First_state}开始".format(First_state=current_state))
     for step in range(30):
         match current_state:
             case "庭院界面":
                 # 先进入阴阳寮界面
-                print("        INFO- ----- 尝试前往寮界面")
+                log_info("尝试前往寮界面")
                 itface_guild(Hwnd)
                 for Wait in range(3):
                     Find, Matchs = find_match_in_window(Hwnd, "./pic/guild/结界.png", 0.05, 0)
                     if Find:
-                        print("        INFO-", Matchs, "检测到结界入口 已经进入寮界面")
-                        print("        STEP- vvvvv 跳转寮界面")
+                        log_info("检测到结界入口 已经进入寮界面", score=Matchs)
+                        log_step("跳转寮界面")
                         current_state = "寮界面"
                         break
                     else:
-                        print("        INFO-", Matchs, "未检测到结界入口")
-                        print("        WAIT- wwwww 等待进入寮界面 已等待 {waittime} 秒".format(waittime=Wait))
+                        log_info("未检测到结界入口", score=Matchs)
+                        log_wait("等待进入寮界面 已等待 {waittime} 秒".format(waittime=Wait))
                         wait_and_dismiss(1)
                 if not Find:
                     Find = find_and_click_window(Hwnd, "./pic/guild/关闭弹窗.png", 0.05, "点击关闭弹窗", "未检测到弹窗")
                     if Find:
                         wait_and_dismiss(1)
-                        print("        STEP- vvvvv 跳转寮界面")
+                        log_step("跳转寮界面")
                         current_state = "寮界面"
                     else:
-                        print("        STEP- vvvvv 跳转异常退出界面")
+                        log_step("跳转异常退出界面")
                         current_state = "异常退出"
 
             case "寮界面":
                 for i in range(5):
                     Find, Matchs = find_match_in_window(Hwnd, "./pic/guild/结界.png", 0.05, 0)
                     if Find:
-                        print("        INFO-", Matchs, "检测到结界入口")
+                        log_info("检测到结界入口", score=Matchs)
                         Work_Salary(Hwnd)
                         Find = find_and_click_window(Hwnd, "./pic/guild/结界.png", 0.05, "点击进入结界", "未检测到结界图标")
                         if Find:
-                            print("        STEP- vvvvv 跳转结界界面")
+                            log_step("跳转结界界面")
                             wait_and_dismiss(3)
                             current_state = "结界界面"
                             break
                         else:
-                            print("        STEP- vvvvv 跳转异常退出界面")
+                            log_step("跳转异常退出界面")
                             current_state = "异常退出"
                             break
                     else:
                         Find = find_and_click_window(Hwnd, "./pic/guild/关闭弹窗.png", 0.05, "点击关闭弹窗", "未检测到弹窗")
                         if Find:
                             wait_and_dismiss(1)
-                            print("        STEP- vvvvv 跳转寮界面")
+                            log_step("跳转寮界面")
                             current_state = "寮界面"
                             break
                         else:
-                            print("        STEP- vvvvv 跳转异常退出界面")
+                            log_step("跳转异常退出界面")
                             current_state = "异常退出"
                             break
 
@@ -182,17 +177,17 @@ def Jiejieyangcheng(current_state, Hwnd, Account=None):
                     # 新增结界卡运行判据 防止一直不填结界卡
                     Range, Matchs = find_match_in_window(Hwnd, "./pic/guild/结界卡运行中.png", 0.05, 0)
                     if Range:
-                        print("        INFO-", Matchs, "结界卡依旧生效")
+                        log_info("结界卡依旧生效", score=Matchs)
                     else:
-                        print("        INFO-", Matchs, "结界卡似乎已耗尽")
+                        log_info("结界卡似乎已耗尽", score=Matchs)
                         flag_Jiejieka = Jiejieka(Hwnd, card_order)
 
                 Finish = flag_yucheng and flag_Jiejieka
                 if Finish:
-                    print("        STEP- vvvvv 跳转结束")
+                    log_step("跳转结束")
                     current_state = "结束"
                 else:
-                    print("        STEP- vvvvv 跳转异常退出界面")
+                    log_step("跳转异常退出界面")
                     current_state = "异常退出"
 
             case "结束":
@@ -226,14 +221,14 @@ def Work_Salary(Hwnd):
         if find_and_click_window(Hwnd, "./pic/guild/领取.png", 0.05, "领取工资", "领取工资异常"):
             Find, Matchs = find_match_in_window(Hwnd, "./pic/common/获得奖励.png", 0.05, 0)
             if Find:
-                print("        INFO-", Matchs, "领取体力工资成功")
+                log_info("领取体力工资成功", score=Matchs)
                 press_esc(Hwnd)
                 wait_and_dismiss(1)
 
     if find_and_click_window(Hwnd, "./pic/guild/体力工资.png", 0.05, "领取体力工资", "未检测到体力工资"):
         Find, Matchs = find_match_in_window(Hwnd, "./pic/common/获得奖励.png", 0.05, 0)
         if Find:
-            print("        INFO-", Matchs, "领取体力工资成功")
+            log_info("领取体力工资成功", score=Matchs)
             press_esc(Hwnd)
             wait_and_dismiss(1)
 
@@ -247,12 +242,12 @@ def Jiyangjiangli(Hwnd):
             break
         Find, Matchs = find_match_in_window(Hwnd, "./pic/common/获得奖励.png", 0.05, 0)
         if Find:
-            print("        INFO-", Matchs, "寄养奖励领取成功")
+            log_info("寄养奖励领取成功", score=Matchs)
             wait_and_dismiss(1)
             press_esc(Hwnd)
             wait_and_dismiss(1)
         else:
-            print("        INFO-", Matchs, "寄养奖励领取失败")
+            log_info("寄养奖励领取失败", score=Matchs)
 
 
 def Tilishihe(Hwnd):
@@ -266,14 +261,14 @@ def Tilishihe(Hwnd):
         wait_and_dismiss(1)
         Find, Matchs = find_match_in_window(Hwnd, "./pic/common/获得奖励.png", 0.05, 0)
         if Find:
-            print("        INFO-", Matchs, "体力食盒领取成功")
+            log_info("体力食盒领取成功", score=Matchs)
             press_esc(Hwnd)
             wait_and_dismiss(1)
             press_esc(Hwnd)
             wait_and_dismiss(1)
             return 1
         else:
-            print("        INFO-", Matchs, "体力食盒领取失败")
+            log_info("体力食盒领取失败", score=Matchs)
             press_esc(Hwnd)
             wait_and_dismiss(1)
             return 0
@@ -285,10 +280,10 @@ def Jinyanjiuhu(Hwnd):
         if Range:
             press_esc(Hwnd)
             wait_and_dismiss(1)
-            print("        INFO-", Matchs, "经验酒壶提取上限")
+            log_info("经验酒壶提取上限", score=Matchs)
             return 0
         else:
-            print("        INFO-", Matchs, "经验酒壶提取未到上限")
+            log_info("经验酒壶提取未到上限", score=Matchs)
             find_and_click_window(Hwnd, "./pic/guild/确定.png", 0.05, "育成有满级式神 强行提取", "经验酒壶提取成功")
             return 1
 
@@ -316,9 +311,9 @@ def Jiejiekajiangli(Hwnd):
             wait_and_dismiss(0.5)
             Find, Matchs = find_match_in_window(Hwnd, "./pic/common/获得奖励.png", 0.05, 0)
             if Find:
-                print("        INFO-", Matchs, "结界卡奖励领取成功")
+                log_info("结界卡奖励领取成功", score=Matchs)
             else:
-                print("        INFO-", Matchs, "结界卡奖励领取失败")
+                log_info("结界卡奖励领取失败", score=Matchs)
             return 0
         else:
             find_and_click_window(Hwnd, "./pic/guild/结界卡运行中.png", 0.05, "检测到结界卡依旧运行 点击领取", "未检测到结界卡依旧运行")
@@ -339,7 +334,7 @@ def Jiejieka(Hwnd, card_order=("太鼓", "斗鱼")):
         if Find:
             break
         else:
-            print("        WAIT- wwwww 等待进入结界卡界面 已等待 {waittime} 秒".format(waittime=Wait + 1))
+            log_wait("等待进入结界卡界面 已等待 {waittime} 秒".format(waittime=Wait + 1))
             wait_and_dismiss(1)
 
     wait_and_dismiss(1)
@@ -347,12 +342,12 @@ def Jiejieka(Hwnd, card_order=("太鼓", "斗鱼")):
     for i in range(1):
         Find, Matchs = find_match_in_window(Hwnd, "./pic/guild/结界卡槽.png", 0.05, 0)
         if not Find:
-            print("        INFO-", Matchs, "结界卡未耗尽")
+            log_info("结界卡未耗尽", score=Matchs)
             press_esc(Hwnd)
             wait_and_dismiss(0.5)
             return 1
         else:
-            print("        INFO-", Matchs, "结界卡已经耗尽")
+            log_info("结界卡已经耗尽", score=Matchs)
 
             # 按配置的顺序逐张尝试：前一张没库存就换下一张，
             # 顺序由 Task_Lib.jiejie_card_order 决定，这里不再写死太鼓在前。
@@ -362,7 +357,7 @@ def Jiejieka(Hwnd, card_order=("太鼓", "斗鱼")):
                 if not find_and_click_window(Hwnd, "./pic/guild/结界卡列表.png", 0.05, "打开结界卡列表", "打开结界卡列表异常"):
                     break
                 if not find_and_click_window(Hwnd, JIEJIE_CARD_LIST_PICS[card], 0.05, "点击" + card + "列表", "点击" + card + "列表异常"):
-                    print("        INFO- ----- 未找到" + card + "页签 尝试下一张")
+                    log_info("未找到" + card + "页签 尝试下一张")
                     continue
                 # 星级降序只需点一次：切家族不会重置排序（已确认真机行为），
                 # 而重复点击是切换型按钮，第二次会把降序翻回升序拿到低星卡。
@@ -371,26 +366,26 @@ def Jiejieka(Hwnd, card_order=("太鼓", "斗鱼")):
                         break
                     sorted_once = True
                 if not find_and_click_window(Hwnd, "./pic/guild/首张结界卡.png", 0.05, "点击首张结界卡", "点击首张结界卡异常"):
-                    print("        INFO- ----- 没有可用的" + card + "结界卡 尝试下一张")
+                    log_info("没有可用的" + card + "结界卡 尝试下一张")
                     continue
                 placed = 1
                 break
 
             if not placed:
-                print("        INFO- ----- 配置的结界卡都没有库存 放弃放置")
+                log_info("配置的结界卡都没有库存 放弃放置")
                 return 0
 
             if not find_and_click_window(Hwnd, "./pic/guild/激活.png", 0.05, "点击激活", "点击激活异常"):
                 return 0
             Range, Matchs = find_match_in_window(Hwnd, "./pic/guild/邀请.png", 0.05, 0)
             if Range:
-                print("        INFO-", Matchs, "结界卡激活成功")
+                log_info("结界卡激活成功", score=Matchs)
                 wait_and_dismiss(1)
                 press_esc(Hwnd)
                 wait_and_dismiss(0.5)
                 return 1
             else:
-                print("        INFO-", Matchs, "结界卡激活失败")
+                log_info("结界卡激活失败", score=Matchs)
                 return 0
 
 
@@ -406,24 +401,24 @@ def Yucheng(current_state, Hwnd, priority_cards=None):
         priority_cards = jiejie_priority_cards(None)
     wait_and_dismiss(1)
     # 进入结界育成
-    print("        STEP- vvvvv 从{First_state}开始育成任务".format(First_state=current_state))
+    log_step("从{First_state}开始育成任务".format(First_state=current_state))
     for step in range(30):
         match current_state:
             case "结界界面":
                 for Wait in range(10):
                     Range, Matchs = find_match_in_window(Hwnd, "./pic/guild/式神育成.png", 0.05, 0)
                     if Range:
-                        print("        INFO-", Matchs, "检测到结界育成界面")
+                        log_info("检测到结界育成界面", score=Matchs)
                         move_to_range(Hwnd, Range)
                         click(Hwnd, Range, 1)
-                        print("        STEP- vvvvv 跳转育成界面")
+                        log_step("跳转育成界面")
                         current_state = "育成界面"
                         break
                     else:
-                        print("        WAIT- wwwww 等待育成界面检测 已等待 {waittime} 秒".format(waittime=Wait + 1))
+                        log_wait("等待育成界面检测 已等待 {waittime} 秒".format(waittime=Wait + 1))
                         wait_and_dismiss(1)
                 if not Range:
-                    print("        STEP- vvvvv 跳转异常退出界面")
+                    log_step("跳转异常退出界面")
                     wait_and_dismiss(1)
                     return 0
 
@@ -447,18 +442,18 @@ def Yucheng(current_state, Hwnd, priority_cards=None):
                         wait_and_dismiss(0.5)
                         Range, Matchs = find_match_in_window(Hwnd, "./pic/guild/奉为达摩.png", 0.07, 0)
                         if Range:
-                            print("        INFO-", Matchs, "放上去一个奉为达摩")
+                            log_info("放上去一个奉为达摩", score=Matchs)
                             move_to_range(Hwnd, Range)
                             click(Hwnd, Range, 1)
                             break
                         else:
-                            print("        INFO-", Matchs, "未找到奉为达摩")
+                            log_info("未找到奉为达摩", score=Matchs)
                             Range, Matchs = find_match_in_window(Hwnd, "./pic/guild/育成列表框.png", 0.05, 0)
-                            print("        INFO-", Matchs, "进入翻页区域")
+                            log_info("进入翻页区域", score=Matchs)
                             move_to_range(Hwnd, Range)
                             scroll_wheel(Hwnd, -3)
                 else:
-                    print("        STEP- vvvvv 跳转寄养任务")
+                    log_step("跳转寄养任务")
                     current_state = "寄养任务"
 
             case "寄养任务":
@@ -469,17 +464,17 @@ def Yucheng(current_state, Hwnd, priority_cards=None):
                     Finish = Jiyang("寄养列表", Hwnd, priority_cards)
 
                     if Finish:
-                        print("        STEP- vvvvv 结束育成")
+                        log_step("结束育成")
                         wait_and_dismiss(1)
                         press_esc(Hwnd)
                         wait_and_dismiss(1)
                         return 1
                     else:
-                        print("        STEP- vvvvv 跳转异常退出界面")
+                        log_step("跳转异常退出界面")
                         wait_and_dismiss(1)
                         return 0
                 else:
-                    print("        STEP- vvvvv 结束育成")
+                    log_step("结束育成")
                     wait_and_dismiss(1)
                     press_esc(Hwnd)
                     wait_and_dismiss(1)
@@ -743,13 +738,13 @@ def Jiyang_scan_list(Hwnd, priority_cards):
                 Now = Jiyang_row_type(screenshot_window(Hwnd), row, priority_cards)
                 if Now != card_name:
                     if Redone < JIEJIE_RECHECK_TRIES:
-                        print("        INFO- ----- 第 {n} 屏 {old} 复核成 {new}，这一屏重新识别".format(
+                        log_info("第{n}屏 {old}→{new} 重新识别".format(
                             n=screen + 1, old=card_name, new=Now or "认不出"))
                         Redo = True
                         break
                     # 复核次数用完还不一致：按复核到的类型继续，
                     # 总比把这张卡整行丢掉强。认不出卡就跳过这一行。
-                    print("        INFO- ----- 第 {n} 屏 {old} 复核成 {new}，按复核结果记".format(
+                    log_info("第{n}屏 {old}→{new} 按复核结果记".format(
                         n=screen + 1, old=card_name, new=Now or "认不出"))
                     if Now is None:
                         continue
@@ -765,7 +760,7 @@ def Jiyang_scan_list(Hwnd, priority_cards):
 
                 Value = Jiyang_read_panel(Hwnd)
                 if Value is None:
-                    print("        INFO- ----- 第 {n} 屏 {name} 收益读不出，跳过".format(
+                    log_info("第 {n} 屏 {name} 收益读不出，跳过".format(
                         n=screen + 1, name=card_name))
                     continue
 
@@ -781,16 +776,16 @@ def Jiyang_scan_list(Hwnd, priority_cards):
                 # 只跟同类型比：勾玉与体力单位不同，混在一起看没有意义。
                 Top = Jiyang_type_best(Best, card_name)
                 if Top is None:
-                    print("        INFO- ----- 第 {n} 屏 {name} 收益 {v}".format(
+                    log_info("第 {n} 屏 {name} 收益 {v}".format(
                         n=screen + 1, name=card_name, v=Value))
                 else:
-                    print("        INFO- ----- 第 {n} 屏 {name} 收益 {v} 目前最高{top}".format(
+                    log_info("第{n}屏 {name} 收益 {v} 最高{top}".format(
                         n=screen + 1, name=card_name, v=Value, top=Top["value"]))
 
                 if Jiyang_at_cap(Best, card_name):
                     # 首选档位封顶会紧接着报一次「收工」，这里就不重复报了
                     if not Jiyang_top_capped(Best, priority_cards):
-                        print("        INFO- ----- {name} 已达封顶 {v}，本档剩余行跳过".format(
+                        log_info("{name} 已达封顶 {v}，本档剩余行跳过".format(
                             name=card_name, v=Value))
 
             if not Redo:
@@ -806,7 +801,7 @@ def Jiyang_scan_list(Hwnd, priority_cards):
         # （虽然那些行按优先级也赢不了，但少一次误判的余地）。
         if Jiyang_top_capped(Best, priority_cards):
             First = priority_cards[0][0]
-            print("        INFO- ----- {name} 已到封顶 {v}，首选档位拿满，收工".format(
+            log_info("{name} 已封顶 {v}，首选档位拿满，收工".format(
                 name=First, v=Best[First]["value"]))
             break
 
@@ -815,7 +810,7 @@ def Jiyang_scan_list(Hwnd, priority_cards):
         # 列表不满一屏时首页就露出空白格，若先判到底，第一屏的卡会被跳过。
         End_hit = match_models_in_image(Img, [("末尾", "./pic/guild/寄养列表末尾.png")], 0.001)
         if End_hit:
-            print("        INFO-", End_hit[0][2], "已经到寄养列表末尾")
+            log_info("已经到寄养列表末尾", score=End_hit[0][2])
             break
 
         # 滚动前要保证鼠标落在列表上：pyautogui.scroll 是发给鼠标位置的，
@@ -846,12 +841,12 @@ def Jiyang_scan_list(Hwnd, priority_cards):
     # 扫完之后紧接着报一次最终选择，紧跟在「已经到寄养列表末尾」下面，
     # 这样日志一眼就能看到「扫到头了，最后选的是哪张、值多少」。
     if Selected["value"] is None:
-        print("        INFO- ----- 扫完 当前选中 {name} 收益读不出".format(name=Selected["name"]))
+        log_info("扫完 当前选中 {name} 收益读不出".format(name=Selected["name"]))
     else:
-        print("        INFO- ----- 扫完 当前选中 {name} 收益 {v}".format(
+        log_info("扫完 当前选中 {name} 收益 {v}".format(
             name=Selected["name"], v=Selected["value"]))
     if Fell_back:
-        print("        INFO- ----- {name} 一个数字都没读出 回退成第一个命中".format(name=Selected["name"]))
+        log_info("{name} 一个数字都没读出 回退成第一个命中".format(name=Selected["name"]))
 
     # 扫完停在底部，回滚要向上滚「总次数 - 目标那一屏的次数」次。
     # 这里算好存进去，免得 Jiyang_goto 还要知道扫描总共滚了多少。
@@ -911,10 +906,10 @@ def Jiyang_goto(Hwnd, Target, priority_cards=None):
         if Value is None:
             continue
         if Target["value"] is None or Value == Target["value"]:
-            print("        INFO- ----- 回滚复核通过 收益 {v}".format(v=Value))
+            log_info("回滚复核通过 收益 {v}".format(v=Value))
             return True
 
-    print("        INFO- ----- 回滚复核未通过")
+    log_info("回滚复核未通过")
     return False
 
 
@@ -940,7 +935,7 @@ def Jiyang_refresh(Hwnd):
 
 
 def Jiyang(current_state, Hwnd, priority_cards):
-    print("        STEP- vvvvv 从{First_state}开始寄养任务".format(First_state=current_state))
+    log_step("从{First_state}开始寄养任务".format(First_state=current_state))
     for step in range(30):
         wait_and_dismiss(1)
         match current_state:
@@ -948,24 +943,24 @@ def Jiyang(current_state, Hwnd, priority_cards):
                 for Wait in range(10):
                     Find = find_and_click_window(Hwnd, "./pic/guild/式神育成.png", 0.05, "检测到进入结界育成界面", "未检测到进入结界育成界面")
                     if Find:
-                        print("        STEP- vvvvv 跳转育成界面")
+                        log_step("跳转育成界面")
                         current_state = "育成界面"
                         break
                     else:
-                        print("        WAIT- wwwww 等待育成界面检测 已等待 {waittime} 秒".format(waittime=Wait + 1))
+                        log_wait("等待育成界面检测 已等待 {waittime} 秒".format(waittime=Wait + 1))
                         wait_and_dismiss(1)
                 if not Find:
-                    print("        STEP- vvvvv 跳转异常退出界面")
+                    log_step("跳转异常退出界面")
                     wait_and_dismiss(1)
                     return 0
 
             case "育成界面":
                 Find = find_and_click_window(Hwnd, "./pic/guild/寄养入口.png", 0.05, "检测到寄养空位", "已经有寄养")
                 if Find:
-                    print("        STEP- vvvvv 跳转寄养列表")
+                    log_step("跳转寄养列表")
                     current_state = "寄养列表"
                 else:
-                    print("        STEP- vvvvv 寄养任务完成")
+                    log_step("寄养任务完成")
                     return 1
 
             case "寄养列表":
@@ -975,7 +970,7 @@ def Jiyang(current_state, Hwnd, priority_cards):
                 # 少点两次，也就少一次「刷新导致列表内容变化、扫描位置对不上」的机会。
                 Selected = Jiyang_scan_list(Hwnd, priority_cards)
                 if Selected is None:
-                    print("        INFO- ----- 四个优先级都没有可用结界卡")
+                    log_info("四个优先级都没有可用结界卡")
                     return 0
 
                 # 回滚到选中那一行并进入。回滚后必须复核类型与数字，
@@ -984,29 +979,29 @@ def Jiyang(current_state, Hwnd, priority_cards):
                     # 复核失败说明列表在扫描期间被改动过，而扫描已经停在底部。
                     # 直接重扫等于从半中间开始，所以先点「跨区」→「好友」：
                     # 既刷新内容，也把列表带回顶部，重扫才有意义。
-                    print("        INFO- ----- 回滚复核失败，刷新列表后重扫一次")
+                    log_info("回滚复核失败，刷新列表后重扫一次")
                     if not Jiyang_refresh(Hwnd):
-                        print("        INFO- ----- 刷新列表失败，放弃本次寄养")
+                        log_info("刷新列表失败，放弃本次寄养")
                         return 0
                     Selected = Jiyang_scan_list(Hwnd, priority_cards)
                     if Selected is None:
-                        print("        INFO- ----- 重扫后仍没有可用结界卡")
+                        log_info("重扫后仍没有可用结界卡")
                         return 0
                     if not Jiyang_goto(Hwnd, Selected, priority_cards):
-                        print("        INFO- ----- 重扫后仍无法定位，放弃本次寄养")
+                        log_info("重扫后仍无法定位，放弃本次寄养")
                         return 0
 
-                print(
-                    "        INFO- ----- 选中 {name} 收益 {value}".format(
+                log_info(
+                    "选中 {name} 收益 {value}".format(
                         name=Selected["name"], value=Selected["value"]
                     )
                 )
                 if find_and_click_window(Hwnd, "./pic/guild/进入结界.png", 0.05, "点击进入结界", "点击进入结界异常"):
                     wait_and_dismiss(2)
-                    print("        STEP- vvvvv 跳转寄养结界")
+                    log_step("跳转寄养结界")
                     current_state = "寄养结界"
                 else:
-                    print("        STEP- vvvvv 跳转异常退出界面")
+                    log_step("跳转异常退出界面")
                     wait_and_dismiss(1)
                     return 0
 
@@ -1027,7 +1022,7 @@ def Jiyang(current_state, Hwnd, priority_cards):
                     for j in range(10):
                         if not find_and_click_window(Hwnd, "./pic/guild/奉为达摩.png", 0.07, "放上去一个奉为达摩", "未检测到达摩素材"):
                             Range, Matchs = find_match_in_window(Hwnd, "./pic/guild/育成列表框.png", 0.05, 0)
-                            print("        INFO-", Matchs, "进入翻页区域")
+                            log_info("进入翻页区域", score=Matchs)
                             move_to_range(Hwnd, Range)
                             scroll_wheel(Hwnd, -3)
                         else:

@@ -9,6 +9,7 @@ import paths
 from PyQt6.QtCore import QObject, pyqtSignal
 # 中断相关的 request_stop / reset_stop / stop_requested 在此重新导出，
 # 供 GUI 层只依赖 app.main 而不必直接 import libs 各层
+from libs.Log_Lib import log_info, log_main, log_quit, log_skip, log_task
 from libs.Step_Lib import ensure_window
 from libs.Basic_Lib import (
     TaskStopped,
@@ -303,7 +304,7 @@ def set_task_switch(task_key, enabled):
         write_config(GUI_STATE_PATH, config_data)
         return True
     except Exception as error:
-        print("TASK- ----- 保存任务开关失败:", error)
+        log_task(f"保存任务开关失败: {error}", level=0)
         return False
 
 
@@ -368,33 +369,35 @@ def Full_operation(console_signal=None):
     """
     result = {"stopped": False, "executed": 0, "skipped": 0}
     with _log_stream(console_signal, "console_output"):
-        print("        ")
-        print("MAIN- ===== 完整运行流程开始 ================================================================")
+        log_main("完整运行流程开始", level=0)
         switches = read_task_switches()
         try:
             for task in TASK_REGISTRY:
                 # 任务之间也检查一次：上一步收尾后用户可能已按下中断
                 check_stop()
                 if not switches.get(task.key, True):
-                    print("SKIP- ----- 任务", task.title, "已在左侧关闭 跳过")
+                    log_skip(f"任务 {task.title} 已在左侧关闭 跳过", level=0)
                     result["skipped"] += 1
                     continue
                 task.entry()
                 result["executed"] += 1
         except TaskStopped:
             result["stopped"] = True
-            print("QUIT- ----- 收到中断指令 已停止当前任务 回到待机")
+            log_quit("收到中断指令 已停止当前任务 回到待机", level=0)
 
         if result["skipped"]:
             if result["executed"] == 0 and not result["stopped"]:
-                print("SKIP- ----- 所有任务均已在左侧关闭 本次完整运行没有执行任何任务")
+                log_skip("所有任务均已在左侧关闭 本次完整运行没有执行任何任务", level=0)
             elif not result["stopped"]:
-                print(f"INFO- ----- 本次完整运行跳过 {result['skipped']} 项已关闭任务 实际执行 {result['executed']} 项")
-        print("        ")
+                log_info(
+                    f"跳过 {result['skipped']} 项已关闭任务 "
+                    f"实际执行 {result['executed']} 项",
+                    level=0,
+                )
         if result["stopped"]:
-            print(f"MAIN- ===== 完整运行被中断 已完成 {result['executed']} 项 ========================================")
+            log_main(f"完整运行被中断 已完成 {result['executed']} 项", level=0)
         else:
-            print("MAIN- ===== 完整运行流程结束 ================================================================")
+            log_main("完整运行流程结束", level=0)
     return result
 
 
@@ -402,22 +405,20 @@ def Single_operation(task_key, console_signal=None):
     """单任务运行：只执行 TASK_REGISTRY 中指定的一个任务，冷却与时间窗照常生效"""
     task = get_task(task_key)
     if task is None:
-        print("TASK- ----- 未登记的任务", task_key, "已忽略")
+        log_task(f"未登记的任务 {task_key} 已忽略", level=0)
         return {"key": task_key, "ok": False, "reason": "unknown_task", "stopped": False}
 
     stopped = False
     with _log_stream(console_signal, f"single_{task.key}"):
-        print("        ")
-        print(f"MAIN- ===== 单任务运行开始：{task.title} ================================================")
+        log_main(f"单任务运行开始：{task.title}", level=0)
         try:
             task.entry()
         except TaskStopped:
             stopped = True
-            print("QUIT- ----- 收到中断指令 已停止当前任务 回到待机")
-        print("        ")
+            log_quit("收到中断指令 已停止当前任务 回到待机", level=0)
         if stopped:
-            print(f"MAIN- ===== 单任务运行被中断：{task.title} ================================================")
+            log_main(f"单任务运行被中断：{task.title}", level=0)
         else:
-            print(f"MAIN- ===== 单任务运行结束：{task.title} ================================================")
+            log_main(f"单任务运行结束：{task.title}", level=0)
 
     return {"key": task.key, "ok": not stopped, "reason": None, "stopped": stopped}

@@ -1,6 +1,6 @@
 """任务编排层（L4）：账号任务/共享任务编排、冷却时间窗、结界设置规则。
 
-依赖 libs.Basic_Lib；不依赖界面步骤层。
+依赖 libs.Basic_Lib 与 libs.Log_Lib；不依赖界面步骤层。
 """
 
 from datetime import datetime, timedelta
@@ -9,6 +9,16 @@ import paths
 import ruamel.yaml
 from ruamel.yaml.comments import CommentedMap
 from libs.Basic_Lib import _backup_corrupt_config, check_stop, read_config, write_config
+from libs.Log_Lib import (
+    log_acct,
+    log_context,
+    log_eror,
+    log_info,
+    log_skip,
+    log_task,
+    log_time,
+    log_wait,
+)
 
 
 def _ensure_lasttime_account(config, account):
@@ -27,9 +37,9 @@ def _save_lasttime_config(yaml, config, file_path):
     try:
         with open(file_path, "w", encoding="utf-8") as f:
             yaml.dump(config, f)
-        print("配置已更新并保存")
+        log_info("配置已更新并保存", level=0)
     except Exception as e:
-        print("保存配置失败: ", e)
+        log_eror(f"保存配置失败: {e}", level=0)
 
 
 def _new_lasttime_yaml():
@@ -43,13 +53,13 @@ def _new_lasttime_yaml():
 def _reset_corrupt_lasttime(file_path, error):
     """备份损坏文件后返回空配置"""
     backup_path = _backup_corrupt_config(file_path)
-    print("        WAIT- ----- 配置文件格式错误，将重置为初始值")
+    log_wait("配置文件格式错误，将重置为初始值", level=0)
     if backup_path:
-        print("        WAIT- ----- 原文件已备份:", backup_path)
+        log_wait(f"原文件已备份: {backup_path}", level=0)
     else:
-        print("        WAIT- ----- 备份失败，原文件内容将丢失")
+        log_wait("备份失败，原文件内容将丢失", level=0)
     reason = str(error).splitlines()[0] if str(error) else type(error).__name__
-    print("        WAIT- ----- 原因:", reason)
+    log_wait(f"原因: {reason}", level=0)
     return CommentedMap()
 
 
@@ -72,7 +82,7 @@ def _load_lasttime_config(file_path):
         config = yaml.load(content)
     except ruamel.yaml.YAMLError as error:
         reason = str(error).splitlines()[0] if str(error) else type(error).__name__
-        print("        WAIT- ----- 读取配置文件失败:", reason)
+        log_wait(f"读取配置文件失败: {reason}", level=0)
         return yaml, _reset_corrupt_lasttime(file_path, error)
 
     if config is None:
@@ -103,14 +113,14 @@ def check_lasttime(account, times_name):
     if config_dir and not os.path.exists(config_dir):
         try:
             os.makedirs(config_dir, exist_ok=True)
-            print("创建配置目录: ", config_dir)
+            log_info(f"创建配置目录: {config_dir}", level=0)
         except OSError as e:
-            print("无法创建目录 ", config_dir, ":", e)
+            log_eror(f"无法创建目录 {config_dir}: {e}", level=0)
             return datetime(2000, 1, 1, 0, 0)
 
     # 文件不存在时沿用原提示；实际落盘统一在下面初始化账号后完成
     if not os.path.exists(file_path):
-        print("配置文件不存在 创建新文件: ", file_path)
+        log_info(f"配置文件不存在 创建新文件: {file_path}", level=0)
     yaml, config = _load_lasttime_config(file_path)
 
     # 旧标量账号节点包成当前任务的时间映射，并在本次调用中立即持久化
@@ -129,18 +139,20 @@ def check_lasttime(account, times_name):
         try:
             Times_need = datetime.fromisoformat(Times_need_str)
         except (ValueError, TypeError):
-            print(f"时间格式错误: {Times_need_str}，将使用默认时间")
+            log_info(f"时间格式错误: {Times_need_str}，将使用默认时间", level=0)
             Times_need = None
     else:
         Times_need = None
 
     if Times_need is not None:
-        print("        TIME- ----- ", Times_need.strftime("%Y-%m-%d %H:%M:%S"))
+        with log_context(task=times_name, account=account):
+            log_time(Times_need.strftime("%Y-%m-%d %H:%M:%S"))
         if migrated:
             _save_lasttime_config(yaml, config, file_path)
         return Times_need
     else:
-        print("        TIME- ----- 没有记录上次时间 已重置初始化值")
+        with log_context(task=times_name, account=account):
+            log_time("没有记录上次时间 已重置初始化值")
         Initial_time = datetime(2000, 1, 1, 0, 0)
         account_node[times_name] = Initial_time.isoformat()
         _save_lasttime_config(yaml, config, file_path)
@@ -408,14 +420,14 @@ def skip_text(name, ready):
     :param ready: 准入判断函数（ready_daily / ready_weekly / ready_after 的产物）
     """
     if ready is ready_daily:
-        return "        SKIP- ----- 今日已完成" + name + "任务 跳过"
+        return "今日已完成" + name + "任务 跳过"
     if ready is ready_weekly:
-        return "        SKIP- ----- 本周已完成" + name + "任务 跳过"
+        return "本周已完成" + name + "任务 跳过"
     hours = getattr(ready, "hours", None)
     if hours:
         hours_cn = {1: "一小时", 6: "六小时"}.get(hours, str(hours) + "小时")
-        return "        SKIP- ----- " + name + "任务时间间隔未满" + hours_cn + " 跳过"
-    return "        SKIP- ----- " + name + "任务未到执行时间 跳过"
+        return name + "任务时间间隔未满" + hours_cn + " 跳过"
+    return name + "任务未到执行时间 跳过"
 
 
 def write_task_time(account, times_name):
@@ -423,7 +435,7 @@ def write_task_time(account, times_name):
 
     :param Account:    账号名（Last_times.yml 的顶层键）
     :param Times_name: 任务键（如「逢魔之时」「邮件领取」）
-    :return:           写入的时间字符串，便于调用方打印 TIME- 日志
+    :return:           写入的时间字符串，便于调用方记录 TIME 日志
     """
     paths.ensure_state_dir()
     _yaml, config = _load_lasttime_config(paths.LAST_TIMES)
@@ -435,14 +447,6 @@ def write_task_time(account, times_name):
 
 
 # ---- 单账号任务的固定流程 ----
-
-TASK_LINE_WIDTH = 84  # 任务分隔线总宽度（统一值）
-
-
-def _task_line(title):
-    """输出一条总宽 TASK_LINE_WIDTH 的 TASK- 分隔线"""
-    print("TASK- ----- " + title + " " + "-" * (TASK_LINE_WIDTH - 12 - len(title) - 1))
-
 
 def _fmt_window(window):
     """把时间窗 (time, time) 格式化为 'HH:MM-HH:MM'"""
@@ -461,61 +465,67 @@ def run_accounts_task(name, ready, work, window=None, write_back=True):
     :param window:     时间窗 (begin, end)，None 表示不限；ready=None 时忽略
     :param write_back: 成功后是否写回时间（纸人奖励不写回）
     """
-    _task_line("开始" + name + "任务")
-    accounts = read_accounts()
-    if not accounts:
-        print("TASK- ----- 未配置账号，请检查 Setting.yml 的 启动项")
-        _task_line(name + "任务结束")
-        return
+    with log_context(task=name):
+        log_task("开始" + name + "任务", level=0)
+        accounts = read_accounts()
+        if not accounts:
+            log_task("未配置账号，请检查 Setting.yml 的 启动项", level=0)
+            log_task(name + "任务结束", level=0)
+            return
 
-    if ready is not None:
-        # ---- 按需跑：时间窗 + 读上次时间 + 冷却判断 ----
-        now = datetime.now()
-        if window is not None:
-            if not (window[0] <= now.time() <= window[1]):
-                print("TASK- ----- 当前时间不在" + _fmt_window(window) + "之间 跳过")
-                _task_line(name + "任务结束")
-                return
-            print("TASK- ----- 当前时间在" + _fmt_window(window) + "之间 开始执行" + name + "任务")
-
-        for Account in accounts:
-            check_stop()
-            print("    切换到 ", Account, " 账号")
-            print("        TIME- ----- 读取上次账号", Account, "完成" + name + "任务时间")
-            last_time = check_lasttime(Account, name)
+        if ready is not None:
+            # ---- 按需跑：时间窗 + 读上次时间 + 冷却判断 ----
             now = datetime.now()
-            if ready(last_time, now):
-                if work(Account):
-                    Now = write_task_time(Account, name) if write_back else None
-                    if write_back:
-                        print("        TIME- ----- 本次" + name + "完成时间")
-                        print("        TIME- ----- ", Now)
-                    else:
-                        # 不写回的任务（如纸人奖励）只打印时间，不打印"本次…完成时间"
-                        print("        TIME- ----- ", datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
-                    print("        TASK- ----- " + name + "任务完成")
-                else:
-                    print("        TASK- ----- " + name + "任务执行过程中出现错误 中断任务")
-            else:
-                print(skip_text(name, ready))
-    else:
-        # ---- 硬跑：不读上次时间，直接执行 ----
-        for Account in accounts:
-            check_stop()
-            print("    切换到 ", Account, " 账号")
-            if work(Account):
-                Now = write_task_time(Account, name) if write_back else None
-                if write_back:
-                    print("        TIME- ----- 本次" + name + "完成时间")
-                    print("        TIME- ----- ", Now)
-                else:
-                    # 不写回的任务（如纸人奖励）只打印时间，不打印"本次…完成时间"
-                    print("        TIME- ----- ", datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
-                print("        TASK- ----- " + name + "任务完成")
-            else:
-                print("        TASK- ----- " + name + "任务执行过程中出现错误 中断任务")
+            if window is not None:
+                if not (window[0] <= now.time() <= window[1]):
+                    log_task("当前时间不在" + _fmt_window(window) + "之间 跳过", level=0)
+                    log_task(name + "任务结束", level=0)
+                    return
+                log_task(
+                    _fmt_window(window) + " 开始执行" + name + "任务",
+                    level=0,
+                )
 
-    _task_line(name + "任务结束")
+            for Account in accounts:
+                check_stop()
+                with log_context(account=Account):
+                    log_acct(f"切换到 {Account} 账号")
+                    log_time(f"读取上次账号 {Account} 完成{name}任务时间")
+                    last_time = check_lasttime(Account, name)
+                    now = datetime.now()
+                    if ready(last_time, now):
+                        if work(Account):
+                            Now = write_task_time(Account, name) if write_back else None
+                            if write_back:
+                                log_time(f"本次{name}完成时间")
+                                log_time(str(Now))
+                            else:
+                                # 不写回的任务（如纸人奖励）只打印时间，不打印"本次…完成时间"
+                                log_time(datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
+                            log_task(f"{name}任务完成")
+                        else:
+                            log_task(f"{name}任务执行过程中出现错误 中断任务")
+                    else:
+                        log_skip(skip_text(name, ready))
+        else:
+            # ---- 硬跑：不读上次时间，直接执行 ----
+            for Account in accounts:
+                check_stop()
+                with log_context(account=Account):
+                    log_acct(f"切换到 {Account} 账号")
+                    if work(Account):
+                        Now = write_task_time(Account, name) if write_back else None
+                        if write_back:
+                            log_time(f"本次{name}完成时间")
+                            log_time(str(Now))
+                        else:
+                            # 不写回的任务（如纸人奖励）只打印时间，不打印"本次…完成时间"
+                            log_time(datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
+                        log_task(f"{name}任务完成")
+                    else:
+                        log_task(f"{name}任务执行过程中出现错误 中断任务")
+
+        log_task(name + "任务结束", level=0)
 
 
 # ---- 双账号协作任务的固定流程 ----
@@ -545,20 +555,23 @@ def resolve_shared_accounts(pair):
         Pair = pair()
         accounts = [Pair[0], Pair[1]]
     except (KeyError, IndexError, TypeError):
-        print("TASK- ----- 未配置有效的主副账号，请检查 Setting.yml 的 启动项")
+        log_task("未配置有效的主副账号，请检查 Setting.yml 的 启动项", level=0)
         return None
 
     if (
         not all(isinstance(account, str) and account for account in accounts)
         or accounts[0] == accounts[1]
     ):
-        print("TASK- ----- 主副账号配置无效，请检查 Setting.yml 的 启动项")
+        log_task("主副账号配置无效，请检查 Setting.yml 的 启动项", level=0)
         return None
 
     registered = set(read_accounts())
     missing = [account for account in accounts if account not in registered]
     if missing:
-        print("TASK- ----- 主副账号未在 Setting.yml 的 启动项 中登记:", "、".join(missing))
+        log_task(
+            "主副账号未在 Setting.yml 的 启动项 中登记: " + "、".join(missing),
+            level=0,
+        )
         return None
     return accounts
 
@@ -576,41 +589,50 @@ def run_shared_task(name, pair, work, window=None):
     :param work:   业务执行函数 (Accounts) -> 真值表示成功
     :param window: 时间窗 (begin, end)，None 表示不限
     """
-    _task_line("开始" + name + "任务")
+    with log_context(task=name):
+        log_task("开始" + name + "任务", level=0)
 
-    now = datetime.now()
-    if window is not None:
-        if not (window[0] <= now.time() <= window[1]):
-            print("TASK- ----- 时间不在" + _fmt_window(window) + "之间 跳过")
-            _task_line(name + "任务结束")
+        now = datetime.now()
+        if window is not None:
+            if not (window[0] <= now.time() <= window[1]):
+                log_task("时间不在" + _fmt_window(window) + "之间 跳过", level=0)
+                log_task(name + "任务结束", level=0)
+                return
+            log_task(
+                _fmt_window(window) + " 可以执行" + name + "任务",
+                level=0,
+            )
+
+        # 先确定配置的主副账号，再用它们判断「该不该跑」
+        Accounts = resolve_shared_accounts(pair)
+        if Accounts is None:
+            log_task(name + "任务结束", level=0)
             return
-        print("TASK- ----- 当前时间在" + _fmt_window(window) + "之间 可以执行" + name + "任务")
+        Pair = {0: Accounts[0], 1: Accounts[1]}
 
-    # 先确定配置的主副账号，再用它们判断「该不该跑」
-    Accounts = resolve_shared_accounts(pair)
-    if Accounts is None:
-        _task_line(name + "任务结束")
-        return
-    Pair = {0: Accounts[0], 1: Accounts[1]}
-
-    Flag = {}
-    for i in range(2):
-        check_stop()
-        print("        TIME- ----- 读取上次账号", Accounts[i], "完成" + name + "任务时间")
-        last_time = check_lasttime(Accounts[i], name)
-        Flag[i] = now.date() == last_time.date()
-
-    if not (Flag[0] and Flag[1]):
-        print("        TASK- ----- 开始执行" + name + "任务")
-        if work(Pair):
-            Now = write_task_time_pair(Pair, name)
-            print("        TIME- ----- 本次" + name + "完成时间")
-            print("        TIME- ----- ", Now)
-            print("        TASK- ----- " + name + "任务完成")
-        else:
-            print("        TASK- ----- " + name + "任务执行过程中出现错误 中断任务")
-    else:
+        Flag = {}
         for i in range(2):
-            print("        SKIP- ----- 今日账号", Accounts[i], "已完成" + name + "任务 跳过")
+            check_stop()
+            with log_context(account=Accounts[i]):
+                log_time(f"读取上次账号 {Accounts[i]} 完成{name}任务时间")
+                last_time = check_lasttime(Accounts[i], name)
+            Flag[i] = now.date() == last_time.date()
 
-    _task_line(name + "任务结束")
+        if not (Flag[0] and Flag[1]):
+            log_task("开始执行" + name + "任务", level=0)
+            # 共享业务可能先调 wait_and_dismiss / ensure_window 这类无账号参数的公共函数；
+            # 默认记在主账号下，业务内显式 log_context(account=...) 覆盖后仍会回到这里。
+            with log_context(account=Accounts[0]):
+                if work(Pair):
+                    Now = write_task_time_pair(Pair, name)
+                    log_time(f"本次{name}完成时间", level=0)
+                    log_time(str(Now), level=0)
+                    log_task(f"{name}任务完成", level=0)
+                else:
+                    log_task(f"{name}任务执行过程中出现错误 中断任务", level=0)
+        else:
+            for i in range(2):
+                with log_context(account=Accounts[i]):
+                    log_skip(f"今日账号 {Accounts[i]} 已完成{name}任务 跳过")
+
+        log_task(name + "任务结束", level=0)

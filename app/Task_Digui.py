@@ -1,4 +1,5 @@
 from datetime import datetime, time
+from libs.Log_Lib import log_info, log_step, log_wait
 from libs.Task_Lib import check_lasttime, run_accounts_task, ready_daily
 from libs.Step_Lib import ensure_window, itface_host, itface_explore, press_esc, team_preset
 from libs.Device_Lib import wait_and_dismiss
@@ -20,38 +21,38 @@ def Diyuguiwang(current_state, Hwnd):
     """
     挑战地域鬼王
     """
-    print("        INFO- ----- 装配结界编队")
+    log_info("装配结界编队")
     team_preset(Hwnd, "日常编组", "结界编队")
 
-    print("        INFO- ----- 前往地鬼界面")
+    log_info("前往地鬼界面")
     itface_explore(Hwnd)
 
     # 地鬼计数器
     flag_digui = 1
-    print("        STEP- vvvvv 从{First_state}开始".format(First_state=current_state))
+    log_step(f"从{current_state}开始")
     for step in range(30):
         wait_and_dismiss(1)
         match current_state:
             case "探索界面":
                 Find = find_and_click_window(Hwnd, "./pic/digui/地鬼图标.png", 0.05, "进入地鬼界面", "未检测到地鬼图标")
                 if Find:
-                    print("        STEP- vvvvv 跳转地鬼界面")
+                    log_step("跳转地鬼界面")
                     current_state = "地鬼界面"
                 else:
-                    print("        STEP- vvvvv 跳转异常退出界面")
+                    log_step("跳转异常退出界面")
                     current_state = "异常退出"
 
             case "地鬼界面":
                 if flag_digui <= 3:
                     Find = find_and_click_window(Hwnd, "./pic/digui/筛选.png", 0.05, "点击筛选", "未检测到筛选图标 似乎已经在筛选中")
                     if Find:
-                        print("        STEP- vvvvv 跳转筛选界面")
+                        log_step("跳转筛选界面")
                         current_state = "筛选界面"
                     else:
-                        print("        STEP- vvvvv 跳转筛选界面")
+                        log_step("跳转筛选界面")
                         current_state = "筛选界面"
                 else:
-                    print("        STEP- vvvvv 跳转结束状态")
+                    log_step("跳转结束状态")
                     current_state = "结束"
 
             case "筛选界面":
@@ -68,34 +69,34 @@ def Diyuguiwang(current_state, Hwnd):
                 wait_and_dismiss(1)
                 Range, Matchs = find_match_in_window(Hwnd, "./pic/digui/最新.png", 0.01, 0)
                 if Range:
-                    print("        INFO-", Matchs, "检测到最新栏 似乎无法挑战热门")
+                    log_info("检测到最新栏 似乎无法挑战热门", score=Matchs)
                     find_and_click_window(Hwnd, "./pic/digui/最新.png", 0.01, "点击最新", "点击最新失败")
                     Find = find_and_click_window(Hwnd, "./pic/digui/最新挑战.png", 0.03, "点击最新挑战", "未检测到最新挑战图标")
                     if Find:
-                        print("        STEP- vvvvv 跳转挑战界面")
+                        log_step("跳转挑战界面")
                         current_state = "挑战界面"
                     else:
-                        print("        STEP- vvvvv 似乎已经无挑战次数 跳转结束")
+                        log_step("似乎已经无挑战次数 跳转结束")
                         wait_and_dismiss(1)
                         press_esc(Hwnd)
                         wait_and_dismiss(1)
                         current_state = "结束"
                 else:
-                    print("        INFO-", Matchs, "未检测到最新栏 似乎可以挑战热门")
+                    log_info("未检测到最新栏 似乎可以挑战热门", score=Matchs)
                     if Find:
-                        print("        STEP- vvvvv 跳转挑战界面")
+                        log_step("跳转挑战界面")
                         current_state = "挑战界面"
                     else:
-                        print("        STEP- vvvvv 跳转异常退出界面")
+                        log_step("跳转异常退出界面")
                         current_state = "异常退出"
 
             case "挑战界面":
                 Find = find_and_click_window(Hwnd, "./pic/digui/挑战.png", 0.05, "点击开始挑战", "未检测到挑战图标")
                 if Find:
-                    print("        STEP- vvvvv 预设阵容界面")
+                    log_step("预设阵容界面")
                     current_state = "预设阵容界面"
                 else:
-                    print("        STEP- vvvvv 跳转异常退出界面")
+                    log_step("跳转异常退出界面")
                     current_state = "异常退出"
 
             case "预设阵容界面":
@@ -103,23 +104,23 @@ def Diyuguiwang(current_state, Hwnd):
                     wait_and_dismiss(1)
                     if not find_and_click_window(Hwnd, "./pic/team/预设登陆.png", 0.05, "点击预设", "未检测预设图标"):
                         if not find_and_click_window(Hwnd, "./pic/team/预设登陆1.png", 0.05, "再次尝试点击预设", "依旧未检测预设图标"):
-                            print("        STEP- vvvvv 跳转异常退出界面")
+                            log_step("跳转异常退出界面")
                             current_state = "异常退出"
                             break
 
                     find_and_click_window(Hwnd, "./pic/team/日常编组按钮.png", 0.05, "点击日常编组", "似乎已经在日常编组中")
 
                     if not find_and_click_window(Hwnd, "./pic/team/结界队出战.png", 0.05, "点结界队", "未检测到结界队图标"):
-                        print("        STEP- vvvvv 跳转异常退出界面")
+                        log_step("跳转异常退出界面")
                         current_state = "异常退出"
                         break
 
                     if find_and_click_window(Hwnd, "./pic/team/出战.png", 0.05, "点击出战", "未检测到出战图标"):
-                        print("        STEP- vvvvv 跳转战斗准备阶段")
+                        log_step("跳转战斗准备阶段")
                         current_state = "战斗准备阶段"
 
                     else:
-                        print("        STEP- vvvvv 跳转异常退出界面")
+                        log_step("跳转异常退出界面")
                         current_state = "异常退出"
 
             case "战斗准备阶段":
@@ -128,14 +129,14 @@ def Diyuguiwang(current_state, Hwnd):
                     if Find:
                         wait_and_dismiss(1)
                         find_and_click_window(Hwnd, "./pic/digui/准备.png", 0.07, "再次点击准备", "未检测到准备图标")
-                        print("        STEP- vvvvv 跳转战斗阶段")
+                        log_step("跳转战斗阶段")
                         current_state = "战斗阶段"
                         break
                     else:
-                        print("        WAIT- wwwww 等待准备 已等待 {waittime} 秒".format(waittime=Wait + 1))
+                        log_wait(f"等待准备 已等待 {Wait + 1} 秒")
                         wait_and_dismiss(1)
                 if not Find:
-                    print("        STEP- vvvvv 跳转异常退出界面")
+                    log_step("跳转异常退出界面")
                     current_state = "异常退出"
 
             case "战斗阶段":
@@ -148,24 +149,24 @@ def Diyuguiwang(current_state, Hwnd):
                             flag_digui += 1
                             wait_and_dismiss(2)
                             press_esc(Hwnd)
-                            print("        STEP- vvvvv 跳转地鬼界面")
+                            log_step("跳转地鬼界面")
                             current_state = "地鬼界面"
                         else:
-                            print("        STEP- vvvvv 跳转异常退出界面")
+                            log_step("跳转异常退出界面")
                             current_state = "异常退出"
                         break
                     else:
-                        print("        WAIT- wwwww 等待战斗 已等待 {waittime} 秒".format(waittime=Wait * 5 + 10))
+                        log_wait(f"等待战斗 已等待 {Wait * 5 + 10} 秒")
                         wait_and_dismiss(5)
 
             case "结束":
                 find_and_click_window(Hwnd, "./pic/digui/今日挑战.png", 0.05, "点击今日挑战", "未检测到今日挑战图标")
                 Range, Matchs = find_match_in_window(Hwnd, "./pic/digui/未选择.png", 0.05, 0)
                 if Range:
-                    print("        INFO-", Matchs, "发现仍然有鬼王挑战次数 继续讨伐地域鬼王")
+                    log_info("发现仍然有鬼王挑战次数 继续讨伐地域鬼王", score=Matchs)
                     return Diyuguiwang("地鬼界面", Hwnd)
                 else:
-                    print("        INFO-", Matchs, "似乎已无地域鬼王讨伐次数 任务结束")
+                    log_info("似乎已无地域鬼王讨伐次数 任务结束", score=Matchs)
                     # 任务结束
                     itface_host(Hwnd)
                     return 1

@@ -37,7 +37,7 @@ flowchart LR
     FO --> T6["MainTask_Shouliezhan"]
     FO --> T7["MainTask_Fengmo"]
     SO --> T1 & T2 & T3 & T4 & T5 & T6 & T7
-    T1 & T2 & T3 & T4 & T5 & T6 & T7 --> LIB["libs/ 四层\nBasic / Device / Step / Task\nrun_accounts_task 统一流程"]
+    T1 & T2 & T3 & T4 & T5 & T6 & T7 --> LIB["libs/ 五层\nLog / Basic / Device / Step / Task\nrun_accounts_task 统一流程"]
     LIB --> CFG["config/Setting.yml\nstate/Last_times.yml"]
     LIB --> PIC["pic/**\n模板图片"]
     FO --> LOG["logs/<YYYY-MM>/<YYYY-MM-DD>/console_output_*.log"]
@@ -79,8 +79,9 @@ flowchart LR
 │   ├── Task_JiejieFight.py        结界突破
 │   ├── Task_Shouliezhan.py        狩猎战（麒麟）与阴界之门
 │   └── Task_Fengmo.py             逢魔之时
-├── libs/                          自动化底层库（四层，只允许上层 import 下层）
+├── libs/                          自动化底层库（L0 + 四层，只允许上层 import 下层）
 │   ├── __init__.py                包说明
+│   ├── Log_Lib.py                 L0 日志（显示宽度/折行/时间戳/行格式/上下文）
 │   ├── Basic_Lib.py               L1 基础原语（识别/点击/配置/电源/中断/调试截图）
 │   ├── Device_Lib.py              L2 设备与窗口（等待/窗口/模拟器开关/收益读数）
 │   ├── Step_Lib.py                L3 界面步骤（登录/庭院复位/各入口/队伍预设）
@@ -113,7 +114,7 @@ flowchart LR
 ├── tools/                         开发辅助脚本（不参与打包）
 │   ├── check_pics.py              模板图引用检查
 │   └── gen_pic_readme.py          生成 pic/README.md 索引
-├── tests/                         pytest 用例（329 个，纯逻辑不碰窗口）
+├── tests/                         pytest 用例（875 个，纯逻辑不碰窗口）
 ├── logs/<YYYY-MM>/<YYYY-MM-DD>/   运行日志（console_output_*.log / single_<key>_*.log）
 ├── logs/app_crash.log             崩溃日志（随 exe 目录）
 └── __pycache__/ .venv/            环境产物
@@ -157,7 +158,7 @@ Tee 重定向 stdout → 控制台 + logs/<YYYY-MM>/<YYYY-MM-DD>/<日志前缀>_
 
 `Full_operation` 与 `Single_operation` 都通过 `app.main._log_stream` 统一安装/恢复日志流，区别只在日志文件名前缀（`console_output_` / `single_<key>_`）。
 
-`Full_operation` 在开始时读取 `state/Gui_state.yml` 的任务开关，关闭的任务打印 `SKIP- ----- 任务 <标题> 已在左侧关闭 跳过` 后跳过。
+`Full_operation` 在开始时读取 `state/Gui_state.yml` 的任务开关，关闭的任务记录 0 级 `SKIP` 日志后跳过。
 
 ## 5. 入口函数说明
 
@@ -226,7 +227,7 @@ Tee 重定向 stdout → 控制台 + logs/<YYYY-MM>/<YYYY-MM-DD>/<日志前缀>_
 | 操作 | 行为 |
 | ---- | ---- |
 | 点击行内 ▶ | 只运行该行对应的顶层任务（单账号任务遍历 `Setting.yml.启动项` 的账号；寮三十/真蛇用 `寮三十` 配置的主副账号），冷却与时间窗照旧生效 |
-| 点击行内齿轮 | `thirty` 行打开「寮三十设置」（§5.8）、`jiejieyangcheng` 行打开「结界养成设置」（§5.9），保存后写 `config/Setting.yml` 并在控制台打 `INFO-`；其余 5 行弹占位提示，不写任何配置 |
+| 点击行内齿轮 | `thirty` 行打开「寮三十设置」（§5.8）、`jiejieyangcheng` 行打开「结界养成设置」（§5.9），保存后写 `config/Setting.yml` 并在控制台打 0 级 `TASK` 日志；其余 5 行弹占位提示，不写任何配置 |
 | 拨动行内开关 | 写入 `state/Gui_state.yml`；关闭时该行灰化，且在「完整运行」中被跳过 |
 | 点击「完整运行」 | 按 `TASK_REGISTRY` 顺序执行**开关开启**的任务 |
 | 点击「中断运行」 | 立即置位停止请求；任务在下一个检查点抛 `TaskStopped` 退出，界面回到待机。**不做断点续跑**，下次运行即新的一轮 |
@@ -266,7 +267,7 @@ Single_operation(task_key, console_signal=None)  # 单任务运行
 - 创建日志文件：完整运行为 `logs/<YYYY-MM>/<YYYY-MM-DD>/console_output_<时间戳>.log`，单任务为 `logs/<YYYY-MM>/<YYYY-MM-DD>/single_<key>_<时间戳>.log`；
 - 用 `Tee` 把 stdout 同时写到原控制台、日志文件和 GUI 信号；
 - 完整运行按注册表顺序编排并按任务开关跳过，单任务运行只调用一项且**不看开关**；
-- 捕获 `TaskStopped` 统一收尾（打印 `QUIT-` 与中断结束行），任务之间也会 `check_stop()`，因此上一步结束后按下的中断同样生效；
+- 捕获 `TaskStopped` 统一收尾（记录 0 级 `QUIT` 与中断结束行），任务之间也会 `check_stop()`，因此上一步结束后按下的中断同样生效；
 - `_log_stream` 在 `finally` 中先恢复 `sys.stdout` 再尽力冲刷，避免无控制台环境（打包版 `GUI.exe` / `pythonw`）下 `sys.stdout is None` 造成收尾异常。
 
 中断相关名称从 `main` 重新导出（`TaskStopped` / `request_stop` / `reset_stop` / `stop_requested` / `check_stop`），GUI 层只依赖 `main`。
@@ -309,16 +310,28 @@ Single_operation(task_key, console_signal=None)  # 单任务运行
 - `Work_*` / 无前缀业务函数：在单窗口上执行具体点击流程，返回 `1` 成功 / `0` 失败；
 - 复杂界面用状态机字符串推进，异常统一 `itface_host` 回庭院后退出。
 
-### 5.4 `libs/` 四层公共库
+### 5.4 `libs/` 五层公共库（L0 + 原四层）
 
-原单文件 `libs/Lib.py` 已按依赖方向拆成四层，**只允许上层 import 下层、下层不得反向 import**；**不设 `Lib.py` 门面、不做 re-export**（`from libs.Basic_Lib import X` 拿到的就是函数本体，模块属性赋值回不到真身）。调用方按职责直接 import 对应层。
+原单文件 `libs/Lib.py` 已按依赖方向拆成四层；日志改造后新增只依赖标准库的 L0 `Log_Lib.py`，其余四层都允许依赖它。**只允许上层 import 下层、下层不得反向 import**；**不设 `Lib.py` 门面、不做 re-export**（`from libs.Basic_Lib import X` 拿到的就是函数本体，模块属性赋值回不到真身）。调用方按职责直接 import 对应层。
 
 | 层 | 模块 | 职责 | 允许依赖 |
 | ---- | ---- | ---- | ---- |
-| L1 | `libs/Basic_Lib.py` | 像素/模板匹配/截图、窗口句柄与键鼠、配置读写、电源动作、中断原语 | 标准库 + 第三方 |
-| L2 | `libs/Device_Lib.py` | 模拟器窗口、等待与弹窗、启动/关闭模拟器、结界收益读数 | L1 |
-| L3 | `libs/Step_Lib.py` | 界面状态机（庭院复位/退出/卷轴/阴阳寮/日常/探索）、登录、队伍预设 | L1 / L2 |
-| L4 | `libs/Task_Lib.py` | 时间窗、冷却、账号与任务模板、结界养成设置 | L1 |
+| L0 | `libs/Log_Lib.py` | 日志显示宽度、折行、时间戳、行格式、TAG 与 task/account 上下文 | 标准库 |
+| L1 | `libs/Basic_Lib.py` | 像素/模板匹配/截图、窗口句柄与键鼠、配置读写、电源动作、中断原语 | 标准库 + 第三方 + L0 |
+| L2 | `libs/Device_Lib.py` | 模拟器窗口、等待与弹窗、启动/关闭模拟器、结界收益读数 | L0 / L1 |
+| L3 | `libs/Step_Lib.py` | 界面状态机（庭院复位/退出/卷轴/阴阳寮/日常/探索）、登录、队伍预设 | L0 / L1 / L2 |
+| L4 | `libs/Task_Lib.py` | 时间窗、冷却、账号与任务模板、结界养成设置 | L0 / L1 |
+
+#### L0 `libs/Log_Lib.py` —— 日志格式与上下文
+
+- 显示宽度按东亚宽字符占 2 列计算；`format_lines()` 输出固定 85 列的新日志行，超长内容按显示宽度折行。
+- `log(tag, text, *, level=1, score=None)` 默认 1 级，1 级必须能从上下文取得 `task` 与 `account`；缺失时抛 `LogContextError`。`level=0` 必须显式传入，无缩进、无 task/account 槽，行尾以 `-` 补满 85 列。
+- `log_context(task=..., account=...)` 用 `contextvars` 设置当前上下文，嵌套退出自动恢复；`run_accounts_task` 负责 task 与每账号 account，`run_shared_task` 设 task 并让 `work(Pair)` 默认带主账号 account，业务内切账号要自行套 `log_context(account=...)`。
+- 公共库的兜底分支（等待提示、窗口初始化等）传 `fallback_level0=True`：缺少 task 或 account 时降为 0 级输出，不再抛 `LogContextError`；任务业务日志仍默认严格，缺上下文照常抛错。
+- `log_main` / `log_task` / `log_step` / `log_info` / `log_wait` / `log_skip` / `log_time` / `log_move` / `log_quit` / `log_shot` / `log_eror` / `log_acct` 为固定 TAG 的便捷入口。
+- 1 级行前缀 44 列，正文宽 41 列（建议 ≤ 40），续行缩进 44 空格；0 级正文宽 57 列，续行缩进 28 空格；续行缩进后带零宽标记 `CONTINUATION_MARKER`。时间戳为 `MMDD-HH:MM:SS.hh`（16 列，百分之一秒）。
+- 运行日志统一走本模块，**禁止 `print()` / `logging.*`**（运行时目录有 AST 测试扫零）；`Tee` 仍负责把 stdout 双写到控制台、日志文件和 GUI。
+- `append_crash_log(text)` 把界面侧异常按 `YYYY-MM-DD HH:MM:SS - CRITICAL - text` 追加到 `CRASH_LOG_PATH`（默认 `logs/app_crash.log`，目录不可写返回 `False` 不抛）；`log_eror_persist(text, *, level=0, crash_text=None)` 先落盘再输出 0 级 `EROR`，只用于 `_log_stream` 之外的界面侧异常。传 `crash_text` 时完整多行堆栈只落盘，控制台只输出 `text` 的单行摘要。
 
 #### L1 `libs/Basic_Lib.py` —— 基础原语
 
@@ -367,13 +380,13 @@ Single_operation(task_key, console_signal=None)  # 单任务运行
 | 冷却 | `check_lasttime` | `Last_times.yml` 时间读取、缺失初始化与旧标量节点规范化迁移 |
 | 冷却 | `ready_daily` / `ready_weekly` / `ready_after(hours)` / `skip_text` | 准入策略：当日冷却 / 按 ISO 年+周去重的周冷却（要求 `last_time <= now`） / 距上次满 N 小时（只认正向 `now - last_time`）；周冷却与间隔冷却的未来时间不放行；按策略生成 SKIP 日志文案 |
 | 编排 | `run_accounts_task` | **单账号任务固定流程**：分隔线 → 时间窗 → 遍历账号 → 取上次时间 → 准入判断 → 执行业务 → 写回时间。参数 `(name, ready, work, window=None, write_back=True)`；`ready=None` 表示硬跑（不读上次时间、不判断冷却与时间窗） |
-| 编排 | `run_shared_task` | **双账号协作任务固定流程**：只取一次 `pair()`，校验后只用同一对配置主副账号一起判定（任一未完成即执行）、执行业务与写回；业务只执行一次，成功后主副账号双写。参数 `(name, pair, work, window=None)` |
-| 编排 | `write_task_time` / `write_task_time_pair` / `TASK_LINE_WIDTH` | 写回单个账号 / 双账号的完成时间，自动建立缺失的账号与任务节点；分隔线统一 84 字符 |
+| 编排 | `run_shared_task` | **双账号协作任务固定流程**：只取一次 `pair()`，校验后只用同一对配置主副账号一起判定（任一未完成即执行）、执行业务与写回；业务只执行一次，成功后主副账号双写。参数 `(name, pair, work, window=None)`；`work(Pair)` 默认带主账号 account 上下文，业务内切号后自动恢复 |
+| 编排 | `write_task_time` / `write_task_time_pair` | 写回单个账号 / 双账号的完成时间，自动建立缺失的账号与任务节点 |
 | 账号 | `read_accounts` | 读取 `Setting.yml.启动项` 的账号列表（保持配置顺序；`Last_times.yml` 不决定账号清单） |
 | 账号 | `resolve_shared_accounts(pair)` | 校验 `pair()` 返回的主副账号映射：缺段、空值、重复或未在 `启动项` 登记时打印提示并返回 `None`，否则按 `0`/`1` 顺序返回主副账号 |
 | 结界养成 | `load_jiejie_settings` / `normalize_jiejie_card` / `normalize_jiejie_priority` / `jiejie_card_order` / `jiejie_priority_cards` / `jiejie_yield_cap` / `jiejie_card_type` / `JIEJIE_*` | 按账号读配置、校验与归一化、页签顺序与寄养顺序、收益封顶表 |
 
-#### 任务入口编写约定（PR2 起）
+#### 任务入口编写约定
 
 单账号任务的入口只需声明「这个任务是什么」，不再手写控制流与日志：
 
@@ -387,11 +400,12 @@ def MainTask_Fengmo():
 ```
 
 - 任务名同时是 `Last_times.yml` 的任务键
-- 日志文案（开始/结束分隔线、读取上次时间、成功/失败/SKIP）全部由任务名与时间窗自动生成
+- wrapper 负责设置 task/account 上下文，日志文案（开始/结束、读取上次时间、成功/失败/SKIP）由任务名与时间窗自动生成
 - 需要「硬跑」（跳过冷却与时间窗）时传 `ready=None`
 - 不写回时间的任务（如纸人奖励）传 `write_back=False`
-- 双账号协作任务用 `run_shared_task`；真蛇与寮三十共用 `Task_Thirty._shared_pair`，经 `resolve_shared_accounts` 校验无效即跳过
-- 分隔线统一为 84 字符（`Task_Lib.TASK_LINE_WIDTH`）
+- 双账号协作任务用 `run_shared_task`；真蛇与寮三十共用 `Task_Thirty._shared_pair`，经 `resolve_shared_accounts` 校验无效即跳过。真蛇的窗口初始化在 task 上下文内按实际账号包 account；寮三十 `work` 内两个窗口各自包 account
+- 需要 0 级日志时显式传 `level=0`；1 级日志的 task/account 来自 `log_context(...)`，业务内切账号要自行套上下文
+- 不再使用 84 字符分隔线或 `TASK_LINE_WIDTH`
 
 ### 5.5 中断机制（协作式）
 
@@ -400,7 +414,7 @@ GUI 的「中断运行」走**协作式中断**，不用 `QThread.terminate()`�
 1. `MainWindow.interrupt_job()` 调 `Basic_Lib.request_stop()`，同时置 `runtime.stop_thread = True`；
 2. `Basic_Lib` 在公共原语的固定检查点调 `check_stop()`，已请求则抛 `TaskStopped`；
 3. 异常一路上抛（**任务层禁止捕获 `TaskStopped`**），由 `app.main.Full_operation` / `app.main.Single_operation` 统一收尾；
-4. 收尾打印 `QUIT-` 与「完整运行被中断 / 单任务运行被中断」结束行，返回值带 `stopped=True`；
+4. 收尾记录 0 级 `QUIT` 与「完整运行被中断 / 单任务运行被中断」结束行，返回值带 `stopped=True`；
 5. `WorkerThread` 把 `stopped` 带进 `task_finished` payload，GUI 按「已中断」复位到待机。
 
 检查点分布（`libs/Basic_Lib.py` 与 `libs/Step_Lib.py` 内，因此 8 个 `Task_*.py` 无需改动）：
@@ -786,7 +800,7 @@ TaskRow.config_button（ui/widgets.py）
 
 `check_lasttime` 在键缺失时初始化为 `2000-01-01 00:00:00`；`write_task_time` / `write_task_time_pair` 写回时会自动建立缺失的账号与任务节点（包括 `ready=None` 硬跑、不经过 `check_lasttime` 的场景）。
 
-**损坏保护**：`check_lasttime`、`write_task_time`、`write_task_time_pair` 共用同一加载入口；YAML 语法损坏或根节点不是映射时，重置前先备份成 `Last_times.yml.corrupt-<时间戳>.bak`（与文件同目录），日志用 `WAIT-` 说明备份位置，避免冷却历史被静默清空。空文件与文件缺失不视为损坏，不生成备份；正常写回保留引号、缩进与注释。
+**损坏保护**：`check_lasttime`、`write_task_time`、`write_task_time_pair` 共用同一加载入口；YAML 语法损坏或根节点不是映射时，重置前先备份成 `Last_times.yml.corrupt-<时间戳>.bak`（与文件同目录），日志用 1 级 `WAIT` 说明备份位置，避免冷却历史被静默清空。空文件与文件缺失不视为损坏，不生成备份；正常写回保留引号、缩进与注释。
 
 ### 6.3 `state/Gui_state.yml`（任务开关）
 
@@ -857,7 +871,7 @@ TaskRow.config_button（ui/widgets.py）
 > `import config` 能工作，依赖的是「`config/` 里没有 `__init__.py`」这个隐含前提；
 > 一旦有人往里加 `__init__.py`，导入就会变成包导入、`stop_thread` 静默失效，
 > 表现为「中断按钮点了没反应且不报错」。改名后两者彻底解耦。
-> 旧的 `runtime.py` 若仍存在，打包脚本会输出 `WAIT-` 提示改名（不自动改用户文件）。
+> 旧的 `runtime.py` 若仍存在，打包脚本会输出提示改名（不自动改用户文件）。
 
 ## 7. 关键模块与算法
 
@@ -924,7 +938,7 @@ for step in range(30):
             return 0
 ```
 
-`itface_host` 是全局兜底：每轮只截一帧（`screenshot_window`），先判主界面，再在同一帧上按「一键返回庭院→拒绝协作→关闭→退出标志1→退出标志2」的顺序匹配候选（`match_models_in_image`，各用各的阈值，`关闭` 为 `0.01 + 0.01 * round`）。主界面未命中时用 `return_best=True` 取最像候选的分数，打印 `INFO- <得分> 未检测到庭院界面`（没有可匹配模板时只打印固定文案）。命中多个候选时按优先级只点第一个未在 `tried` 的候选；点击后进入下一轮重截，不重复点本尝试周期已试过的候选。没有可点候选才 `press_esc`（其内部 `itface_quit` 仍负责退出确认框检测和取消退出），Esc 后清空 `tried`、`round` 继续递增；最多 30 轮，成功返回 1，轮次耗尽返回 0。
+`itface_host` 是全局兜底：每轮只截一帧（`screenshot_window`），先判主界面，再在同一帧上按「一键返回庭院→拒绝协作→关闭→退出标志1→退出标志2」的顺序匹配候选（`match_models_in_image`，各用各的阈值，`关闭` 为 `0.01 + 0.01 * round`）。主界面未命中时用 `return_best=True` 取最像候选的分数，记录 1 级 `INFO` 日志「未检测到庭院界面」并带分数（没有可匹配模板时只写固定文案）。命中多个候选时按优先级只点第一个未在 `tried` 的候选；点击后进入下一轮重截，不重复点本尝试周期已试过的候选。没有可点候选才 `press_esc`（其内部 `itface_quit` 仍负责退出确认框检测和取消退出），Esc 后清空 `tried`、`round` 继续递增；最多 30 轮，成功返回 1，轮次耗尽返回 0。
 
 ### 7.3 双账号协作（寮三十 / 真蛇）
 
@@ -936,43 +950,39 @@ for step in range(30):
 
 ### 7.4 日志协议
 
-`Tee` 将业务 `print` 双写。前缀语义：
+所有运行日志统一走 `libs/Log_Lib.py`，**禁止 `print()` / `logging.*`**（运行时目录有 AST 测试扫零）；`Tee` 仍将 stdout 双写到控制台、日志文件和 GUI。
 
-| 前缀 | 含义 |
+**行格式（总宽 85 显示列）**
+
+- 时间戳为 `MMDD-HH:MM:SS.hh`（16 列，百分秒），随后 1 个空格、4 字母 TAG、1 个空格、5 列分数槽（`0.012` 这类三位小数或 `-----`）。
+- **0 级**：顶格，无 task/account 槽，必须显式传 `level=0`；正文格 57 列，超长按显示宽度折行，续行缩进 28 空格后接零宽标记 `CONTINUATION_MARKER`；**每一行行尾用 `-` 补满 85 列**。正文以 `-` 结尾时，`format_lines` 在正文与补位之间插入零宽标记 `LEVEL0_PADDING_MARKER`，解析端据此只去掉补位。
+- **1 级**：`log()` 默认级别。必须带 task 与 account：4 空格缩进、8 列 task 槽、2 列 account 槽，前缀共 44 列；正文硬上限 41 列（建议 ≤ 40），超长折行后续行缩进 44 空格后接 `CONTINUATION_MARKER`，行尾不补 `-`。
+- task 槽放任务名（最多 8 显示列，不足用全角空格补齐）；account 槽放两位简称（`master→主`、`slaves→副`，其余按显示列截取）。业务内切账号用 `log_context(account=...)`；`ACCT` 行的文案仍写全名，如「切换到 master 账号」。
+- 上下文由 `log_context(task=..., account=...)` 通过 `contextvars` 设置，退出（含异常）自动恢复；1 级日志缺少 task 或 account 会抛 `LogContextError`，不静默降级（公共库兜底分支显式传 `fallback_level0=True` 时降为 0 级）。`run_accounts_task` 负责 task 与每账号 account，`run_shared_task` 设 task 并让 `work(Pair)` 默认带主账号 account。
+- 标签固定为四位大写，不再使用 `TAG-` 写法：
+
+| TAG | 含义 |
 | ---- | ---- |
-| `TASK-` | 任务开始/结束 |
-| `STEP-` | 状态机跳转 |
-| `INFO-` | 识别结果与业务信息（常带匹配得分） |
-| `WAIT-` | 等待 |
-| `SKIP-` | 冷却未到或时间窗外跳过 |
-| `TIME-` | 上次/本次任务时间 |
-| `MOVE-` / `QUIT-` | 滚轮、Esc 等操作；`QUIT-` 也用于「收到中断指令」 |
-| `MAIN-` | 完整流程 / 单任务运行起止；被中断时结束行改为「被中断 |
-| `SHOT-` | 调试截图：收尾打两行（汇总 + 图文对照路径），以及写盘失败/熔断时告警；顶格与 `TASK-` 同级（见 §8.1） |
+| `MAIN` | 完整流程 / 单任务运行起止；被中断时结束行改为「被中断」 |
+| `TASK` | 任务开始/结束、任务级提示 |
+| `STEP` | 状态机跳转与界面步骤 |
+| `INFO` | 识别结果与业务信息（可带匹配得分） |
+| `WAIT` | 等待 |
+| `SKIP` | 冷却未到或时间窗外跳过 |
+| `TIME` | 上次/本次任务时间 |
+| `MOVE` | 滚轮、移动、点击等操作 |
+| `QUIT` | 退出/中断收尾 |
+| `SHOT` | 调试截图：收尾汇总（分别记录汇总与图文对照路径）及写盘失败/熔断告警（见 §8.1） |
+| `EROR` | 错误与异常（包括 GUI 未捕获异常） |
+| `ACCT` | 双账号协作时切换当前账号 |
 
-GUI 崩溃日志：`logs/app_crash.log`（`logging` + `sys.excepthook`）。
+GUI 崩溃日志：`logs/app_crash.log` 由 `GUI.py` 的 `sys.excepthook` 通过 `Log_Lib.append_crash_log` 手动追加；运行时日志同样通过 `log_eror` 输出，不再使用 `logging`。`_log_stream` 之外的界面侧异常（启动、空闲、线程收尾）走 `log_eror_persist`，保证不进当次 `.log` 时仍落 `app_crash.log`。
 
-右侧日志面板按行首关键字着色：`ERROR` / `错误` → 红，`SKIP-` → 橙，`TASK-` / `MAIN-` → 蓝，其余使用正文色；
-深浅色各有一套取值，切换主题后会重新着色已有日志；
-运行期间面板下方显示不确定进度条，结束后用 `InfoBar` 提示本次结果。
+右侧日志面板按**行首固定 TAG 字段**着色：`EROR` → 红，`SKIP` → 橙，`TASK` / `MAIN` → 蓝，其余使用正文色；续行继承上一条主行颜色，不再按整行关键字或旧 `TAG-` 子串着色。深浅色各有一套取值，切换主题后会重新着色已有日志；运行期间面板下方显示不确定进度条，结束后用 `InfoBar` 提示本次结果。
 
-日志区顶部工具条提供「清空日志」按钮与「自动滚动」开关（关闭后新日志不再强制滚到底部）；
-日志字号可在设置弹窗中调整为 11～14 pt，偏好保存在 `state/gui.json`。
+日志区顶部工具条提供「清空日志」按钮与「自动滚动」开关（关闭后新日志不再强制滚到底部）；日志字号可在设置弹窗中调整为 11～14 pt，偏好保存在 `state/gui.json`。
 
-单任务运行在 `MAIN-` 起止行中带任务标题，例如：
-
-```
-MAIN- ===== 单任务运行开始：逢魔之时 ================================================
-...
-MAIN- ===== 单任务运行结束：逢魔之时 ================================================
-```
-
-被「中断运行」中断时的日志形态（完整运行为例）：
-
-```
-QUIT- ----- 收到中断指令 已停止当前任务 回到待机
-MAIN- ===== 完整运行被中断 已完成 2 项 ========================================
-```
+完整运行与单任务运行起止用 0 级 `MAIN` 日志，单任务行带任务标题；被「中断运行」中断时，先记录 0 级 `QUIT`，再记录 0 级 `MAIN` 中断结束行。
 
 ## 8. 输出与运行产物
 
@@ -1038,19 +1048,16 @@ logs/2026-11/2026-11-05/
 没开截图时日志仍在日期目录下（`logs/<YYYY-MM>/<YYYY-MM-DD>/console_output_<stamp>.log`）。
 截图目录建不出来时会自动退回这种布局——日志比截图重要，不能因为截图放不进去就不写日志。
 
-**控制台不出现截图明细**：几千张图只在收尾打两行，顶格与 `TASK-` 同级，路径另起一行缩进：
+**控制台不出现截图明细**：几千张图只在收尾打两行 0 级 `SHOT` 日志，路径另起一行作 28 空格缩进的续行；0 级每行行尾均用 `-` 补满 85 列：
 
 ```
-SHOT- ----- 本次共保存 8 张 / 约 3 MB
-        -> logs\2026-11\2026-11-05\shots_2026-11-05_21-38-53
-SHOT- ----- 图文对照已生成
-        -> logs\2026-11\2026-11-05\shots_2026-11-05_21-38-53\index.md
+1219-17:53:18.12 SHOT ----- 本次共保存 8 张 / 约 3 MB--------------------------------
+                            -> logs\2026-12\2026-12-19\shots_2026-12-19_21-38-53-----
 ```
 
 明细全在 `index.tsv` / `index.md` 里。要不要看图见 §8.2。
 
-日志行本身不带时间戳，所以图与日志的对应关系靠 `index.tsv` 的**序号 + 毫秒时间戳**事后切分：
-第 N 张图发生在第 N-1 张之后、第 N+1 张之前，落在这段区间里的日志行就归它。
+新格式日志带 `MMDD-HH:MM:SS.hh` 百分秒时间戳，但图与日志的对应仍主要靠得分与顺序（详见 §8.2）；`index.tsv` 保留毫秒时间戳用于截图侧排序和区间展示。
 
 上线量级参考：一次完整运行约 2000~6000 次判定，`all` 档约 640 MB（单张 JPEG 约 160 KB），
 大于 8000 张会停止保存（`_SHOT_LIMIT`）；连续写盘失败 3 次自动关闭本次截图，不影响任务本身。
@@ -1060,8 +1067,7 @@ SHOT- ----- 图文对照已生成
 `index.tsv` 是给程序读的，人看要的是「这一张图对应日志里的哪一句」。这个渲染器把一个
 `shots_*` 目录渲染成同目录下的 `index.md`：每帧一张图 + 落在它判定区间内的日志行。
 
-**开了截图就不用手跑**：`Basic_Lib.end_shots()` 在收尾时自动渲染本次的 `index.md`，控制台只多一行
-`SHOT- ----- 图文对照已生成` 加一行缩进路径。渲染失败不影响任务收尾，只打一行「生成失败」。
+**开了截图就不用手跑**：`Basic_Lib.end_shots()` 在收尾时自动渲染本次的 `index.md`，控制台只多一条 0 级 `SHOT` 日志「图文对照已生成」加一行缩进路径。渲染失败不影响任务收尾，只记录一条 0 级 `SHOT`「生成失败」。
 下面的命令是给事后用的——补渲染旧目录、只看未命中、按模板归堆。
 
 ```powershell
@@ -1087,14 +1093,13 @@ python tools/render_shots.py --no-fold          # 连拍不折叠，全部展开
 ![](000001_hit_主界面_0.012.jpg)
 *来源 match_model · 尺寸 1930x1165*
 
-    INFO- 0.012 检测到进入庭院          <- 这一段就是这张图的判定区间
+    1219-17:53:18.12 INFO 0.012 检测到进入庭院    <- 这一段就是这张图的判定区间
 
 ## #0002 miss · 体力小纸人 · 0.226（阈值 0.07）· 20:18:14.214
 ...
 ```
 
-**区间怎么切**：`.log` 的行不带时间戳（见 §7.4），所以靠 `index.tsv` 的顺序——第 N 帧的判定
-发生在前一帧之后、后一帧之前，落在这段里的日志行归它。
+**区间怎么切**：新格式日志的得分从固定列解析（续行和正文里的数字不算），无有效分数的行不参与配对；旧格式没有时间戳，只认行首 `TAG-` 后的固定分数槽，正文里的 `0.xxx` 不算得分。两种格式都按 `index.tsv` 的帧序与日志行号求 LCS：第 N 帧配到得分行后，从该行之后到下一帧配对行之前的日志归它。新格式时间戳只到百分秒且同分频繁，所以**不按时间戳切区间**。
 
 **对齐是求最长公共子序列，不是「往后找第一处同分行」**：同一个得分在一次运行里会反复出现
 （实测一次 379 帧的运行里 `0.011` 出现 19 次、`0.012` 出现 15 次），贪心会先把后面才对得上的

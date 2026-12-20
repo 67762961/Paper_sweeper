@@ -17,10 +17,18 @@ import numpy as np
 import pytest
 
 from libs import Task_Lib
+from libs.Log_Lib import log_context
 from app import Task_Jiejieyangcheng as Task
 
 
 # ---------------------------------------------------------------- 假环境
+
+
+@pytest.fixture(autouse=True)
+def _task_log_context():
+    """这里直接调用任务函数，补上正常由 run_accounts_task 提供的上下文。"""
+    with log_context(task="结界养成", account="master"):
+        yield
 
 
 class FakeList:
@@ -593,7 +601,7 @@ def test_does_not_stop_on_unchanged_screen(fake):
 
 
 def test_logs_current_best_of_same_type(fake, capsys):
-    """每读一个数字都要报「目前最高」，且只跟同类型比
+    """每读一个数字都要报「最高」，且只跟同类型比
 
     勾玉与体力单位不同，混在一起报没有意义：斗鱼的 151 不该出现在
     太鼓那一行里，否则会让人以为 76 落后了。
@@ -607,8 +615,8 @@ def test_logs_current_best_of_same_type(fake, capsys):
     Task.Jiyang_scan_list(env, PRIORITY)
     out = capsys.readouterr().out
 
-    assert "六星太鼓 收益 59 目前最高67" in out, "后读到的低收益要报出同类型最高"
-    assert "六星斗鱼 收益 118 目前最高118" in out, "斗鱼自成一体，不拿太鼓的 67 来比"
+    assert "六星太鼓 收益 59 最高67" in out, "后读到的低收益要报出同类型最高"
+    assert "六星斗鱼 收益 118 最高118" in out, "斗鱼自成一体，不拿太鼓的 67 来比"
 
 
 def test_logs_selected_card_after_reaching_end(fake, capsys):
@@ -949,7 +957,7 @@ def test_recheck_logs_redo(fake, capsys):
     Task.Jiyang_scan_list(env, PRIORITY)
     out = capsys.readouterr().out
 
-    assert "六星太鼓 复核成 六星斗鱼，这一屏重新识别" in out
+    assert "六星太鼓→六星斗鱼 重新识别" in out
 
 
 def test_recheck_gives_up_after_limit(fake, capsys):
@@ -962,9 +970,23 @@ def test_recheck_gives_up_after_limit(fake, capsys):
     Task.Jiyang_scan_list(env, PRIORITY)
     out = capsys.readouterr().out
 
-    assert "按复核结果记" in out
+    assert "六星太鼓→六星斗鱼 按复核结果记" in out
     assert len(env.opened) == Task.JIEJIE_RECHECK_TRIES + 1, \
         "重识别次数 + 最后按复核结果记的那一次"
+
+
+def test_startup_logs_use_compact_card_names(capsys):
+    """初始配置提示按新格式：箭头紧贴卡名，优先级标签简作「寄养」"""
+    settings = Task.load_jiejie_settings(None)
+    expected_order = "结界卡放置顺序 " + "→".join(Task.jiejie_card_order(settings["card"]))
+    expected_priority = "寄养 " + "→".join(
+        name for name, _ in Task.jiejie_priority_cards(settings["priority"]))
+
+    Task.Jiejieyangcheng("不存在的状态", None)
+    out = capsys.readouterr().out
+
+    assert expected_order in out
+    assert expected_priority in out
 
 
 def test_row_type_crops_around_row(monkeypatch):

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """主窗口与任务线程。"""
 
-import logging
+import traceback
 
 from PyQt6.QtCore import QThread, QTimer, pyqtSignal
 from PyQt6.QtWidgets import QApplication, QHBoxLayout, QMessageBox, QWidget
@@ -17,6 +17,7 @@ from qfluentwidgets import (
 
 import runtime
 from libs import Basic_Lib, Device_Lib
+from libs.Log_Lib import format_lines, log_eror_persist, log_task
 from app.main import (
     Full_operation,
     Single_operation,
@@ -66,11 +67,13 @@ class WorkerThread(QThread):
             # 兜底：中断异常正常应在 main 层收尾，漏到这里也按「已中断」而非异常处理
             self.task_finished.emit({"key": self.task_key, "ok": True, "error": None, "stopped": True})
         except Exception as error:
-            logging.critical("任务线程异常:", exc_info=True)
-            try:
-                print(f"TASK- ----- 任务执行出现未捕获异常: {error}")
-            except Exception:
-                pass
+            crash_text = f"任务线程异常: {error}\n{traceback.format_exc().rstrip()}"
+            log_eror_persist(
+                "任务线程异常，完整堆栈见 logs/app_crash.log",
+                level=0,
+                crash_text=crash_text,
+            )
+            log_task(f"任务执行出现未捕获异常: {error}", level=0)
             self.task_finished.emit({"key": self.task_key, "ok": False, "error": str(error), "stopped": False})
 
 
@@ -92,7 +95,7 @@ class CloseEmulatorThread(QThread):
             result = Device_Lib.close_emulators()
             self.close_finished.emit({"result": result, "error": None})
         except Exception as error:
-            logging.warning("关闭模拟器失败: %s", error)
+            log_eror_persist(f"关闭模拟器失败: {error}", level=0)
             self.close_finished.emit({"result": None, "error": str(error)})
 
 
@@ -186,14 +189,16 @@ class MainWindow(MSFluentWindow):
         # 落盘在弹窗的 validate() 里完成，这里只补一条控制台反馈；
         # 文案由弹窗自己给出（SAVED_MESSAGE），不再写死寮三十。
         message = getattr(dialog_class, "SAVED_MESSAGE", "任务设置已保存到 config/Setting.yml")
-        self.right_panel.update_console(f"INFO- ----- {message}\n")
+        # 空闲时 sys.stdout 不是 Tee，直接 log_* 进不了日志区；用同一套 0 级格式喂给日志区
+        self.right_panel.update_console("\n".join(format_lines("INFO", message, level=0)) + "\n")
 
     def on_task_toggled(self, task_key, enabled):
         """拨动行内开关：写入 config/Gui_state.yml，决定是否参与完整运行"""
         title = self._task_title(task_key)
         if set_task_switch(task_key, enabled):
             state_text = "参与" if enabled else "不参与"
-            self.right_panel.update_console(f"INFO- ----- 任务「{title}」已设置为{state_text}「完整运行」\n")
+            text = f"任务「{title}」已设置为{state_text}「完整运行」"
+            self.right_panel.update_console("\n".join(format_lines("INFO", text, level=0)) + "\n")
             return
 
         # 写盘失败：回滚界面并提示，避免界面与实际配置不一致
@@ -339,7 +344,7 @@ class MainWindow(MSFluentWindow):
         try:
             prefs = ui_prefs.load_prefs()
         except Exception as error:
-            logging.warning("读取完成动作设置失败: %s", error)
+            log_eror_persist(f"读取完成动作设置失败: {error}", level=0)
             return
 
         close_emulator = bool(prefs.get("after_run_close_emulator"))
@@ -530,7 +535,7 @@ class MainWindow(MSFluentWindow):
             after_snapshot = completion_snapshot()
             advanced = completion_advanced(self.before_snapshot, after_snapshot)
         except Exception as error:
-            logging.warning("任务完成后刷新状态失败: %s", error)
+            log_eror_persist(f"任务完成后刷新状态失败: {error}", level=0)
             advanced = {}
 
         self.left_panel.clear_running()

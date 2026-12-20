@@ -18,6 +18,7 @@ import paths
 import ruamel.yaml
 import shutil
 import threading
+from libs.Log_Lib import log_info, log_move, log_shot, log_wait
 
 # ---- 中断机制（GUI「中断运行」按钮）----
 # 任务层不允许捕获 TaskStopped，让它一路抛到 app/main.py 统一收尾。
@@ -90,7 +91,7 @@ def scroll_wheel(hwnd, notches):
         check_stop()
         pyautogui.scroll(int(notches / abs(notches)))
         _sleep_with_stop(0.01)
-    print("        MOVE- mmmmm 滚轮滚动{Length}".format(Length=notches))
+    log_move(f"滚轮滚动{notches}")
 
 
 # ---- 系统睡眠（GUI「完整运行完成后让电脑睡眠」）----
@@ -145,13 +146,13 @@ def _enable_shutdown_privilege():
             _TOKEN_ADJUST_PRIVILEGES | _TOKEN_QUERY,
             ctypes.byref(token),
         ):
-            print("        WAIT- ----- 打开进程令牌失败:", kernel32.GetLastError())
+            log_wait(f"打开进程令牌失败: {kernel32.GetLastError()}", level=0)
             return False
 
         try:
             luid = _LUID()
             if not advapi32.LookupPrivilegeValueW(None, _SE_SHUTDOWN_NAME, ctypes.byref(luid)):
-                print("        WAIT- ----- 查询关机特权失败:", kernel32.GetLastError())
+                log_wait(f"查询关机特权失败: {kernel32.GetLastError()}", level=0)
                 return False
 
             privileges = _TOKEN_PRIVILEGES()
@@ -162,20 +163,20 @@ def _enable_shutdown_privilege():
             if not advapi32.AdjustTokenPrivileges(
                 token, False, ctypes.byref(privileges), 0, None, None
             ):
-                print("        WAIT- ----- 启用关机特权失败:", kernel32.GetLastError())
+                log_wait(f"启用关机特权失败: {kernel32.GetLastError()}", level=0)
                 return False
 
             # AdjustTokenPrivileges 成功但没拿到权限时只置 ERROR_NOT_ALL_ASSIGNED，
             # 必须单独检查，否则会误以为成功
             error = kernel32.GetLastError()
             if error == _ERROR_NOT_ALL_ASSIGNED:
-                print("        WAIT- ----- 关机特权未被授予 当前账户可能无权睡眠")
+                log_wait("关机特权未被授予 当前账户可能无权睡眠", level=0)
                 return False
             return True
         finally:
             kernel32.CloseHandle(ctypes.c_void_p(token.value))
     except Exception as error:
-        print("        WAIT- ----- 启用关机特权时异常:", error)
+        log_wait(f"启用关机特权时异常: {error}", level=0)
         return False
 
 
@@ -201,7 +202,7 @@ def power_action(action):
     （如远程控制软件）继续运行，因此注销后仍可远程接管。
     """
     if action not in POWER_ACTIONS:
-        print("        WAIT- ----- 未知的电源动作:", action)
+        log_wait(f"未知的电源动作: {action}", level=0)
         return False
 
     if not _enable_shutdown_privilege():
@@ -216,13 +217,13 @@ def power_action(action):
             flag = _EWX_LOGOFF if action == "logoff" else _EWX_POWEROFF
             result = ctypes.windll.user32.ExitWindowsEx(flag, 0)
     except Exception as error:
-        print("        WAIT- ----- 执行电源动作异常:", action, error)
+        log_wait(f"执行电源动作异常: {action} {error}", level=0)
         return False
 
     if not result:
-        print("        WAIT- ----- 电源动作被拒绝:", action, ctypes.windll.kernel32.GetLastError())
+        log_wait(f"电源动作被拒绝: {action} {ctypes.windll.kernel32.GetLastError()}", level=0)
         return False
-    print("        INFO- ----- 已请求电源动作:", action)
+    log_info(f"已请求电源动作: {action}", level=0)
     return True
 
 
@@ -259,14 +260,14 @@ def write_image(file_path, img, quality=80):
         elif suffix in (".jpg", ".jpeg"):
             Ok, Buffer = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, quality])
         else:
-            print("        WAIT- ----- 截图写盘失败:", file_path, "不支持的图片后缀:", suffix or "（无后缀）")
+            log_wait(f"截图写盘失败: {file_path} 不支持的图片后缀: {suffix or '（无后缀）'}", fallback_level0=True)
             return False
         if not Ok:
             return False
         Buffer.tofile(file_path)
         return True
     except Exception as error:
-        print("        WAIT- ----- 截图写盘失败:", file_path, error)
+        log_wait(f"截图写盘失败: {file_path} {error}", fallback_level0=True)
         return False
 
 
@@ -333,7 +334,7 @@ def begin_shots(log_file_path, mode=None, shot_dir=None):
         _SHOT_INDEX = open(os.path.join(_SHOT_DIR, "index.tsv"), "w", encoding="utf-8")
         _SHOT_INDEX.write("序号\t时间\t结果\t来源\t模板\t得分\t阈值\t尺寸\t裁剪偏移\t文件\n")
     except OSError as error:
-        print("        WAIT- ----- 无法创建截图目录，已关闭截图:", error)
+        log_wait(f"无法创建截图目录，已关闭截图: {error}", level=0)
         _SHOT_MODE = "off"
 
 
@@ -351,21 +352,20 @@ def _render_shot_index():
         text_lines = render_shots.render_run(_SHOT_DIR)
         path = render_shots.write_index(_SHOT_DIR, text_lines)
     except Exception as error:
-        print("SHOT- ----- 图文对照生成失败（不影响本次运行）:", error)
+        log_shot(f"图文对照生成失败（不影响本次运行）: {error}", level=0)
         return None
-    print("SHOT- ----- 图文对照已生成")
-    print(f"        -> {path}")
+    log_shot(f"图文对照已生成\n-> {path}", level=0)
     return path
 
 
 def end_shots():
     """收尾：打汇总、关 index.tsv、自动生成 index.md
 
-    控制台固定两行 `SHOT-`（与 `TASK-` 同级、顶格不缩进），路径单独一行缩进：
-        SHOT- ----- 本次共保存 8 张 / 约 3 MB
-                -> logs\\2026-11\\...\\shots_2026-11-05_21-38-53
-        SHOT- ----- 图文对照已生成
-                -> logs\\2026-11\\...\\shots_2026-11-05_21-38-53\\index.md
+    控制台固定两条 0 级 SHOT 主行，路径走 28 空格续行：
+        MMDD-HH:MM:SS.hh SHOT ----- 本次共保存 8 张 / 约 3 MB
+                                    -> logs\\2026-11\\...\\shots_2026-11-05_21-38-53
+        MMDD-HH:MM:SS.hh SHOT ----- 图文对照已生成
+                                    -> logs\\2026-11\\...\\shots_2026-11-05_21-38-53\\index.md
     逐张明细一律只进 index.tsv / index.md，不刷控制台。
     """
     global _SHOT_MODE, _SHOT_INDEX
@@ -379,8 +379,11 @@ def end_shots():
         # 汇总行：张数 + 体积，路径单独一行缩进（一行塞俩太长，日志里会折行）
         # 体积靠累加每张写盘后的 os.path.getsize，不额外扫目录
         #（扫几千个文件要几百毫秒，收尾时没必要再付一次）
-        print(f"SHOT- ----- 本次共保存 {_SHOT_SAVED} 张 / 约 {_SHOT_BYTES / 1048576:.0f} MB")
-        print(f"        -> {_SHOT_DIR}")
+        log_shot(
+            f"本次共保存 {_SHOT_SAVED} 张 / 约 {_SHOT_BYTES / 1048576:.0f} MB"
+            f"\n-> {_SHOT_DIR}",
+            level=0,
+        )
         # 开截图本来就是为了排查，跑完直接把图文对照摆好，省得再手敲命令。
         # 一张都没存下来就不生成，免得留下一份「没有可渲染的记录」的空文档。
         if _SHOT_SAVED:
@@ -420,7 +423,7 @@ def _record_shot(img, origin, model_path, score, threshold, hit,
         if not write_image(Path, Img_display):
             _SHOT_FAILS += 1
             if _SHOT_FAILS >= 3:
-                print("        WAIT- ----- 截图连续写盘失败，本次运行已停止保存截图")
+                log_wait("截图连续写盘失败，本次运行已停止保存截图", fallback_level0=True)
                 _SHOT_MODE = "off"
             return
         _SHOT_SAVED += 1
@@ -452,7 +455,7 @@ def _record_shot(img, origin, model_path, score, threshold, hit,
         raise                      # 中断必须一路抛到 main
     except Exception as error:
         _SHOT_FAILS += 1
-        print("        WAIT- ----- 截图保存异常:", error)
+        log_wait(f"截图保存异常: {error}", fallback_level0=True)
         if _SHOT_FAILS >= 3:
             _SHOT_MODE = "off"
 
@@ -1264,7 +1267,7 @@ def move_to_range(hwnd, loc):
     ctypes.windll.user32.SetForegroundWindow(hwnd)
     # 检测Loc是否为空
     if not loc or len(loc) < 2:
-        print("Loc参数非法 ", loc, " 跳过鼠标移动操作")
+        log_wait(f"Loc参数非法 {loc} 跳过鼠标移动操作", fallback_level0=True)
         return 0
 
     if hwnd:
@@ -1299,7 +1302,7 @@ def click(hwnd, loc, wait_seconds):
     ctypes.windll.user32.SetForegroundWindow(hwnd)
     # 先移动鼠标到目标位置
     if not move_to_range(hwnd, loc):
-        print("点击位置无效 跳过点击操作")
+        log_wait("点击位置无效 跳过点击操作", fallback_level0=True)
         return 0
     else:
         # 执行点击操作
@@ -1317,13 +1320,13 @@ def find_and_click_window(hwnd, model_path, threshold, message_ok, message_fail)
     if Range and (len(Range) >= 2):
         Range, Matchs = find_match_in_window(hwnd, model_path, threshold, 0)
         if click(hwnd, Range, 1):
-            print("        INFO-", Matchs, message_ok)
+            log_info(message_ok, score=Matchs)
             return 1
         else:
-            print("        INFO- 点击失败", Matchs, message_fail)
+            log_info(f"点击失败 {message_fail}", score=Matchs)
             return 0
     else:
-        print("        INFO-", Matchs, message_fail)
+        log_info(message_fail, score=Matchs)
         return 0
 
 
@@ -1348,10 +1351,10 @@ def find_and_click_screen(model_path, threshold, message_ok, message_fail):
         Matchs = 0
     if Range:
         click(None, Range, 1)
-        print("        INFO-", Matchs, message_ok)
+        log_info(message_ok, score=Matchs)
         return 1
     else:
-        print("        INFO-", Matchs, message_fail)
+        log_info(message_fail, score=Matchs)
         return 0
 
 
@@ -1375,8 +1378,8 @@ def read_config(file_path):
             data = yaml.load(f)
     except (OSError, UnicodeDecodeError, ruamel.yaml.YAMLError) as error:
         reason = str(error).splitlines()[0] if str(error) else type(error).__name__
-        print("        INFO- ----- 配置文件无法解析，按空配置处理:", file_path)
-        print("        INFO- -----", reason)
+        log_info(f"配置文件无法解析，按空配置处理: {file_path}", level=0)
+        log_info(reason, level=0)
         return {}
 
     # 空文件解析结果是 None，统一成空字典，避免调用方对 None 取键
@@ -1407,5 +1410,5 @@ def _backup_corrupt_config(file_path):
         shutil.copy2(file_path, backup_path)
         return backup_path
     except OSError as error:
-        print("        WAIT- ----- 备份损坏配置失败:", error)
+        log_wait(f"备份损坏配置失败: {error}", fallback_level0=True)
         return None
