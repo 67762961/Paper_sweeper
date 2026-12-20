@@ -1,12 +1,13 @@
 # -*- coding: utf-8 -*-
-"""libs 四层拆分的依赖方向守卫。
+"""libs 分层（L0 Log_Lib + 原四层）的依赖方向守卫。
 
-拆分后只允许上层 import 下层：
+只允许上层 import 下层：
 
-- L1 Basic_Lib：不依赖任何其它 libs 层
-- L2 Device_Lib：只依赖 Basic_Lib
-- L3 Step_Lib：只依赖 Basic_Lib / Device_Lib
-- L4 Task_Lib：只依赖 Basic_Lib
+- L0 Log_Lib：只依赖标准库，不依赖其它 libs 层
+- L1 Basic_Lib：只依赖 Log_Lib
+- L2 Device_Lib：只依赖 Basic_Lib / Log_Lib
+- L3 Step_Lib：只依赖 Basic_Lib / Device_Lib / Log_Lib
+- L4 Task_Lib：只依赖 Basic_Lib / Log_Lib
 
 另外守住三件事：
 1. 不再存在 libs/Lib.py 门面，任何源码都不得 import 它；
@@ -25,10 +26,11 @@ LIBS_DIR = PROJECT_ROOT / "libs"
 
 # 层 → 允许依赖的层
 ALLOWED = {
-    "Basic_Lib": set(),
-    "Device_Lib": {"Basic_Lib"},
-    "Step_Lib": {"Basic_Lib", "Device_Lib"},
-    "Task_Lib": {"Basic_Lib"},
+    "Log_Lib": set(),
+    "Basic_Lib": {"Log_Lib"},
+    "Device_Lib": {"Basic_Lib", "Log_Lib"},
+    "Step_Lib": {"Basic_Lib", "Device_Lib", "Log_Lib"},
+    "Task_Lib": {"Basic_Lib", "Log_Lib"},
 }
 
 # 拆分前的大驼峰函数名（旧名 → 新名），拆分后不应再出现
@@ -172,6 +174,7 @@ def test_legacy_names_gone_from_sources():
 
 def test_public_api_lives_in_expected_layer():
     expected = {
+        "Log_Lib": ["display_width", "wrap_text", "format_timestamp", "format_lines", "log", "current_context", "log_context"],
         "Basic_Lib": ["click", "match_model", "read_config", "write_config", "power_action", "request_stop", "begin_shots"],
         "Device_Lib": ["find_window", "close_emulators", "wait_and_dismiss", "jiejie_read_yield", "find_mumu_manager"],
         "Step_Lib": ["ensure_window", "log_in", "itface_host", "team_preset", "press_esc"],
