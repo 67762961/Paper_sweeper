@@ -81,11 +81,17 @@ def plan_month_cleanup(keep_months):
     return [path for _name, path in months[:-keep_months]], months[-keep_months:]
 
 
-def plan_day_cleanup(kept_months, keep_days):
-    """在保留的月份目录内，找出早于 keep_days 天的日期目录"""
+def plan_day_cleanup(kept_months, keep_days, today=None):
+    """在保留的月份目录内，找出早于 keep_days 天的日期目录
+
+    today 缺省取 datetime.date.today()；测试可传固定日期，避免依赖真实时钟。
+    恰好落在 cutoff（today - keep_days）当天的目录保留，早于它的才删。
+    """
     if keep_days <= 0:
         return []
-    cutoff = datetime.date.today() - datetime.timedelta(days=keep_days)
+    if today is None:
+        today = datetime.date.today()
+    cutoff = today - datetime.timedelta(days=keep_days)
     stale = []
     for _name, month_path in kept_months:
         for day_name in sorted(os.listdir(month_path)):

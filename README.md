@@ -261,7 +261,7 @@ python -m pytest
 python tools/check_pics.py
 ```
 
-`pytest` 只覆盖**不依赖真实游戏窗口**的纯逻辑，当前收集到 875 个用例：
+`pytest` 只覆盖**不依赖真实游戏窗口**的纯逻辑，当前收集到 902 个用例：
 
 | 文件 | 用例数 | 覆盖内容 |
 |---|---|---|
@@ -271,7 +271,7 @@ python tools/check_pics.py
 | `tests/test_config_backup.py` | 15 | **损坏配置先备份再重置**：重置前生成 `.corrupt-*.bak`，历史记录不被静默清空 |
 | `tests/test_paths.py` | 18 | **`config/` 与 `state/` 分层**：路径常量位置、旧布局迁移（不覆盖、不复制）、迁移后四个读取入口都能读到旧数据 |
 | `tests/test_runtime.py` | 9 | **`runtime.py` 命名约定**：`stop_thread` 可被消费、`config/` 里不能有 `__init__.py`、全项目禁止 `import config` |
-| `tests/test_logs.py` | 16 | 日志按年月分层、`clean_logs.py` 的按月/按天清理计划（只碰 `YYYY-MM` 目录）、**日志与截图同 stamp 同目录**、收尾只多一行汇总、关闭时不建目录 |
+| `tests/test_logs.py` | 19 | 日志按年月分层、`clean_logs.py` 的按月/按天清理计划（只碰 `YYYY-MM` 目录、可注入固定 today 的 cutoff 边界）、**日志与截图同 stamp 同目录**、收尾只多一行汇总、关闭时不建目录 |
 | `tests/test_check_pics.py` | 15 | `tools/check_pics.py` 自身的判定逻辑（失效引用、大小写不一致、死图、动态拼接豁免） |
 | `tests/test_emulator_close.py` | 46 | **关闭模拟器**：受控账号只来自 `启动项`、实例号解析、**MuMuManager 路径推导**（不写死安装路径）、两种子命令顺序的降级、找不到管理器时降级为关窗口、**关闭流程绝不调用会启动游戏的 `ensure_window`**；末尾还有**电源动作**：三种动作各走对 API、睡眠参数不是休眠、关机用 `EWX_POWEROFF`、不加强制标志位、未知动作/特权失败/返回 0/异常 |
 | `tests/test_prefs_after_run.py` | 34 | **完成动作偏好的读写与回落**：两个开关默认关闭、电源动作默认睡眠、三种动作可读回、7 种非法值回落、字符串 `"false"` / 数字 / `null` 都回落默认（不做校验会误触发睡眠）、开关与动作互不影响、保存不丢已有键 |
@@ -293,20 +293,20 @@ python tools/check_pics.py
 | `tests/test_step_lib_window.py` | 3 | 窗口保障（`ensure_window`）与登录（`log_in`）：找到窗口直接返回不启动、找不到最多启动 `attempts` 轮、`log_in` 启动后只找窗口不递归 |
 | `tests/test_prefs_shots.py` | 26 | **截图档位的读写与回落**：默认 `off`、三档往返、13 种非法值回落、不改动其它键、老配置缺键也能读 |
 | `tests/test_settings_dialog_shots.py` | 14 | **设置弹窗的截图下拉框**（真实控件）：三项顺序与 `VALID_SHOT_MODES` 一致、打开时回显已保存档位、`values()` 键集合、能真的写进 `state/gui.json`、带容量与语义提示 |
-| `tests/test_render_shots.py` | 41 | **截图渲染器**：读 `index.tsv` 十列、按 stamp 反推 `.log`、**LCS 对齐**（同分密集出现时不错位、不共用同一行）、区间切分（连续未对齐不劈开）、图文对照输出、连拍折叠只合并同模板、未对齐如实标注不编造上下文、`--miss-only` / `--by-template` / `--no-fold`、`iter_shot_dirs` 与 `resolve_targets` |
+| `tests/test_render_shots.py` | 46 | **截图渲染器**：读 `index.tsv` 十列、按 stamp 反推 `.log`、**LCS 对齐**（同分密集出现时不错位、不共用同一行）、区间切分（连续未对齐不劈开）、图文对照输出、连拍折叠只合并同模板、未对齐如实标注不编造上下文、`--miss-only` / `--by-template` / `--no-fold`、`iter_shot_dirs` 与 `resolve_targets` |
 | `tests/test_open_settings_save.py` | 8 | **设置保存路径**：成功时落盘并应用、**写盘失败弹提示且不应用改动**、取消时一次都不写、合并而非覆盖 |
 | `tests/test_basic_lib_guards.py` | 21 | 基础库边界保护：`match_model` 的无效搜索区域、`write_image` 的后缀编码 |
 | `tests/test_task_lib_gating.py` | 11 | `Task_Lib` 准入策略与共享任务门禁 |
 | `tests/test_task_lib_state.py` | 18 | `Task_Lib` 账号任务状态流 |
 | `tests/test_task_thirty_accounts.py` | 12 | 真蛇与寮三十共用配置中的主副账号，而不是 `Last_times.yml` 的 key |
 | `tests/test_step_lib_recovery.py` | 18 | `Step_Lib` 庭院复位与卷轴返回值的纯逻辑 |
-| `tests/test_log_colors.py` | 4 | 日志区按新格式 TAG 着色及续行继承 |
-| `tests/test_log_format_reader.py` | 3 | 新格式日志读取端：坏行拒绝、旧格式兼容、混合日志对齐 |
-| `tests/test_log_lib.py` | 39 | `Log_Lib` 的列宽、折行、时间戳、格式与上下文 |
+| `tests/test_log_colors.py` | 5 | 日志区按新格式 TAG 着色及续行继承 |
+| `tests/test_log_format_reader.py` | 9 | 新格式日志读取端：坏行拒绝、旧格式兼容、混合日志对齐 |
+| `tests/test_log_lib.py` | 49 | `Log_Lib` 的列宽、折行、时间戳、格式与上下文 |
 | `tests/test_logging_migration.py` | 14 | UI/GUI 的 `logging.*` 与异常路径迁移到新日志格式后的回归 |
 | `tests/test_main_logging.py` | 3 | `app.main` 生命周期日志的新格式回归：0 级且无旧尾饰 |
 | `tests/test_task_lib_logging.py` | 6 | `Task_Lib` 模板日志的上下文归属与恢复 |
-| `tests/test_task_thirty_logging.py` | 5 | 寮三十/真蛇的日志上下文归属：真蛇 task 槽、账号切换、共享汇总 |
+| `tests/test_task_thirty_logging.py` | 7 | 寮三十/真蛇的日志上下文归属：真蛇 task 槽、账号切换、共享汇总 |
 | `tests/test_示例_教学用.py` | 10 | 教学示例（不计入上表的覆盖统计，但会被 `pytest` 一起跑） |
 
 > 新增任务时，先跑 `python -m pytest tests/test_task_registry.py` —— 忘记登记注册表或状态键写错会立刻失败。
@@ -525,7 +525,7 @@ python -m pytest --lf                         # 只重跑上次失败的
 - 鼠标点击、键盘输入
 - 界面渲染
 
-**不要为了凑覆盖率去测不该测的**。当前 875 个用例覆盖的都是「改错了会静默出错」的地方，这才是测试的价值所在。
+**不要为了凑覆盖率去测不该测的**。当前 902 个用例覆盖的都是「改错了会静默出错」的地方，这才是测试的价值所在。
 
 ---
 
