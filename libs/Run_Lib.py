@@ -31,6 +31,7 @@ INDEX_HEADER = "序号\t时间\t结果\t来源\t模板\t得分\t阈值\t尺寸\t
 _SESSION_LOCK = threading.RLock()
 _ACTIVE_SESSION = None
 _SHOT_BAD_CHARS = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
+_TSV_WHITESPACE = re.compile(r"[ \t\r\n]+")
 
 
 class Tee(QObject):
@@ -106,6 +107,11 @@ def _filename_part(value, fallback):
     text = re.sub(r"\s+", " ", text).strip(" .")
     text = text[:40].rstrip(" .")
     return text or fallback
+
+
+def _tsv_field(value):
+    """TSV 字段把制表符、回车和换行折叠为空格，避免破坏列结构。"""
+    return _TSV_WHITESPACE.sub(" ", str(value))
 
 
 def _score_text(score):
@@ -474,7 +480,7 @@ class RunSession:
             try:
                 row = make_row(seq, when, width, height, name)
                 if self._index_handle is not None:
-                    self._index_handle.write("\t".join(row) + "\n")
+                    self._index_handle.write("\t".join(_tsv_field(cell) for cell in row) + "\n")
                     self._index_handle.flush()
             except Exception as error:
                 self._warn(f"截图索引写入失败：{error}")

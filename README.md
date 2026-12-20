@@ -287,7 +287,7 @@ python -m pytest
 python tools/check_pics.py
 ```
 
-`pytest` 只覆盖**不依赖真实游戏窗口**的纯逻辑，当前收集到 955 个用例：
+`pytest` 只覆盖**不依赖真实游戏窗口**的纯逻辑，当前收集到 956 个用例：
 
 > 新增/删除用例后跑 `python tools/check_test_counts.py`（`--fix` 回填）；文档数字对不上时 `pytest` 里的守卫也会直接红。
 
@@ -319,7 +319,7 @@ python tools/check_pics.py
 | `tests/test_lib_match_multi.py` | 31 | 多目标/多命中匹配原语：`match_models_in_image` 取最像、`match_models_in_image_all` 黑块迭代、`match_models_rows` 聚行 |
 | `tests/test_shots.py` | 14 | **RunSession 自动匹配截图**：`off` 不存自动图但照常出报告、`miss` 只存未命中、`all` 每次判定一张；四个匹配原语经 `set_shot_sink` / `_report_shot` 上报、未命中记最像分数、`models_all` 保留原始帧、裁剪偏移；会话结束恢复接收器，无会话时空操作，`TaskStopped` 不被吞；GUI 按 `shot_mode` 传参 |
 | `tests/test_lib_layers.py` | 12 | **`libs/` 六层依赖方向守卫**：L0 `Log_Lib` 只依赖标准库；L1 只依赖 L0；L2 只依赖 L0/L1；L3 只依赖 L0/L1/L2；L4 只依赖 L0/L1；L5 `Run_Lib` 只依赖 L0/L1；`libs/Lib.py` 门面不存在且无人 import；`libs/__init__.py` 不做 re-export；公共 API 归属层正确；只读 `find_window` 与会启动游戏的 `ensure_window` 分层隔离 |
-| `tests/test_run_lib.py` | 30 | **统一运行会话 `RunSession`**：Tee 行缓冲与恢复、年月日运行目录与同名碰撞、`run.json` / `index.tsv` 元数据、检查与失败截图、自动截图三档与 8000 张上限、手动截图不受限、异常/中断 outcome、报告在日志关闭后生成且不掩盖原异常、嵌套会话拒绝与退出还原 sink |
+| `tests/test_run_lib.py` | 31 | **统一运行会话 `RunSession`**：Tee 行缓冲与恢复、年月日运行目录与同名碰撞、`run.json` / `index.tsv` 元数据、检查与失败截图、自动截图三档与 8000 张上限、手动截图不受限、异常/中断 outcome、报告在日志关闭后生成且不掩盖原异常、TSV 标签控制空白清洗、嵌套会话拒绝与退出还原 sink |
 | `tests/test_realtest.py` | 14 | **本地实机测试入口**：用例名/路径解析、`run(run)` 契约、缺失/非法入口退出码、`passed` / `completed` / `failed` / `error` / 中断 130、`--debug-shots` 只影响当次不改 `gui.json`、导入失败与 CLI 帮助 |
 | `tests/test_step_lib_window.py` | 3 | 窗口保障（`ensure_window`）与登录（`log_in`）：找到窗口直接返回不启动、找不到最多启动 `attempts` 轮、`log_in` 启动后只找窗口不递归 |
 | `tests/test_prefs_shots.py` | 26 | **截图档位的读写与回落**：默认 `off`、三档往返、13 种非法值回落、不改动其它键、老配置缺键也能读 |
@@ -556,7 +556,7 @@ python -m pytest --lf                         # 只重跑上次失败的
 - 鼠标点击、键盘输入
 - 界面渲染
 
-**不要为了凑覆盖率去测不该测的**。当前 955 个用例覆盖的都是「改错了会静默出错」的地方，这才是测试的价值所在。
+**不要为了凑覆盖率去测不该测的**。当前 956 个用例覆盖的都是「改错了会静默出错」的地方，这才是测试的价值所在。
 
 ---
 

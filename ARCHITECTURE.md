@@ -119,7 +119,7 @@ flowchart LR
 │   ├── hunt/                      狩猎战（麒麟/阴界之门）
 │   ├── thirty/                    寮三十与真蛇
 │   └── team/                      编队预设（部分由 team_preset 动态拼接）
-├── tests/                         pytest 用例（955 个，纯逻辑不碰窗口）
+├── tests/                         pytest 用例（956 个，纯逻辑不碰窗口）
 ├── logs/<YYYY-MM>/<YYYY-MM-DD>/run_<时间>_<kind>_<name>/   一次运行的统一运行包
 │   ├── run.log                    日志（GUI 控制台仍同步显示）
 │   ├── run.json                   结果、检查项、错误、图片数等机器可读数据
@@ -1073,7 +1073,7 @@ logs/2026-12/2026-12-20/run_20261220-204500_gui_full/
 
 ### 8.2 查看运行报告（`tools/render_shots.py`）
 
-`index.tsv` 是给程序读的，人看的是同目录的 `index.md`：顶部给 outcome、失败检查（置顶并带截图链接）、完整检查清单和图片统计，下面按帧展示图片 + 落在它判定区间内的日志行。
+`index.tsv` 是给程序读的，人看的是同目录的 `index.md`：顶部给 outcome、失败检查（置顶并带截图链接）、完整检查清单和图片统计，下面按帧展示图片 + 落在它判定区间内的日志行。写 `index.tsv` 前会把每个字段里的连续空白（空格、制表符、回车、换行）折叠为一个空格，避免手动截图标签或检查 id 破坏 12 列结构；`run.json` 里检查 id 等原始值不变。
 
 **运行结束就自动生成**：`RunSession` 在日志关闭后调用 `render_run()`，不依赖是否开启截图。报告生成失败不影响任务 outcome，可事后补渲染。新运行包读取 `run.json`、12 列 `index.tsv` 和同目录 `run.log`；旧 `shots_*` 目录仍按 10 列索引与同 stamp 的 `.log` 兼容读取。
 

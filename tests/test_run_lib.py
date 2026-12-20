@@ -261,6 +261,34 @@ def test_capture_works_when_shot_mode_off_and_cleans_label(tmp_path, monkeypatch
     assert _meta(run)["outcome"] == "completed"
 
 
+def test_index_tsv_sanitizes_control_whitespace_but_keeps_check_id(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(Basic_Lib, "screenshot_window", lambda hwnd: _image())
+    label = "战前\t\t准备\r\n 第二行"
+    check_id = "检查\t一\r\n二"
+    with _session(tmp_path, name="TSV清洗") as run:
+        assert run.capture(label, hwnd=1) == 1
+        assert run.check(check_id, False, hwnd=1) is False
+        assert run.checks[0]["id"] == check_id
+
+    lines = Path(run.index_path).read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 3
+    rows = [line.split("\t") for line in lines[1:]]
+    assert [len(row) for row in rows] == [12, 12]
+    assert [row[10] for row in rows] == ["capture", "check_fail"]
+    assert [row[11] for row in rows] == ["战前 准备 第二行", "检查 一 二"]
+
+    from tools.render_shots import parse_index
+
+    parsed = parse_index(run.run_dir)
+    assert [row["标签"] for row in parsed] == ["战前 准备 第二行", "检查 一 二"]
+    assert [row["类别"] for row in parsed] == ["capture", "check_fail"]
+    meta = _meta(run)
+    assert meta["checks"][0]["id"] == check_id
+    assert meta["outcome"] == "failed"
+
+
 def test_capture_failure_does_not_consume_number_or_overwrite(tmp_path, monkeypatch):
     monkeypatch.setattr(Basic_Lib, "screenshot_window", lambda hwnd: _image())
     with _session(tmp_path) as run:
