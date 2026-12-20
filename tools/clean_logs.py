@@ -39,6 +39,11 @@ MONTH_PATTERN = re.compile(r"^\d{4}-\d{2}$")
 DAY_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
+def _today():
+    """返回今天的日期；收口成独立函数，测试可直接替换，不用改全局 datetime.date"""
+    return datetime.date.today()
+
+
 def iter_month_dirs():
     """按名字升序返回所有月份目录（旧 -> 新）"""
     if not os.path.isdir(LOGS_DIR):
@@ -84,13 +89,13 @@ def plan_month_cleanup(keep_months):
 def plan_day_cleanup(kept_months, keep_days, today=None):
     """在保留的月份目录内，找出早于 keep_days 天的日期目录
 
-    today 缺省取 datetime.date.today()；测试可传固定日期，避免依赖真实时钟。
+    today 缺省走 _today()；测试可传固定日期或替换 _today，避免依赖真实时钟。
     恰好落在 cutoff（today - keep_days）当天的目录保留，早于它的才删。
     """
     if keep_days <= 0:
         return []
     if today is None:
-        today = datetime.date.today()
+        today = _today()
     cutoff = today - datetime.timedelta(days=keep_days)
     stale = []
     for _name, month_path in kept_months:

@@ -259,13 +259,8 @@ def test_plan_day_cleanup_cutoff_boundary(day_month):
 
 
 def test_plan_day_cleanup_defaults_to_today(day_month, monkeypatch):
-    """不传 today 时仍按 date.today() 算 cutoff"""
-    class _FixedDate(datetime.date):
-        @classmethod
-        def today(cls):
-            return cls(2026, 11, 20)
-
-    monkeypatch.setattr(clean_logs.datetime, "date", _FixedDate)
+    """不传 today 时走 _today()，测试只替换这个收口函数"""
+    monkeypatch.setattr(clean_logs, "_today", lambda: _FIXED_TODAY)
     for name in ("2026-10-20", "2026-10-21"):
         (day_month / name).mkdir()
 
