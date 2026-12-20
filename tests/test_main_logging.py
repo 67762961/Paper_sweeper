@@ -39,6 +39,33 @@ def _assert_zero_level(line):
     assert Log_Lib.display_width(line) == Log_Lib.LOG_WIDTH
 
 
+def _unwrap_zero_level(lines):
+    """拼回被折行的 0 级日志，便于断言摘要里的完整路径。"""
+    continuation = " " * Log_Lib.LEVEL0_PREFIX + Log_Lib.CONTINUATION_MARKER
+    pieces = []
+    for line in lines:
+        if line.startswith(continuation):
+            pieces.append(line[len(continuation):])
+        else:
+            pieces.append(line)
+    unwrapped = []
+    for piece in pieces:
+        if Log_Lib.LEVEL0_PADDING_MARKER in piece:
+            piece = piece[:piece.rfind(Log_Lib.LEVEL0_PADDING_MARKER)]
+        else:
+            piece = piece.rstrip("-")
+        unwrapped.append(piece)
+    return "".join(unwrapped)
+
+
+def _assert_shot_summary(lines, tmp_path):
+    assert len(lines) >= 5
+    summary = _unwrap_zero_level(lines[4:])
+    assert " SHOT ----- 本次截图 0 张，报告：" in summary
+    assert str(tmp_path) in summary
+    assert summary.rstrip().endswith("index.md")
+
+
 def test_full_operation使用零级新格式(monkeypatch, capsys, tmp_path):
     monkeypatch.chdir(tmp_path)
     task = DummyTask()
@@ -48,14 +75,17 @@ def test_full_operation使用零级新格式(monkeypatch, capsys, tmp_path):
     assert result == {"stopped": False, "executed": 1, "skipped": 0}
     assert task.calls == 1
     lines = capsys.readouterr().out.splitlines()
-    assert len(lines) == 4
+    assert len(lines) >= 5
     assert "运行开始：full" in lines[0]
     assert "完整运行流程开始" in lines[1]
     assert "完整运行流程结束" in lines[2]
     assert "运行结束：completed" in lines[3]
-    for line in lines:
+    for line in lines[:4] + lines[4:5]:
         _assert_zero_level(line)
+    for line in lines:
         assert "=====" not in line
+        assert Log_Lib.display_width(line) == Log_Lib.LOG_WIDTH
+    _assert_shot_summary(lines, tmp_path)
 
     meta = _latest_meta(tmp_path)
     assert (meta["kind"], meta["name"], meta["outcome"]) == ("gui", "full", "completed")
@@ -94,14 +124,17 @@ def test_single_operation使用零级新格式(monkeypatch, capsys, tmp_path):
     result = main.Single_operation("dummy")
     assert result == {"key": "dummy", "ok": True, "reason": None, "stopped": False}
     lines = capsys.readouterr().out.splitlines()
-    assert len(lines) == 4
+    assert len(lines) >= 5
     assert "运行开始：dummy" in lines[0]
     assert "MAIN ----- 单任务运行开始：测试任务" in lines[1]
     assert "MAIN ----- 单任务运行结束：测试任务" in lines[2]
     assert "运行结束：completed" in lines[3]
-    for line in lines:
+    for line in lines[:4] + lines[4:5]:
         _assert_zero_level(line)
+    for line in lines:
         assert "=====" not in line
+        assert Log_Lib.display_width(line) == Log_Lib.LOG_WIDTH
+    _assert_shot_summary(lines, tmp_path)
     meta = _latest_meta(tmp_path)
     assert (meta["kind"], meta["name"], meta["outcome"]) == ("gui", "dummy", "completed")
 

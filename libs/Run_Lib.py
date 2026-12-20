@@ -612,6 +612,13 @@ class RunSession:
                     self._write_final_log(outcome)
                 except Exception as error:
                     self._warn(f"写入运行结果日志失败：{error}")
+                try:
+                    log_shot(
+                        f"本次截图 {self._shot_count} 张，报告：{self.report_path}",
+                        level=0,
+                    )
+                except Exception as error:
+                    self._warn(f"写入截图摘要失败：{error}")
             except BaseException as error:
                 finalize_error = error
                 self._warn(f"运行收尾失败：{error}")

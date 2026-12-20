@@ -119,7 +119,7 @@ flowchart LR
 │   ├── hunt/                      狩猎战（麒麟/阴界之门）
 │   ├── thirty/                    寮三十与真蛇
 │   └── team/                      编队预设（部分由 team_preset 动态拼接）
-├── tests/                         pytest 用例（952 个，纯逻辑不碰窗口）
+├── tests/                         pytest 用例（955 个，纯逻辑不碰窗口）
 ├── logs/<YYYY-MM>/<YYYY-MM-DD>/run_<时间>_<kind>_<name>/   一次运行的统一运行包
 │   ├── run.log                    日志（GUI 控制台仍同步显示）
 │   ├── run.json                   结果、检查项、错误、图片数等机器可读数据
@@ -1069,7 +1069,7 @@ logs/2026-12/2026-12-20/run_20261220-204500_gui_full/
 
 一次完整运行约 2000～6000 次判定，`all` 档约 640 MB（单张 JPEG 约 160 KB）；自动匹配图达到 `AUTO_SHOT_LIMIT = 8000` 张后停止保存。手动 `capture` 和失败检查截图**不计入这个上限**。单张写盘失败只记告警，不影响任务，也不占图号；自动截图接收器抛出的 `TaskStopped` 仍原样上抛。
 
-**控制台不刷截图明细**：截图收尾只打 0 级 `SHOT` 摘要与报告路径；明细全在 `index.tsv` / `index.md`。要不要看图见 §8.2。
+**控制台不刷截图明细**：正常收尾在关闭日志前打一条 0 级 `SHOT` 摘要，包含本次截图总张数（0 张也写）和 `index.md` 路径，因此同一行会进入 `run.log`、控制台和 GUI 的 `text_callback`。摘要写入失败只记告警，不改变 outcome，也不跳过清理与报告生成。明细全在 `index.tsv` / `index.md`。要不要看图见 §8.2。
 
 ### 8.2 查看运行报告（`tools/render_shots.py`）
 

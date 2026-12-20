@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from libs import Basic_Lib, Run_Lib
+from libs import Basic_Lib, Log_Lib, Run_Lib
 from libs.Basic_Lib import TaskStopped
 from libs.Run_Lib import RunSession, Tee
 
@@ -41,6 +41,28 @@ def _image(width=24, height=12):
 def _index_rows(run):
     text = Path(run.index_path).read_text(encoding="utf-8")
     return [line.split("\t") for line in text.splitlines()[1:] if line]
+
+
+def _unwrap_log(text):
+    """去掉 0 级日志的折行前缀和行尾填充，便于断言被折开的完整路径。"""
+    continuation = " " * Log_Lib.LEVEL0_PREFIX + Log_Lib.CONTINUATION_MARKER
+    padding = Log_Lib.LEVEL0_PADDING_MARKER
+    pieces = []
+    for line in text.replace("\r\n", "\n").split("\n"):
+        if line.startswith(continuation):
+            pieces.append(line[len(continuation):])
+        else:
+            pieces.append(line)
+    unwrapped = []
+    for piece in pieces:
+        if padding in piece:
+            # 正文以 '-' 结尾时，行尾会有零宽标记，后面才是补位用的 '-'。
+            piece = piece[:piece.rfind(padding)]
+        else:
+            # 普通行尾的 '-' 全是补位。
+            piece = piece.rstrip("-")
+        unwrapped.append(piece)
+    return "\n".join(unwrapped)
 
 
 def test_tee_line_buffering_flush_signal_and_none_stream():
@@ -435,6 +457,62 @@ def test_exit_failure_does_not_mask_original_body_exception(tmp_path, monkeypatc
     assert "运行收尾失败：判定异常" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("with_shot", [False, True])
+def test_exit_logs_shot_summary_to_log_stdout_and_callback(
+    tmp_path, monkeypatch, capsys, with_shot
+):
+    emitted = []
+    if with_shot:
+        monkeypatch.setattr(Basic_Lib, "screenshot_window", lambda hwnd: _image())
+    with _session(tmp_path, name=f"摘要{with_shot}", text_callback=emitted.append) as run:
+        if with_shot:
+            run.capture("当前界面", hwnd=1)
+        run.check("ok", True)
+
+    assert run.shot_count == (1 if with_shot else 0)
+    expected = "".join(
+        f"本次截图 {run.shot_count} 张，报告：{run.report_path}".split()
+    )
+    texts = [
+        Path(run.log_path).read_text(encoding="utf-8"),
+        capsys.readouterr().out,
+        "".join(emitted),
+    ]
+    for text in texts:
+        assert expected in "".join(_unwrap_log(text).split())
+        shot_lines = [line for line in text.splitlines() if " SHOT " in line]
+        assert any(line[16:22] == " SHOT " for line in shot_lines)
+    assert Path(run.report_path).is_file()
+    assert _meta(run)["outcome"] == "passed"
+
+
+def test_shot_summary_failure_warns_but_keeps_cleanup_and_report(
+    tmp_path, monkeypatch, capsys
+):
+    original_stdout = sys.stdout
+    real_log_shot = Run_Lib.log_shot
+
+    def broken_summary(text, **kwargs):
+        if text.startswith("本次截图 "):
+            raise RuntimeError("摘要炸了")
+        return real_log_shot(text, **kwargs)
+
+    monkeypatch.setattr(Run_Lib, "log_shot", broken_summary)
+    with _session(tmp_path, name="摘要异常") as run:
+        run.check("ok", True)
+
+    assert sys.stdout is original_stdout
+    assert Basic_Lib.get_shot_sink() is None
+    assert run._open is False and run._entered is False
+    assert run._log_handle is None and run._index_handle is None
+    assert _meta(run)["outcome"] == "passed"
+    assert Path(run.report_path).is_file()
+    text = Path(run.log_path).read_text(encoding="utf-8")
+    assert "运行结束：passed" in text
+    assert "写入截图摘要失败：摘要炸了" in text
+    assert "写入截图摘要失败：摘要炸了" in capsys.readouterr().out
+
+
 def test_report_runs_after_log_is_flushed_and_closed_and_stdout_restored(tmp_path, monkeypatch):
     original_stdout = sys.stdout
     seen = {}
@@ -496,7 +574,7 @@ def test_stdout_none_and_text_callback_and_tail_flush(tmp_path, monkeypatch):
         assert got[-1] == "甲\n"
     assert sys.stdout is None
     assert "乙\n" in got
-    assert "运行结束：completed" in got[-1]
+    assert any("运行结束：completed" in line for line in got)
     assert "甲" in Path(run.log_path).read_text(encoding="utf-8")
     monkeypatch.setattr(sys, "stdout", original_stdout)
 
