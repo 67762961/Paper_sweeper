@@ -11,9 +11,11 @@
 """
 
 import json
+from datetime import timedelta
 
 import pytest
 
+from conftest import FROZEN_NOW
 from libs import Basic_Lib, Task_Lib
 from app import main
 from ui import prefs
@@ -277,9 +279,7 @@ def test_entry_done_today_all_keys_present(tmp_config_dir):
 
 
 def test_entry_done_today_complete(tmp_config_dir):
-    import datetime
-
-    today = datetime.date.today().strftime("%Y-%m-%d")
+    today = FROZEN_NOW.strftime("%Y-%m-%d")
     entry = main.get_task("digui")
     _set_launch_accounts("master", "slaves")
     data = {
@@ -287,18 +287,16 @@ def test_entry_done_today_complete(tmp_config_dir):
         for account in ("master", "slaves")
     }
     Basic_Lib.write_config("./state/Last_times.yml", data)
-    assert main.entry_done_today(entry) is True
+    assert main.entry_done_today(entry, today=FROZEN_NOW.date()) is True
 
 
 def test_entry_done_today_yesterday_is_not_done(tmp_config_dir):
-    import datetime
-
-    yesterday = (datetime.date.today() - datetime.timedelta(days=1)).strftime("%Y-%m-%d")
+    yesterday = (FROZEN_NOW.date() - timedelta(days=1)).strftime("%Y-%m-%d")
     entry = main.get_task("digui")
     _set_launch_accounts("master")
     data = {account: {key: f"{yesterday} 08:00:00" for key in entry.check_keys} for account in ("master",)}
     Basic_Lib.write_config("./state/Last_times.yml", data)
-    assert main.entry_done_today(entry) is False
+    assert main.entry_done_today(entry, today=FROZEN_NOW.date()) is False
 
 
 def test_latest_completion_picks_newest(tmp_config_dir):
@@ -320,9 +318,7 @@ def test_latest_completion_none_when_absent(tmp_config_dir):
 
 
 def test_entry_done_today_ignores_orphan_account(tmp_config_dir):
-    import datetime
-
-    today = datetime.date.today().strftime("%Y-%m-%d")
+    today = FROZEN_NOW.strftime("%Y-%m-%d")
     entry = main.get_task("digui")
     _set_launch_accounts("master", "slaves")
     data = {
@@ -331,7 +327,7 @@ def test_entry_done_today_ignores_orphan_account(tmp_config_dir):
     }
     data["orphan"] = {}
     Basic_Lib.write_config("./state/Last_times.yml", data)
-    assert main.entry_done_today(entry) is True
+    assert main.entry_done_today(entry, today=FROZEN_NOW.date()) is True
 
 
 def test_latest_completion_ignores_orphan_account(tmp_config_dir):
@@ -348,16 +344,14 @@ def test_latest_completion_ignores_orphan_account(tmp_config_dir):
 
 
 def test_completion_state_without_launch_accounts(tmp_config_dir):
-    import datetime
-
-    today = datetime.date.today().strftime("%Y-%m-%d")
+    today = FROZEN_NOW.strftime("%Y-%m-%d")
     entry = main.get_task("digui")
     data = {
         account: {key: f"{today} 08:00:00" for key in entry.check_keys}
         for account in ("master", "slaves")
     }
     Basic_Lib.write_config("./state/Last_times.yml", data)
-    assert main.entry_done_today(entry) is False
+    assert main.entry_done_today(entry, today=FROZEN_NOW.date()) is False
     assert main.latest_completion(entry) is None
 
 

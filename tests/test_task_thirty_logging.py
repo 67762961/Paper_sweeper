@@ -1,10 +1,9 @@
 # -*- coding: utf-8 -*-
 """寮三十/真蛇的日志上下文归属：真蛇 task 槽、账号切换不串、共享汇总仍为 0 级。"""
 
-from datetime import datetime
-
 import pytest
 
+from conftest import FROZEN_NOW
 from app import Task_Thirty
 from libs import Basic_Lib, Log_Lib, Step_Lib, Task_Lib
 
@@ -51,10 +50,13 @@ def test_real_snake_logs_use_task_slot_and_account_switch(tmp_config_dir, monkey
     assert "主 本周未完成真蛇任务 开始执行真蛇任务" in flat
 
 
-def test_real_snake_missing_window_logs_under_task_and_account(tmp_config_dir, monkeypatch, capsys):
+def test_real_snake_missing_window_logs_under_task_and_account(
+    tmp_config_dir, monkeypatch, capsys, frozen_clock
+):
     """窗口初始化缺上下文时，ensure_window 的兜底日志必须已带 task 与当前账号。"""
+    frozen_clock(Task_Thirty)
     Basic_Lib.write_config("./config/Setting.yml", _setting())
-    today = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    today = FROZEN_NOW.strftime("%Y-%m-%d %H:%M:%S")
     Basic_Lib.write_config(
         "./state/Last_times.yml",
         {"主号": {"真蛇": today}, "副号": {"真蛇": today}},

@@ -14,6 +14,7 @@ import sys
 import numpy as np
 import pytest
 
+from conftest import FROZEN_NOW
 from app import main
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -43,16 +44,16 @@ def _reset_shot_state():
 # ------------------------------------------------------- 日志目录分层
 
 
-def test_log_stream_uses_year_month_day_dirs(tmp_path, monkeypatch):
+def test_log_stream_uses_year_month_day_dirs(tmp_path, monkeypatch, frozen_clock):
     """日志应落在 logs/<YYYY-MM>/<YYYY-MM-DD>/ 下，而不是直接 logs/<YYYY-MM-DD>/"""
     monkeypatch.chdir(tmp_path)
+    frozen_clock(main)
 
     with main._log_stream(None, "console_output") as log_path:
         print("hello")
 
-    today = datetime.date.today()
     expected_dir = os.path.join(
-        "logs", today.strftime("%Y-%m"), today.strftime("%Y-%m-%d")
+        "logs", FROZEN_NOW.strftime("%Y-%m"), FROZEN_NOW.strftime("%Y-%m-%d")
     )
     assert os.path.dirname(log_path) == expected_dir
     assert os.path.exists(log_path)
