@@ -119,7 +119,7 @@ flowchart LR
 │   ├── hunt/                      狩猎战（麒麟/阴界之门）
 │   ├── thirty/                    寮三十与真蛇
 │   └── team/                      编队预设（部分由 team_preset 动态拼接）
-├── tests/                         pytest 用例（950 个，纯逻辑不碰窗口）
+├── tests/                         pytest 用例（952 个，纯逻辑不碰窗口）
 ├── logs/<YYYY-MM>/<YYYY-MM-DD>/run_<时间>_<kind>_<name>/   一次运行的统一运行包
 │   ├── run.log                    日志（GUI 控制台仍同步显示）
 │   ├── run.json                   结果、检查项、错误、图片数等机器可读数据

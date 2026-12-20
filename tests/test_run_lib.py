@@ -383,6 +383,58 @@ def test_outcomes_stopped_and_error_and_original_exception(tmp_path):
     assert "原样抛" in Path(failed.report_path).read_text(encoding="utf-8")
 
 
+def test_exit_cleanup_restores_globals_when_decide_outcome_raises(tmp_path, monkeypatch, capsys):
+    original_stdout = sys.stdout
+    sentinel = object()
+    previous_sink = Basic_Lib.set_shot_sink(sentinel)
+    try:
+        run = _session(tmp_path, name="判定失败")
+
+        def broken(_exc_value):
+            raise RuntimeError("判定异常")
+
+        monkeypatch.setattr(run, "_decide_outcome", broken)
+        with pytest.raises(RuntimeError, match="判定异常"):
+            with run:
+                pass
+        assert sys.stdout is original_stdout
+        assert Basic_Lib.get_shot_sink() is sentinel
+        assert run._open is False and run._entered is False
+        assert run._log_handle is None and run._index_handle is None
+        assert Run_Lib._ACTIVE_SESSION is None
+        assert not Path(run.report_path).exists()
+        assert "运行收尾失败：判定异常" in capsys.readouterr().out
+
+        follow = _session(tmp_path, name="后续")
+        with follow as next_run:
+            next_run.check("ok", True)
+        assert _meta(follow)["outcome"] == "passed"
+        assert sys.stdout is original_stdout
+        assert Basic_Lib.get_shot_sink() is sentinel
+    finally:
+        Basic_Lib.set_shot_sink(previous_sink)
+
+
+def test_exit_failure_does_not_mask_original_body_exception(tmp_path, monkeypatch, capsys):
+    original_stdout = sys.stdout
+    run = _session(tmp_path, name="原异常优先")
+
+    def broken(_exc_value):
+        raise RuntimeError("判定异常")
+
+    monkeypatch.setattr(run, "_decide_outcome", broken)
+    with pytest.raises(ValueError, match="业务异常"):
+        with run:
+            raise ValueError("业务异常")
+    assert sys.stdout is original_stdout
+    assert Basic_Lib.get_shot_sink() is None
+    assert run._open is False and run._entered is False
+    assert Run_Lib._ACTIVE_SESSION is None
+    assert not Path(run.report_path).exists()
+    assert "运行收尾失败：判定异常" in Path(run.log_path).read_text(encoding="utf-8")
+    assert "运行收尾失败：判定异常" in capsys.readouterr().out
+
+
 def test_report_runs_after_log_is_flushed_and_closed_and_stdout_restored(tmp_path, monkeypatch):
     original_stdout = sys.stdout
     seen = {}

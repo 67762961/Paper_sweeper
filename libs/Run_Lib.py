@@ -588,31 +588,40 @@ class RunSession:
     def __exit__(self, exc_type, exc_value, traceback):
         if not self._entered:
             return False
+        finalize_error = None
         try:
-            outcome = self._decide_outcome(exc_value)
-            self._outcome = outcome
-            if isinstance(exc_value, TaskStopped):
-                self._stopped = True
-            elif exc_value is not None:
-                self._error = f"{type(exc_value).__name__}: {exc_value}"
-            self._ended_dt = datetime.now().astimezone()
-            self._duration_ms = max(
-                0, int((self._ended_dt - self._started_dt).total_seconds() * 1000)
-            )
+            try:
+                outcome = self._decide_outcome(exc_value)
+                self._outcome = outcome
+                if isinstance(exc_value, TaskStopped):
+                    self._stopped = True
+                elif exc_value is not None:
+                    self._error = f"{type(exc_value).__name__}: {exc_value}"
+                self._ended_dt = datetime.now().astimezone()
+                self._duration_ms = max(
+                    0, int((self._ended_dt - self._started_dt).total_seconds() * 1000)
+                )
 
-            # 先吐出调用方留下的无换行尾行，避免与「运行结束」日志粘在同一行。
-            try:
-                if self._tee is not None:
-                    self._tee.flush()
-            except Exception as error:
-                self._warn(f"冲刷运行日志失败：{error}")
-            try:
-                self._write_final_log(outcome)
-            except Exception as error:
-                self._warn(f"写入运行结果日志失败：{error}")
-            warnings = self._close_io()
-            for message in warnings:
-                self._warn_after_close(message)
+                # 先吐出调用方留下的无换行尾行，避免与「运行结束」日志粘在同一行。
+                try:
+                    if self._tee is not None:
+                        self._tee.flush()
+                except Exception as error:
+                    self._warn(f"冲刷运行日志失败：{error}")
+                try:
+                    self._write_final_log(outcome)
+                except Exception as error:
+                    self._warn(f"写入运行结果日志失败：{error}")
+            except BaseException as error:
+                finalize_error = error
+                self._warn(f"运行收尾失败：{error}")
+                raise
+            finally:
+                warnings = self._close_io()
+                for message in warnings:
+                    self._warn_after_close(message)
+
+            # 只有收尾前段和清理都正常走完，才继续写元数据与报告。
             try:
                 self._write_meta()
             except Exception as error:
@@ -621,6 +630,11 @@ class RunSession:
                 self._render_report()
             except Exception as error:
                 self._warn_after_close(f"生成运行报告失败：{error}")
+        except BaseException:
+            # 收尾自身出错不能覆盖业务代码原本抛出的异常。
+            if exc_value is not None and finalize_error is not None:
+                return False
+            raise
         finally:
             # 即使收尾自身出现异常，也必须恢复全局会话状态。
             self._open = False
