@@ -438,14 +438,18 @@ def align_run_rows(rows, lines):
     """运行包的对齐：match 用得分 LCS，capture/check_fail 只用时间锚点插入。
 
     两类结果共用一个位置列表，后续按图序切区间时不会互相吞日志。时间锚点不参与
-    得分匹配，也不为找不到时间的帧编造位置。
+    得分匹配，也不为找不到时间的帧编造位置。手动帧只能落在相邻已对齐 match
+    位置之间；时间与得分顺序矛盾时不强行配对，按未对齐处理。
     """
     positions = align_rows(rows, lines)
     anchors = _new_log_anchor_times(lines)
     if not anchors:
         return positions
-    previous_seconds = None
+    # 跨午夜基准必须从日志首条锚点起步：午夜前如果全是 match 行，手动行里
+    # 看不到午夜前的时刻，不能等第一条手动行才建立基准。
+    previous_seconds = anchors[0][0]
     day_offset = 0
+    manual_positions = []
     for index, row in enumerate(rows):
         if row_category(row) == "match":
             continue
@@ -457,7 +461,40 @@ def align_run_rows(rows, lines):
             day_offset += 24 * 3600
             seconds += 24 * 3600
         previous_seconds = seconds
-        positions[index] = _manual_row_position(seconds, anchors, len(lines))
+        manual_positions.append((index, _manual_row_position(seconds, anchors, len(lines))))
+
+    # 可信边界来自已对齐的 match 行；手动锚点超出前后边界说明时间与得分顺序
+    # 矛盾，宁可标未对齐，也不能覆盖 match 的 LCS 位置。
+    aligned_matches = [
+        (index, position) for index, position in enumerate(positions)
+        if row_category(rows[index]) == "match" and position is not None
+    ]
+    match_frames = [item[0] for item in aligned_matches]
+    for index, candidate in manual_positions:
+        if candidate is None:
+            continue
+        slot = bisect.bisect_left(match_frames, index)
+        previous_position = aligned_matches[slot - 1][1] if slot > 0 else None
+        next_position = aligned_matches[slot][1] if slot < len(aligned_matches) else None
+        if previous_position is not None and candidate < previous_position:
+            candidate = None
+        if next_position is not None and candidate > next_position:
+            candidate = None
+        positions[index] = candidate
+
+    # 边界检查后仍可能出现同一区间内多张手动帧的锚点倒退；只淘汰倒退的手动
+    # 位置，不触碰 match。
+    last_position = None
+    for index, position in enumerate(positions):
+        if position is None:
+            continue
+        if row_category(rows[index]) == "match":
+            last_position = position
+            continue
+        if last_position is not None and position < last_position:
+            positions[index] = None
+            continue
+        last_position = position
     return positions
 
 
@@ -465,6 +502,7 @@ def section_ranges(positions, total_lines):
     """把「每帧的日志区间」算出来：从本帧的判定行到下一帧出现位置之前。
 
     返回与 positions 等长的 [(start, end)]；未对齐的帧拿到 (None, None)。
+    倒序区间同样按未对齐处理，不能扩到文件尾把同一段日志再收一遍。
     """
     # 先算「下一个有位置的行」在哪，避免多帧连续未对齐时区间断开
     next_pos = [None] * len(positions)
@@ -479,9 +517,9 @@ def section_ranges(positions, total_lines):
             ranges.append((None, None))
             continue
         end = next_pos[index]
-        if end is None or end < start:
+        if end is None:
             end = total_lines
-        ranges.append((start, end))
+        ranges.append((None, None) if end < start else (start, end))
     return ranges
 
 

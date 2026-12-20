@@ -672,6 +672,77 @@ def test_align_run_rows手动截图按时间锚点不参与LCS(tmp_path):
     assert ranges == [(0, 2), (2, 3), (3, 5)]
 
 
+def test_align_run_rows手动锚点与LCS冲突时标未对齐(tmp_path):
+    """同分重复时，时间锚点不能覆盖后面的 match，也不能让日志重复归属。"""
+    base = datetime(2026, 12, 19, 20, 0, 0)
+    lines = [
+        new_line("第一帧", score=0.100, when=base.replace(microsecond=100000))[0],
+        new_line("未存图的命中", score=0.200, when=base.replace(microsecond=300000))[0],
+        new_line("手动截图后的日志", when=base.replace(second=1, microsecond=200000))[0],
+        new_line("真正第二帧", score=0.200, when=base.replace(second=2))[0],
+        new_line("末尾日志", when=base.replace(second=3))[0],
+    ]
+    cells = [
+        run_row(1, "20:00:00.100", score="0.100"),
+        run_row(2, "20:00:00.500", "capture", "战前", template="", score="", threshold=""),
+        run_row(3, "20:00:02.000", score="0.200"),
+    ]
+    run_dir = write_run_dir(tmp_path, {"name": "锚点冲突"}, cells, log_lines=lines)
+    rows = render_shots.parse_index(run_dir)
+    assert render_shots.align_rows(rows, lines) == [0, None, 1]
+    assert render_shots.align_run_rows(rows, lines) == [0, None, 1]
+    ranges = render_shots.section_ranges(render_shots.align_run_rows(rows, lines), len(lines))
+    assert ranges == [(0, 1), (None, None), (1, 5)]
+    covered = [line_no for start, end in ranges if start is not None for line_no in range(start, end)]
+    assert covered == list(range(len(lines)))
+    text = "\n".join(render_shots.render_run(run_dir, fold=False))
+    assert text.count("手动截图后的日志") == 1
+    assert "未对齐的帧：1 张" in text
+
+
+def test_align_run_rows同一区间手动锚点倒退时后者未对齐(tmp_path):
+    base = datetime(2026, 12, 19, 20, 0, 0)
+    lines = [
+        new_line("第一帧", score=0.100, when=base.replace(microsecond=100000))[0],
+        new_line("第一秒", when=base.replace(second=1))[0],
+        new_line("第二秒", when=base.replace(second=2))[0],
+        new_line("第三秒", when=base.replace(second=3))[0],
+        new_line("第二帧", score=0.200, when=base.replace(second=4))[0],
+    ]
+    cells = [
+        run_row(1, "20:00:00.100", score="0.100"),
+        run_row(2, "20:00:02.500", "capture", "先出现的晚锚点", template="", score="", threshold=""),
+        run_row(3, "20:00:01.500", "capture", "后退的早锚点", template="", score="", threshold=""),
+        run_row(4, "20:00:04.000", score="0.200"),
+    ]
+    rows = render_shots.parse_index(write_run_dir(tmp_path, {"name": "手动倒退"}, cells, log_lines=lines))
+    assert render_shots.align_run_rows(rows, lines) == [0, 3, None, 4]
+    assert render_shots.section_ranges([0, 3, None, 4], len(lines)) == [
+        (0, 3), (3, 4), (None, None), (4, 5),
+    ]
+
+
+def test_align_run_rows跨午夜首张手动截图不回到开头(tmp_path):
+    lines = [
+        new_line("午夜前最后一帧", score=0.100, when=datetime(2026, 12, 19, 23, 59, 59, 100000))[0],
+        new_line("午夜后普通日志", when=datetime(2026, 12, 20, 0, 0, 1, 500000))[0],
+        new_line("午夜后匹配", score=0.200, when=datetime(2026, 12, 20, 0, 0, 2))[0],
+    ]
+    cells = [
+        run_row(1, "23:59:59.100", score="0.100"),
+        run_row(2, "00:00:01.000", "capture", "战前", template="", score="", threshold=""),
+        run_row(3, "00:00:02.000", score="0.200"),
+    ]
+    rows = render_shots.parse_index(write_run_dir(tmp_path, {"name": "跨午夜"}, cells, log_lines=lines))
+    positions = render_shots.align_run_rows(rows, lines)
+    assert positions == [0, 1, 2]
+    assert render_shots.section_ranges(positions, len(lines)) == [(0, 1), (1, 2), (2, 3)]
+
+
+def test_section_ranges倒序区间不吞到文件尾():
+    assert render_shots.section_ranges([3, 1], 5) == [(None, None), (1, 5)]
+
+
 def test_render_run报告失败检查置顶和截图链接(tmp_path):
     meta = {
         "schema": 1, "run_id": "20261219-201813_probe_smoke", "kind": "script",
