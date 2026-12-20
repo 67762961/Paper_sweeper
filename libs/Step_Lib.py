@@ -72,7 +72,7 @@ def log_in(title):
             Range, Matchs = find_match_in_window(Hwnd, "./pic/common/适龄提示标.png", 0.03, 0)
             if not Range:
                 log_info("未检测到适龄提示界面 已经进入游戏", score=Matchs)
-                wait_and_dismiss(5)
+                wait_and_dismiss(10)
                 return 1
         else:
             log_info("未检测到适龄提示界面", score=Matchs)
