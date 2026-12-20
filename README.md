@@ -254,7 +254,7 @@ pip install -r requirements-dev.txt        # 改代码：pytest / 静态检查 /
 # 1. 语法检查（秒级）
 python -m compileall -q libs app GUI.py build_exe.py paths.py ui tools tests
 
-# 2. 单元测试（秒级，不碰游戏窗口）
+# 2. 全量纯逻辑回归（秒级，不碰游戏窗口）
 python -m pytest
 
 # 3. 模板图引用（改了 pic/ 或模板路径才需要）
@@ -262,6 +262,8 @@ python tools/check_pics.py
 ```
 
 `pytest` 只覆盖**不依赖真实游戏窗口**的纯逻辑，当前收集到 928 个用例：
+
+> 新增/删除用例后跑 `python tools/check_test_counts.py`（`--fix` 回填）；文档数字对不上时 `pytest` 里的守卫也会直接红。
 
 | 文件 | 用例数 | 覆盖内容 |
 |---|---|---|
@@ -600,6 +602,7 @@ Paper_sweeper/
 ├── pic/                   # 界面模板图（目录英文、文件名中文，详见 pic/README.md）
 ├── tools/                 # 开发辅助脚本（不参与打包）
 │   ├── check_pics.py      # 模板图引用检查
+│   ├── check_test_counts.py # 校验 README / ARCHITECTURE 的 pytest 用例数
 │   ├── clean_logs.py      # 旧日志清理（按年月分层，默认预览）
 │   ├── gen_pic_readme.py  # 生成 pic/README.md 索引
 │   └── render_shots.py    # 调试截图渲染成图文对照的 index.md

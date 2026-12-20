@@ -92,6 +92,7 @@ flowchart LR
 │   └── README.md                   说明与注意事项（唯一入库的文件）
 ├── tools/                         开发辅助脚本（不参与打包）
 │   ├── check_pics.py              模板图引用检查：失效引用 / 大小写不一致 / 死图
+│   ├── check_test_counts.py       README / ARCHITECTURE 的 pytest 用例数校验与回填
 │   ├── clean_logs.py              旧日志清理（按年月分层，默认预览）
 │   └── gen_pic_readme.py          生成 pic/README.md 索引
 ├── config/                        静态配置（默认忽略）
@@ -113,6 +114,7 @@ flowchart LR
 │   └── team/                      编队预设（部分由 team_preset 动态拼接）
 ├── tools/                         开发辅助脚本（不参与打包）
 │   ├── check_pics.py              模板图引用检查
+│   ├── check_test_counts.py       pytest 用例数校验与回填
 │   └── gen_pic_readme.py          生成 pic/README.md 索引
 ├── tests/                         pytest 用例（928 个，纯逻辑不碰窗口）
 ├── logs/<YYYY-MM>/<YYYY-MM-DD>/   运行日志（console_output_*.log / single_<key>_*.log）
@@ -1012,6 +1014,7 @@ GUI 崩溃日志：`logs/app_crash.log` 由 `GUI.py` 的 `sys.excepthook` 通过
 | 调试 | `dev/test.py` / `dev/test_main.py` | 单点验证模板/任务，已 gitignore（见 `dev/README.md`） |
 | 调试 | 设置弹窗选「调试截图」档位 | 见下方「调试截图」（`dev/` 脚本可显式传 `Basic_Lib.begin_shots(path, mode="all")`） |
 | 检查 | `python tools/check_pics.py` | 模板图引用检查（见 §8.3） |
+| 检查 | `python tools/check_test_counts.py` | 校验 README / ARCHITECTURE 的 pytest 用例数（`--fix` 回填） |
 | 清理 | `python tools/clean_logs.py` | 旧日志清理（默认预览，`--apply` 才删） |
 | 打包 | `python build_exe.py` | 调用 `GUI.spec`，产物 `GUI.exe` 直接输出到项目根目录 |
 
