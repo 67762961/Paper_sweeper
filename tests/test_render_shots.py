@@ -10,6 +10,7 @@
 """
 
 import os
+import json
 import sys
 from datetime import datetime
 
@@ -23,6 +24,7 @@ import render_shots  # noqa: E402
 from libs import Log_Lib  # noqa: E402
 
 HEADER = "序号\t时间\t结果\t来源\t模板\t得分\t阈值\t尺寸\t裁剪偏移\t文件\n"
+RUN_HEADER = HEADER.rstrip("\n") + "\t类别\t标签\n"
 STAMP = "2026-11-05_20-18-13"
 
 
@@ -45,6 +47,28 @@ def write_shot_dir(root, rows, log_lines=None, stamp=STAMP, prefix="console_outp
     return shot_dir
 
 
+def write_run_dir(root, meta, rows, log_lines=None, name="run_20261219-201813_probe_smoke"):
+    """造一份 run_*/ 运行包；行可以是旧 10 列或带类别/标签的 12 列。"""
+    run_dir = os.path.join(str(root), name)
+    os.makedirs(run_dir, exist_ok=True)
+    with open(os.path.join(run_dir, render_shots.RUN_META_NAME), "w", encoding="utf-8") as handle:
+        json.dump(meta, handle, ensure_ascii=False)
+    with open(os.path.join(run_dir, render_shots.INDEX_NAME), "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(RUN_HEADER)
+        for cells in rows:
+            padded = list(cells) + [""] * (12 - len(cells))
+            handle.write("\t".join(str(cell) for cell in padded) + "\n")
+    if log_lines is not None:
+        with open(os.path.join(run_dir, render_shots.RUN_LOG_NAME), "w", encoding="utf-8", newline="\n") as handle:
+            handle.write("\n".join(log_lines) + "\n")
+    for cells in rows:
+        padded = list(cells) + [""] * (12 - len(cells))
+        file_name = padded[9]
+        if file_name:
+            open(os.path.join(run_dir, file_name), "wb").close()
+    return run_dir
+
+
 def row(seq, result, template, score, threshold=0.05, name=None):
     return [
         seq, "20:18:%02d.000" % (seq % 60), result, "match_model", template,
@@ -53,15 +77,32 @@ def row(seq, result, template, score, threshold=0.05, name=None):
     ]
 
 
+def run_row(seq, time_text, category="match", label="", result=None, template="主界面",
+            score="0.012", threshold="0.05", file_name=None, source=None):
+    if result is None:
+        result = {"match": "hit", "capture": "capture", "check_fail": "check_fail"}.get(category, category)
+    if file_name is None:
+        if category == "match":
+            file_name = "%06d_%s_%s_%s.jpg" % (seq, result, template, score)
+        else:
+            file_name = "%06d_%s_%s.jpg" % (seq, category, label or "shot")
+    if source is None:
+        source = "match_model" if category == "match" else category
+    return [
+        seq, time_text, result, source, template, score, threshold,
+        "1930x1165", "-", file_name, category, label,
+    ]
+
+
 PROBE_WHEN = datetime(2026, 12, 19, 20, 18, 13, 120000)
 
 
-def new_line(text, *, tag="INFO", level=1, score=None, task="邮件领取", account="master"):
+def new_line(text, *, tag="INFO", level=1, score=None, task="邮件领取", account="master", when=PROBE_WHEN):
     """用新格式生产端造日志行，保证测试里的列宽与真实输出一致。"""
     return Log_Lib.format_lines(
         tag, text, level=level, score=score,
         task=task if level else None, account=account if level else None,
-        when=PROBE_WHEN,
+        when=when,
     )
 
 
@@ -574,3 +615,129 @@ def test_align旧格式真正分数槽优先且正文同数字不算候选():
     lines = ["        INFO- 0.100 命中 0.321 附近"]
     assert render_shots.align_rows([{"得分": "0.100"}], lines) == [0]
     assert render_shots.align_rows([{"得分": "0.321"}], lines) == [None]
+
+
+# ------------------------------------------------------------------ 统一运行包
+
+
+def test_parse_index新运行包读类别标签(tmp_path):
+    run_dir = write_run_dir(
+        tmp_path, {"name": "probe"}, [run_row(2, "20:18:14.000", "capture", "战前")],
+    )
+    rows = render_shots.parse_index(run_dir)
+    assert rows[0]["类别"] == "capture"
+    assert rows[0]["标签"] == "战前"
+
+
+def test_iter_shot_dirs包含新运行目录(tmp_path):
+    day = tmp_path / "2026-12" / "2026-12-19"
+    (day / "run_20261219-201813_probe_smoke").mkdir(parents=True)
+    (day / "shots_2026-12-19_20-18-13").mkdir()
+    found = render_shots.iter_shot_dirs(str(tmp_path))
+    assert [os.path.basename(path) for path in found] == [
+        "run_20261219-201813_probe_smoke", "shots_2026-12-19_20-18-13",
+    ]
+
+
+def test_find_log优先run_log(tmp_path):
+    run_dir = write_run_dir(tmp_path, {"name": "probe"}, [], log_lines=["x"])
+    assert render_shots.find_log(run_dir) == os.path.join(run_dir, render_shots.RUN_LOG_NAME)
+
+
+def test_resolve_run_log文件推目录(tmp_path, monkeypatch):
+    run_dir = write_run_dir(tmp_path, {"name": "probe"}, [], log_lines=["x"])
+    monkeypatch.setattr(render_shots, "PROJECT_ROOT", str(tmp_path))
+    targets, error = render_shots.resolve_targets(_Args(log=os.path.join(run_dir, "run.log")))
+    assert error is None and targets == [run_dir]
+
+
+def test_align_run_rows手动截图按时间锚点不参与LCS(tmp_path):
+    base = datetime(2026, 12, 19, 20, 0, 0)
+    lines = [
+        new_line("第一帧", score=0.100, when=base.replace(microsecond=100000))[0],
+        new_line("手动前日志", when=base.replace(second=1))[0],
+        new_line("手动截图后日志", when=base.replace(second=1, microsecond=600000))[0],
+        new_line("第二帧", score=0.200, when=base.replace(second=2))[0],
+        new_line("末尾日志", when=base.replace(second=3))[0],
+    ]
+    cells = [
+        run_row(1, "20:00:00.100", score="0.100"),
+        run_row(2, "20:00:01.500", "capture", "战前", template="", score="", threshold=""),
+        run_row(3, "20:00:02.000", score="0.200"),
+    ]
+    rows = render_shots.parse_index(write_run_dir(tmp_path, {"name": "锚点"}, cells, log_lines=lines))
+    assert render_shots.align_rows(rows, lines) == [0, None, 3]
+    assert render_shots.align_run_rows(rows, lines) == [0, 2, 3]
+    ranges = render_shots.section_ranges([0, 2, 3], len(lines))
+    assert ranges == [(0, 2), (2, 3), (3, 5)]
+
+
+def test_render_run报告失败检查置顶和截图链接(tmp_path):
+    meta = {
+        "schema": 1, "run_id": "20261219-201813_probe_smoke", "kind": "script",
+        "name": "probe smoke", "outcome": "failed",
+        "started_at": "2026-12-19T20:18:13+08:00", "ended_at": "2026-12-19T20:18:15+08:00",
+        "duration_ms": 2000,
+        "checks": [
+            {"id": "five_star_fish_visible", "ok": False, "detail": "匹配结果=0.321 | 太低", "shot": 2},
+            {"id": "screen_ready", "ok": True, "detail": "主界面", "shot": None},
+        ],
+    }
+    lines = [
+        new_line("第一帧命中", score=0.012, when=datetime(2026, 12, 19, 20, 18, 13, 120000))[0],
+        new_line("检查失败，已自动截图", tag="EROR", when=datetime(2026, 12, 19, 20, 18, 14, 500000))[0],
+    ]
+    rows = [
+        run_row(1, "20:18:13.120", score="0.012"),
+        run_row(2, "20:18:14.500", "check_fail", "five_star_fish_visible",
+                template="", score="", threshold=""),
+    ]
+    run_dir = write_run_dir(tmp_path, meta, rows, log_lines=lines)
+    text = "\n".join(render_shots.render_run(run_dir))
+    assert "# 运行报告 · probe smoke" in text
+    assert "结果：**failed**" in text
+    assert "检查：2 项 · 通过 1 · 失败 1" in text
+    assert text.index("## 失败检查") < text.index("## 检查清单")
+    assert "[查看截图](#shot-0002)" in text
+    assert '<a id="shot-0002"></a>' in text
+    assert "## #0002 检查失败 · five_star_fish_visible" in text
+    assert "匹配结果=0.321 \\| 太低" in text
+    assert "检查失败，已自动截图" in text
+    assert "# 调试截图" not in text
+
+
+def test_render_run无图仍给运行报告(tmp_path):
+    meta = {
+        "schema": 1, "kind": "script", "name": "空运行", "outcome": "passed",
+        "checks": [{"id": "ok", "ok": True, "detail": "无需截图", "shot": None}],
+    }
+    run_dir = write_run_dir(tmp_path, meta, [], log_lines=[new_line("检查通过", when=PROBE_WHEN)[0]])
+    text = "\n".join(render_shots.render_run(run_dir))
+    assert "# 运行报告 · 空运行" in text
+    assert "[`run.log`](run.log)" in text
+    assert "本次运行没有保存图片。" in text
+    assert "没有可渲染的记录" not in text
+
+
+def test_render_run手动截图不吃掉相邻日志(tmp_path):
+    base = datetime(2026, 12, 19, 20, 0, 0)
+    lines = [
+        new_line("第一帧", score=0.100, when=base.replace(microsecond=100000))[0],
+        new_line("手动前日志", when=base.replace(second=1))[0],
+        new_line("手动截图后日志", when=base.replace(second=1, microsecond=600000))[0],
+        new_line("第二帧", score=0.200, when=base.replace(second=2))[0],
+    ]
+    rows = [
+        run_row(1, "20:00:00.100", score="0.100"),
+        run_row(2, "20:00:01.500", "capture", "战前", template="", score="", threshold=""),
+        run_row(3, "20:00:02.000", score="0.200"),
+    ]
+    run_dir = write_run_dir(
+        tmp_path, {"name": "手动截图", "outcome": "completed", "checks": []}, rows, log_lines=lines,
+    )
+    text = "\n".join(render_shots.render_run(run_dir, fold=False))
+    assert "## #0002 capture · 战前" in text
+    capture_heading = text.index("## #0002 capture")
+    assert text.index("手动截图后日志") > capture_heading
+    assert text.index("手动截图后日志") < text.index("## #0003 hit")
+    assert "未对齐的帧" not in text

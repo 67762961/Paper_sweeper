@@ -1,19 +1,19 @@
 # -*- coding: utf-8 -*-
-"""调试截图的事后渲染器：把截图与日志拼成一份能直接看的图文对照。
+"""运行包的事后渲染器：把截图与日志拼成一份能直接看的图文对照。
 
 用法：
     python tools/render_shots.py                       # 渲染 logs 下最近一次运行
-    python tools/render_shots.py --log <日志路径>       # 指定某次运行（也可以给 shots_* 目录）
+    python tools/render_shots.py --log <日志路径>       # 指定某次运行（也可以给运行目录）
     python tools/render_shots.py --all                 # 渲染 logs 下所有还没渲染过的运行
     python tools/render_shots.py --miss-only           # 只看未命中
     python tools/render_shots.py --by-template         # 按模板分组
     python tools/render_shots.py --no-fold             # 轮询连拍段不折叠
 
 做的事：
-1. 读 shots_<stamp>/index.tsv（唯一权威清单，图片明细不在 .log 里，也不在 GUI 里）；
-2. 读同目录同 stamp 的 .log（`shots_2026-11-05_20-18-13` → `console_output_2026-11-05_20-18-13.log`）；
-3. 输出 shots_<stamp>/index.md：**一张图 → 它之后那段日志 → 下一张图**；
-4. 顶部给汇总（张数 / 命中率 / 体积 / 跨度 / 按模板统计 / 未对齐的帧）。
+1. 新运行包读 run_*/index.tsv、run.json 和同目录的 run.log；
+2. 旧 shots_<stamp>/ 目录仍按同 stamp 的 .log 反推，10 列索引照常读；
+3. 输出 index.md：**一张图 → 它之后那段日志 → 下一张图**；
+4. 新运行包顶部给运行结果、检查清单与失败截图链接，旧目录仍给原截图汇总。
 
 图与日志怎么对上：每条匹配结果几乎都会把得分打进日志，而 index.tsv 的「得分」列
 是同一份数字（Basic_Lib 的得分是 float，旧日志与 index.tsv 可能写 0.3 这样的短小数）。
@@ -34,6 +34,7 @@ import argparse
 import bisect
 import datetime
 import glob
+import json
 import math
 import os
 import re
@@ -50,8 +51,11 @@ from libs import Log_Lib  # noqa: E402
 from libs.Log_Lib import display_width as _display_width  # noqa: E402
 
 SHOT_PREFIX = "shots_"
+RUN_PREFIX = "run_"
 INDEX_NAME = "index.tsv"
 OUTPUT_NAME = "index.md"
+RUN_META_NAME = "run.json"
+RUN_LOG_NAME = "run.log"
 
 # 旧格式的得分只认行首 TAG- 后的固定分数槽：index.tsv 的得分列就是同一份数字
 # （Basic_Lib 里 round(float(min_val), 3)，所以可能是 0.3、0.05、0.300）。
@@ -209,7 +213,11 @@ def _score_key(token):
 
 
 def parse_index(shot_dir):
-    """读 index.tsv，返回按序号排列的行字典列表。缺文件或只有表头时返回空列表。"""
+    """读 index.tsv，返回按序号排列的行字典列表。缺文件或只有表头时返回空列表。
+
+    旧版 10 列：序号 时间 结果 来源 模板 得分 阈值 尺寸 裁剪偏移 文件。
+    新版在末尾追加「类别」「标签」两列；旧文件按 match/空标签补齐。
+    """
     path = os.path.join(shot_dir, INDEX_NAME)
     if not os.path.isfile(path):
         return []
@@ -223,9 +231,8 @@ def parse_index(shot_dir):
             if not line.strip():
                 continue
             cells = line.split("\t")
-            # 表头 10 列：序号 时间 结果 来源 模板 得分 阈值 尺寸 裁剪偏移 文件
-            if len(cells) < 10:
-                cells = cells + [""] * (10 - len(cells))
+            if len(cells) < 12:
+                cells = cells + [""] * (12 - len(cells))
             rows.append({
                 "序号": cells[0],
                 "时间": cells[1],
@@ -237,19 +244,46 @@ def parse_index(shot_dir):
                 "尺寸": cells[7],
                 "偏移": cells[8],
                 "文件": cells[9],
+                "类别": cells[10] or "match",
+                "标签": cells[11],
             })
     return rows
 
 
-def find_log(shot_dir):
-    """由 shots_<stamp> 反推同 stamp 的 <prefix>_<stamp>.log。
+def row_category(row):
+    """返回图片类别；旧索引行没有该字段时视为 match。"""
+    return (row.get("类别") or "match").strip() or "match"
 
-    stamp 里带 `:` 之外的分隔符全是 `-`，不会与日志前缀冲突；
-    同 stamp 理论上只有一份日志（_log_stream 的 timestamp 精确到秒）。
+
+def row_label(row):
+    return (row.get("标签") or "").strip()
+
+
+def load_run_meta(shot_dir):
+    """读 run.json；没有或内容不是对象时返回 None（旧 shots_* 目录走旧报告）。"""
+    path = os.path.join(shot_dir, RUN_META_NAME)
+    if not os.path.isfile(path):
+        return None
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            meta = json.load(handle)
+    except (OSError, ValueError):
+        return None
+    return meta if isinstance(meta, dict) else None
+
+
+def find_log(shot_dir):
+    """找运行目录对应的日志。
+
+    新运行包固定是目录内的 run.log；旧 shots_<stamp> 仍由 stamp 反推同 stamp 的
+    <prefix>_<stamp>.log。stamp 里带 `:` 之外的分隔符全是 `-`，不会与日志前缀冲突。
 
     开截图时 _log_stream 会把 .log 直接放进截图目录（一次排查的东西放一处），
     老目录的 .log 则仍与截图目录同级——两处都找，先看目录内。
     """
+    run_log = os.path.join(shot_dir, RUN_LOG_NAME)
+    if os.path.isfile(run_log):
+        return run_log
     name = os.path.basename(shot_dir.rstrip("\\/"))
     if not name.startswith(SHOT_PREFIX):
         return None
@@ -271,7 +305,7 @@ def read_log(path):
 
 
 def iter_shot_dirs(root=LOGS_DIR):
-    """列出 logs 下所有 shots_* 目录，按路径（含日期与时间）升序。"""
+    """列出 logs 下所有新 run_* 与旧 shots_* 目录，按路径（含日期与时间）升序。"""
     if not os.path.isdir(root):
         return []
     found = []
@@ -284,8 +318,11 @@ def iter_shot_dirs(root=LOGS_DIR):
             if not os.path.isdir(day_dir):
                 continue
             for entry in sorted(os.listdir(day_dir)):
-                if entry.startswith(SHOT_PREFIX) and os.path.isdir(os.path.join(day_dir, entry)):
-                    found.append(os.path.join(day_dir, entry))
+                full = os.path.join(day_dir, entry)
+                if not os.path.isdir(full):
+                    continue
+                if entry.startswith(SHOT_PREFIX) or entry.startswith(RUN_PREFIX):
+                    found.append(full)
     return found
 
 
@@ -328,6 +365,9 @@ def align_rows(rows, lines):
     slot_node = []    # slot_node[k]：tails[k] 对应的节点下标
 
     for frame, row in enumerate(rows):
+        # 手动截图和检查失败截图没有判定得分，不参加得分 LCS。
+        if row_category(row) != "match":
+            continue
         score = _score_key((row["得分"] or "").strip())
         candidates = line_numbers.get(score) if score is not None else None
         if not candidates:
@@ -354,6 +394,70 @@ def align_rows(rows, lines):
             frame, line_no, parent = nodes[current]
             positions[frame] = line_no
             current = parent
+    return positions
+
+
+def _clock_seconds(moment):
+    """把 time/datetime 转成当天秒数；只看时分秒，日期另由调用方处理跨天。"""
+    return moment.hour * 3600 + moment.minute * 60 + moment.second + moment.microsecond / 1_000_000
+
+
+def _new_log_anchor_times(lines):
+    """返回新格式日志主行的 [(秒数, 行号)]，按行号升序，并处理跨午夜。"""
+    anchors = []
+    previous = None
+    day_offset = 0
+    for record in parse_new_log_lines(lines):
+        if record.is_continuation:
+            continue
+        try:
+            moment = datetime.datetime.strptime(record.timestamp, "%m%d-%H:%M:%S.%f")
+        except (TypeError, ValueError):
+            continue
+        seconds = _clock_seconds(moment) + day_offset
+        if previous is not None and seconds < previous - 12 * 3600:
+            day_offset += 24 * 3600
+            seconds += 24 * 3600
+        anchors.append((seconds, record.line_no))
+        previous = seconds
+    return anchors
+
+
+def _manual_row_position(seconds, anchors, total_lines):
+    """按时间找日志插入点：第一条不早于截图时间的日志行；都更早则放在文件尾。"""
+    if seconds is None or not anchors:
+        return None
+    keys = [item[0] for item in anchors]
+    index = bisect.bisect_left(keys, seconds)
+    if index >= len(anchors):
+        return total_lines
+    return anchors[index][1]
+
+
+def align_run_rows(rows, lines):
+    """运行包的对齐：match 用得分 LCS，capture/check_fail 只用时间锚点插入。
+
+    两类结果共用一个位置列表，后续按图序切区间时不会互相吞日志。时间锚点不参与
+    得分匹配，也不为找不到时间的帧编造位置。
+    """
+    positions = align_rows(rows, lines)
+    anchors = _new_log_anchor_times(lines)
+    if not anchors:
+        return positions
+    previous_seconds = None
+    day_offset = 0
+    for index, row in enumerate(rows):
+        if row_category(row) == "match":
+            continue
+        moment = parse_time(row.get("时间") or "")
+        if moment is None:
+            continue
+        seconds = _clock_seconds(moment) + day_offset
+        if previous_seconds is not None and seconds < previous_seconds - 12 * 3600:
+            day_offset += 24 * 3600
+            seconds += 24 * 3600
+        previous_seconds = seconds
+        positions[index] = _manual_row_position(seconds, anchors, len(lines))
     return positions
 
 
@@ -433,6 +537,40 @@ def shot_dir_size(shot_dir):
 # ----------------------------------------------------------------- 渲染
 
 
+def template_stats_lines(rows):
+    """按模板统计的 markdown 行；旧报告与新运行包共用。"""
+    stats = {}
+    for row in rows:
+        if row_category(row) != "match":
+            continue
+        key = row["模板"] or "未知"
+        item = stats.setdefault(key, {"count": 0, "hit": 0, "best": None, "worst": None})
+        item["count"] += 1
+        if row["结果"] == "hit":
+            item["hit"] += 1
+        value = parse_float(row["得分"])
+        if value is not None:
+            if item["best"] is None or value < item["best"]:
+                item["best"] = value
+            if item["worst"] is None or value > item["worst"]:
+                item["worst"] = value
+
+    out = []
+    if stats:
+        out.append("按模板：")
+        out.append("")
+        out.append("| 模板 | 次数 | 命中 | 未命中 | 最好 | 最差 |")
+        out.append("|---|---|---|---|---|---|")
+        ordered = sorted(stats.items(), key=lambda pair: (-pair[1]["count"], pair[0]))
+        for name, item in ordered:
+            out.append("| %s | %d | %d | %d | %s | %s |" % (
+                name, item["count"], item["hit"], item["count"] - item["hit"],
+                fmt_score(item["best"]), fmt_score(item["worst"]),
+            ))
+        out.append("")
+    return out
+
+
 def build_summary(run_name, rows, lines, log_name, log_lines, shot_dir):
     """顶部汇总：张数、命中率、体积、跨度、按模板统计、未对齐数量。"""
     total = len(rows)
@@ -466,32 +604,102 @@ def build_summary(run_name, rows, lines, log_name, log_lines, shot_dir):
     out.append("")
 
     # 按模板统计（次数多的排前面，同次数按名字，保证多次渲染结果一致）
-    stats = {}
-    for row in rows:
-        key = row["模板"] or "未知"
-        item = stats.setdefault(key, {"count": 0, "hit": 0, "best": None, "worst": None})
-        item["count"] += 1
-        if row["结果"] == "hit":
-            item["hit"] += 1
-        value = parse_float(row["得分"])
-        if value is not None:
-            if item["best"] is None or value < item["best"]:
-                item["best"] = value
-            if item["worst"] is None or value > item["worst"]:
-                item["worst"] = value
+    out.extend(template_stats_lines(rows))
+    return out
 
-    if stats:
-        out.append("按模板：")
-        out.append("")
-        out.append("| 模板 | 次数 | 命中 | 未命中 | 最好 | 最差 |")
-        out.append("|---|---|---|---|---|---|")
-        ordered = sorted(stats.items(), key=lambda pair: (-pair[1]["count"], pair[0]))
-        for name, item in ordered:
-            out.append("| %s | %d | %d | %d | %s | %s |" % (
-                name, item["count"], item["hit"], item["count"] - item["hit"],
-                fmt_score(item["best"]), fmt_score(item["worst"]),
+
+def _md_cell(value):
+    """把任意值压成单行 markdown 表格单元格。"""
+    text = str(value if value is not None else "")
+    return text.replace("\r", " ").replace("\n", " ").replace("|", "\\|")
+
+
+def shot_anchor(sequence):
+    text = str(sequence)
+    return "shot-%s" % (text.zfill(4) if text.isdigit() else text)
+
+
+def build_run_summary(run_dir, meta, rows, lines, log_name, log_lines):
+    """新运行包顶部：运行元数据、outcome、失败检查、完整检查清单和图片统计。"""
+    meta = meta or {}
+    name = meta.get("name") or os.path.basename(run_dir.rstrip("\\/"))
+    out = ["# 运行报告 · %s" % name, ""]
+    kind = meta.get("kind") or "未知"
+    out.append("- 类型：`%s` · 名称：`%s`" % (kind, name))
+    out.append("- 结果：**%s**" % (meta.get("outcome") or "未知"))
+    started = meta.get("started_at") or "未知"
+    ended = meta.get("ended_at") or "未知"
+    duration = meta.get("duration_ms")
+    duration_text = human_span(duration / 1000.0) if isinstance(duration, (int, float)) else "未知"
+    out.append("- 时间：%s ~ %s（%s）" % (started, ended, duration_text))
+    if log_name:
+        out.append("- 日志：[`%s`](%s)（%d 行）" % (log_name, log_name, log_lines))
+    else:
+        out.append("- 日志：**没有找到 run.log**")
+
+    checks = meta.get("checks") if isinstance(meta.get("checks"), list) else []
+    failed = [item for item in checks if isinstance(item, dict) and not item.get("ok")]
+    passed = [item for item in checks if isinstance(item, dict) and item.get("ok")]
+    if checks:
+        out.append("- 检查：%d 项 · 通过 %d · 失败 %d" % (len(checks), len(passed), len(failed)))
+    else:
+        out.append("- 检查：没有检查项")
+
+    counts = {}
+    for row in rows:
+        counts[row_category(row)] = counts.get(row_category(row), 0) + 1
+    match_rows = [row for row in rows if row_category(row) == "match"]
+    hits = sum(1 for row in match_rows if row["结果"] == "hit")
+    out.append("- 图片：**%d** 张（match %d：hit %d / miss %d；capture %d；check_fail %d）" % (
+        len(rows), len(match_rows), hits, len(match_rows) - hits,
+        counts.get("capture", 0), counts.get("check_fail", 0),
+    ))
+    unaligned = sum(1 for row in rows if row.get("_区间", (None, None))[0] is None)
+    if unaligned:
+        out.append("- 未对齐的帧：%d 张（找不到对应日志，不编造上下文）" % unaligned)
+    error = meta.get("error")
+    if error:
+        if isinstance(error, dict):
+            out.append("- 异常：`%s`: %s" % (
+                error.get("type") or "Error", _md_cell(error.get("message") or ""),
             ))
+        else:
+            out.append("- 异常：%s" % _md_cell(error))
+    out.append("")
+
+    if failed:
+        out.append("## 失败检查")
         out.append("")
+        for item in failed:
+            check_id = _md_cell(item.get("id") or "未命名")
+            detail = _md_cell(item.get("detail") or "")
+            shot = item.get("shot")
+            line = "- **`%s`**：%s" % (check_id, detail or "（无详情）")
+            if shot is not None:
+                line += " · [查看截图](#%s)" % shot_anchor(shot)
+            out.append(line)
+        out.append("")
+
+    out.append("## 检查清单")
+    out.append("")
+    if checks:
+        out.append("| 状态 | 检查项 | 详情 | 截图 |")
+        out.append("|---|---|---|---|")
+        for item in checks:
+            if not isinstance(item, dict):
+                continue
+            ok = bool(item.get("ok"))
+            shot = item.get("shot")
+            link = "[#%s](#%s)" % (str(shot).zfill(4), shot_anchor(shot)) if shot is not None else "-"
+            out.append("| %s | `%s` | %s | %s |" % (
+                "通过" if ok else "失败", _md_cell(item.get("id") or ""),
+                _md_cell(item.get("detail") or ""), link,
+            ))
+    else:
+        out.append("本次没有检查项。")
+    out.append("")
+
+    out.extend(template_stats_lines(rows))
     return out
 
 
@@ -509,12 +717,22 @@ def fmt_score(value):
 def render_frame(row, lines, section, shot_dir):
     """渲染单帧：标题 + 图 + 一行元信息 + 这帧之后的日志。"""
     start, end = section
-    marker = "hit" if row["结果"] == "hit" else "miss"
+    category = row_category(row)
+    sequence = row["序号"].zfill(4)
     out = []
-    out.append("## #%s %s · %s · %s（阈值 %s）· %s" % (
-        row["序号"].zfill(4), marker, row["模板"] or "未知",
-        row["得分"] or "-", row["阈值"] or "-", row["时间"] or "-",
-    ))
+    out.append('<a id="%s"></a>' % shot_anchor(row["序号"]))
+    out.append("")
+    if category == "match":
+        marker = "hit" if row["结果"] == "hit" else "miss"
+        out.append("## #%s %s · %s · %s（阈值 %s）· %s" % (
+            sequence, marker, row["模板"] or "未知",
+            row["得分"] or "-", row["阈值"] or "-", row["时间"] or "-",
+        ))
+    else:
+        marker = "检查失败" if category == "check_fail" else category
+        out.append("## #%s %s · %s · %s" % (
+            sequence, marker, row_label(row) or "未命名", row["时间"] or "-",
+        ))
     out.append("")
 
     image_path = os.path.join(shot_dir, row["文件"])
@@ -524,11 +742,12 @@ def render_frame(row, lines, section, shot_dir):
         out.append("> 图片缺失：`%s`" % (row["文件"] or "(空)"))
     out.append("")
 
-    meta = ["来源 `%s`" % (row["来源"] or "-"), "尺寸 %s" % (row["尺寸"] or "-")]
-    if row["偏移"] and row["偏移"] != "-":
-        meta.append("裁剪偏移 %s（坐标是相对这块裁剪的）" % row["偏移"])
-    out.append("*%s*" % " · ".join(meta))
-    out.append("")
+    if category == "match":
+        meta = ["来源 `%s`" % (row["来源"] or "-"), "尺寸 %s" % (row["尺寸"] or "-")]
+        if row["偏移"] and row["偏移"] != "-":
+            meta.append("裁剪偏移 %s（坐标是相对这块裁剪的）" % row["偏移"])
+        out.append("*%s*" % " · ".join(meta))
+        out.append("")
 
     if start is not None and end is not None and end > start:
         body = lines[start:end]
@@ -542,6 +761,9 @@ def render_frame(row, lines, section, shot_dir):
 
 def fold_key(row):
     """折叠用的键：同模板 + 同结果，认为是一轮轮询里的同一件事。"""
+    category = row_category(row)
+    if category != "match":
+        return (category, row_label(row))
     return (row["结果"], row["模板"])
 
 
@@ -562,27 +784,39 @@ def render_run(shot_dir, miss_only=False, by_template=False, fold=True):
     rows = parse_index(shot_dir)
     log_path = find_log(shot_dir)
     lines = read_log(log_path)
+    meta = load_run_meta(shot_dir)
+    run_name = os.path.basename(shot_dir.rstrip("\\/"))
+    is_new_run = meta is not None or run_name.startswith(RUN_PREFIX)
 
-    positions = align_rows(rows, lines)
+    positions = align_run_rows(rows, lines) if is_new_run else align_rows(rows, lines)
     ranges = section_ranges(positions, len(lines))
     for row, section in zip(rows, ranges):
         row["_区间"] = section
 
-    run_name = os.path.basename(shot_dir.rstrip("\\/"))
     if run_name.startswith(SHOT_PREFIX):
         run_name = run_name[len(SHOT_PREFIX):]
     log_name = os.path.basename(log_path) if log_path else None
 
     out = []
     if not rows:
-        out.append("# 调试截图 · %s" % run_name)
-        out.append("")
-        out.append("> 没有可渲染的记录：`%s` 不存在或只有表头。" % INDEX_NAME)
-        out.append("")
-        out.append("这通常说明这次运行开了截图档位但一次匹配都没发生（或早就退出了）。")
+        if is_new_run:
+            out.extend(build_run_summary(shot_dir, meta, rows, lines, log_name, len(lines)))
+            out.append("## 图片")
+            out.append("")
+            out.append("本次运行没有保存图片。")
+            out.append("")
+        else:
+            out.append("# 调试截图 · %s" % run_name)
+            out.append("")
+            out.append("> 没有可渲染的记录：`%s` 不存在或只有表头。" % INDEX_NAME)
+            out.append("")
+            out.append("这通常说明这次运行开了截图档位但一次匹配都没发生（或早就退出了）。")
         return out
 
-    out.extend(build_summary(run_name, rows, lines, log_name, len(lines), shot_dir))
+    if is_new_run:
+        out.extend(build_run_summary(shot_dir, meta, rows, lines, log_name, len(lines)))
+    else:
+        out.extend(build_summary(run_name, rows, lines, log_name, len(lines), shot_dir))
 
     # 第一帧之前的日志，是这次运行的开头（任务开始、账号切换、跳过说明之类）
     first_start = next((row["_区间"][0] for row in rows if row["_区间"][0] is not None), None)
@@ -605,7 +839,10 @@ def render_run(shot_dir, miss_only=False, by_template=False, fold=True):
                 out.append("```")
             out.append("")
 
-    shown = [row for row in rows if not (miss_only and row["结果"] == "hit")]
+    shown = [
+        row for row in rows
+        if not (miss_only and row_category(row) == "match" and row["结果"] == "hit")
+    ]
 
     if by_template:
         out.extend(render_by_template(shown, lines, shot_dir, fold))
@@ -632,9 +869,15 @@ def render_chronological(rows, lines, shot_dir, fold):
         head = chunk[0]
         rest = chunk[1:]
         out.extend(render_frame(head, lines, head["_区间"], shot_dir))
+        if row_category(head) == "match":
+            result_text = "命中" if head["结果"] == "hit" else "未命中"
+        elif row_category(head) == "check_fail":
+            result_text = "检查失败"
+        else:
+            result_text = "手动截图"
         out.append("<details><summary>此处还有 %d 张相同画面（#%s ~ #%s，%s · %s）</summary>" % (
             len(rest), rest[0]["序号"].zfill(4), rest[-1]["序号"].zfill(4),
-            head["模板"] or "未知", "命中" if head["结果"] == "hit" else "未命中",
+            row_label(head) or head["模板"] or "未知", result_text,
         ))
         out.append("")
         for row in rest:
@@ -656,7 +899,15 @@ def render_by_template(rows, lines, shot_dir, fold):
     buckets = {}
     order = []
     for row in rows:
-        key = row["模板"] or "未知"
+        category = row_category(row)
+        if category == "capture":
+            key = "手动截图"
+        elif category == "check_fail":
+            key = "检查失败截图"
+        elif category != "match":
+            key = category
+        else:
+            key = row["模板"] or "未知"
         if key not in buckets:
             buckets[key] = []
             order.append(key)
@@ -665,7 +916,7 @@ def render_by_template(rows, lines, shot_dir, fold):
     order.sort(key=lambda name: (-len(buckets[name]), name))
     for name in order:
         chunk = buckets[name]
-        miss = sum(1 for row in chunk if row["结果"] != "hit")
+        miss = sum(1 for row in chunk if row_category(row) == "match" and row["结果"] != "hit")
         out.append("## 模板：%s（%d 次，未命中 %d）" % (name, len(chunk), miss))
         out.append("")
         for row in chunk:
@@ -694,6 +945,8 @@ def resolve_targets(args):
         if os.path.isdir(path):
             return [path], None
         if os.path.isfile(path):
+            if os.path.basename(path) == RUN_LOG_NAME:
+                return [os.path.dirname(path)], None
             # 给了 .log：按同 stamp 反推 shots 目录
             stem = os.path.splitext(os.path.basename(path))[0]
             shot_dir = os.path.join(os.path.dirname(path), SHOT_PREFIX + stem[-19:])
@@ -704,16 +957,16 @@ def resolve_targets(args):
 
     found = iter_shot_dirs()
     if not found:
-        return [], "logs 下还没有任何 shots_* 目录（先在设置里把「调试截图」开起来跑一次）"
+        return [], "logs 下还没有任何运行目录（先运行一次，或检查 logs 路径）"
     if args.all:
         return found, None
     return [found[-1]], None
 
 
 def main():
-    parser = argparse.ArgumentParser(description="把调试截图与日志渲染成可读的图文对照（index.md）")
-    parser.add_argument("--log", help="指定某次运行：.log 文件路径或 shots_* 目录")
-    parser.add_argument("--all", action="store_true", help="渲染 logs 下所有 shots_* 目录")
+    parser = argparse.ArgumentParser(description="把运行包与日志渲染成可读的图文对照（index.md）")
+    parser.add_argument("--log", help="指定某次运行：run_* 目录、run.log 或旧 .log/shots_* 目录")
+    parser.add_argument("--all", action="store_true", help="渲染 logs 下所有 run_* 与 shots_* 目录")
     parser.add_argument("--miss-only", action="store_true", help="只输出未命中的帧")
     parser.add_argument("--by-template", action="store_true", help="按模板分组而不是按时间顺序")
     parser.add_argument("--no-fold", action="store_true", help="轮询连拍段也全部展开")
@@ -733,9 +986,10 @@ def main():
         )
         path = write_index(shot_dir, text_lines)
         rows = parse_index(shot_dir)
-        missed = sum(1 for row in rows if row["结果"] != "hit")
-        print("%s  (%d 张，未命中 %d)  ->  %s" % (
-            os.path.basename(shot_dir.rstrip("\\/")), len(rows), missed,
+        matched = [row for row in rows if row_category(row) == "match"]
+        missed = sum(1 for row in matched if row["结果"] != "hit")
+        print("%s  (%d 张，match %d，未命中 %d)  ->  %s" % (
+            os.path.basename(shot_dir.rstrip("\\/")), len(rows), len(matched), missed,
             os.path.relpath(path, PROJECT_ROOT),
         ))
     return 0
