@@ -1,21 +1,20 @@
 # -*- coding: utf-8 -*-
-"""日志目录结构与清理工具的测试。
+"""运行包目录与日志清理工具的测试。
 
-覆盖 PR6 改动的两处：
-1. main._log_stream 的日志目录改为 logs/<YYYY-MM>/<YYYY-MM-DD>/；
-2. tools/clean_logs.py 的按月/按天清理计划（只碰形如 YYYY-MM / YYYY-MM-DD 的目录）。
+RunSession 把每次运行放进 logs/<YYYY-MM>/<YYYY-MM-DD>/run_*；
+tools/clean_logs.py 按月/按天清理时只碰形如 YYYY-MM / YYYY-MM-DD 的目录。
 """
 
 import datetime
-import importlib.util
+import json
 import os
 import sys
+from pathlib import Path
 
-import numpy as np
 import pytest
 
-from conftest import FROZEN_NOW
-from app import main
+from libs.Log_Lib import log_main
+from libs.Run_Lib import RunSession
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOOLS_DIR = os.path.join(PROJECT_ROOT, "tools")
@@ -25,157 +24,34 @@ if TOOLS_DIR not in sys.path:
 import clean_logs  # noqa: E402
 
 
-@pytest.fixture(autouse=True)
-def _reset_shot_state():
-    """截图是模块级全局状态，用例之间必须清干净，句柄也要关掉"""
-    from libs import Basic_Lib
-
-    Basic_Lib._SHOT_MODE = "off"
-    Basic_Lib._SHOT_DIR = None
-    Basic_Lib._SHOT_SAVED = 0
-    Basic_Lib._SHOT_INDEX = None
-    yield
-    if Basic_Lib._SHOT_INDEX is not None:
-        Basic_Lib._SHOT_INDEX.close()
-        Basic_Lib._SHOT_INDEX = None
-    Basic_Lib._SHOT_MODE = "off"
-
-
-# ------------------------------------------------------- 日志目录分层
-
-
-def test_log_stream_uses_year_month_day_dirs(tmp_path, monkeypatch, frozen_clock):
-    """日志应落在 logs/<YYYY-MM>/<YYYY-MM-DD>/ 下，而不是直接 logs/<YYYY-MM-DD>/"""
+def test_run_session_uses_year_month_day_dirs(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    frozen_clock(main)
+    now = datetime.datetime.now()
+    with RunSession("gui", "full") as run:
+        log_main("测试输出", level=0)
 
-    with main._log_stream(None, "console_output") as log_path:
-        print("hello")
+    run_dir = Path(run.run_dir)
+    assert run_dir.parent.parent.name == now.strftime("%Y-%m")
+    assert run_dir.parent.name == now.strftime("%Y-%m-%d")
+    assert run_dir.parent.parent.parent.name == "logs"
+    for name in ("run.log", "run.json", "index.tsv", "index.md"):
+        assert (run_dir / name).is_file()
+    assert "测试输出" in Path(run.log_path).read_text(encoding="utf-8")
+    meta = json.loads(Path(run.meta_path).read_text(encoding="utf-8"))
+    assert (meta["kind"], meta["name"], meta["outcome"]) == ("gui", "full", "completed")
 
-    expected_dir = os.path.join(
-        "logs", FROZEN_NOW.strftime("%Y-%m"), FROZEN_NOW.strftime("%Y-%m-%d")
-    )
-    assert os.path.dirname(log_path) == expected_dir
-    assert os.path.exists(log_path)
 
-
-def test_log_stream_creates_nested_dirs(tmp_path, monkeypatch):
+def test_run_session_restores_stdout_on_error(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    with main._log_stream(None, "single_digui") as log_path:
-        print("x")
-    assert os.path.isdir(os.path.dirname(log_path))
-
-
-def test_log_stream_filename_contains_prefix_and_timestamp(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    with main._log_stream(None, "console_output") as log_path:
-        print("x")
-    name = os.path.basename(log_path)
-    assert name.startswith("console_output_")
-    assert name.endswith(".log")
-    # 形如 console_output_2026-10-21_21-30-00.log
-    assert name.count("_") >= 3
-
-
-def test_log_stream_writes_content(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    with main._log_stream(None, "console_output") as log_path:
-        main.log_main("测试输出", level=0)
-    content = open(log_path, encoding="utf-8").read()
-    from tools.render_shots import parse_new_log_lines
-
-    records = parse_new_log_lines(content.splitlines())
-    assert len(records) == 1
-    assert records[0].level == 0
-    assert records[0].tag == "MAIN"
-    assert records[0].text == "测试输出"
-
-
-def test_log_stream_restores_stdout_on_error(tmp_path, monkeypatch):
-    """任务抛异常时也必须恢复 sys.stdout，否则后续 print 会写进已关闭的文件"""
-    monkeypatch.chdir(tmp_path)
-    original = sys.stdout
-
+    before = sys.stdout
     with pytest.raises(RuntimeError):
-        with main._log_stream(None, "console_output"):
+        with RunSession("gui", "dummy") as run:
             raise RuntimeError("boom")
 
-    assert sys.stdout is original
-
-
-# ------------------------------------------------------- 截图与日志同进退
-
-
-def _write_shot_pref(mode):
-    """在当前工作目录写一份只含 debug_shots 的 state/gui.json。
-
-    截图档位只认这个文件和 begin_shots(mode=) 参数（PAPER_SHOTS 环境变量已废弃），
-    所以用例要先 monkeypatch.chdir 到临时目录，再落这份配置。
-    """
-    os.makedirs("state", exist_ok=True)
-    with open(os.path.join("state", "gui.json"), "w", encoding="utf-8") as handle:
-        handle.write('{"debug_shots": "%s"}' % mode)
-
-
-def test_log_stream_日志放进截图目录(tmp_path, monkeypatch):
-    """开了截图档位时，这次 .log 直接进 shots_<stamp>/，日期目录下不再散着 .log"""
-    from libs import Basic_Lib
-
-    monkeypatch.chdir(tmp_path)
-    _write_shot_pref("all")
-    Basic_Lib._SHOT_MODE = "off"
-
-    with main._log_stream(None, "console_output") as log_path:
-        print("x")
-
-    shot_dir = os.path.dirname(log_path)
-    assert os.path.basename(shot_dir) == "shots_" + os.path.splitext(
-        os.path.basename(log_path))[0][-19:], "日志应放在同 stamp 的截图目录里"
-    assert os.path.exists(os.path.join(shot_dir, "index.tsv"))
-    # 日期目录下只剩这个 shots_*，不再有裸 .log
-    siblings = os.listdir(os.path.dirname(shot_dir))
-    assert not [n for n in siblings if n.endswith(".log")], "日期目录下不该再散落 .log"
-    # begin_shots 收到显式 shot_dir，不该套娃出 shots_x/shots_x
-    assert not os.path.isdir(os.path.join(shot_dir, os.path.basename(shot_dir)))
-
-
-def test_log_stream_收尾只多两行SHOT(tmp_path, monkeypatch):
-    """截图明细不进控制台：整场只在收尾多两行 SHOT（汇总 + 指路）"""
-    from libs import Basic_Lib
-
-    monkeypatch.chdir(tmp_path)
-    _write_shot_pref("all")
-    Basic_Lib._SHOT_MODE = "off"
-
-    with main._log_stream(None, "console_output") as log_path:
-        main.log_main("干正事", level=0)
-        for _ in range(5):
-            Basic_Lib._record_shot(np.zeros((20, 30, 3), dtype=np.uint8), "match_model",
-                             "./pic/common/确定.png", 0.3, 0.05, True, (1, 1), (10, 10))
-
-    content = open(log_path, encoding="utf-8").read()
-    from tools.render_shots import parse_new_log_lines
-
-    records = [record for record in parse_new_log_lines(content.splitlines()) if record.tag == "SHOT"]
-    main_records = [record for record in records if not record.is_continuation]
-    assert len(main_records) == 2, f"5 张图只该有 2 条收尾，实际 {main_records}"
-    assert "本次共保存 5 张" in main_records[0].text
-    assert "图文对照已生成" in main_records[1].text
-    assert all(not record.text.startswith("#") for record in records), "逐张明细行不该出现在日志里"
-
-
-def test_log_stream_关闭时不建截图目录(tmp_path, monkeypatch):
-    from libs import Basic_Lib
-
-    monkeypatch.chdir(tmp_path)
-    _write_shot_pref("off")
-    Basic_Lib._SHOT_MODE = "off"
-
-    with main._log_stream(None, "single_digui") as log_path:
-        print("x")
-
-    siblings = os.listdir(os.path.dirname(log_path))
-    assert not any(name.startswith("shots_") for name in siblings)
+    assert sys.stdout is before
+    meta = json.loads(Path(run.meta_path).read_text(encoding="utf-8"))
+    assert meta["outcome"] == "error"
+    assert "RuntimeError: boom" in meta["error"]
 
 
 # --------------------------------------------------------- 清理工具

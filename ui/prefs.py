@@ -21,7 +21,7 @@ DEFAULT_PREFS = {
     "after_run_close_emulator": False,   # 关闭受控模拟器窗口
     "after_run_sleep": False,            # 是否启用结束后的电源动作
     "after_run_power": "sleep",          # 启用时执行哪个：logoff / sleep / shutdown
-    # 调试截图档位：每次模板匹配判定是否留一张图（明细在 logs/<月>/<日>/shots_*/）
+    # 调试截图档位：每次模板匹配判定是否留一张图（明细在 logs/<月>/<日>/run_*/）
     "debug_shots": "off",                # off / miss / all
 }
 

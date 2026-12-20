@@ -1,8 +1,8 @@
 """日志基础层（L0）：显示宽度、折行、时间戳、行格式与 task/account 上下文。
 
 只依赖标准库，不 import 项目内任何模块；上层公共库与任务模块都可以依赖它。
-运行期日志写盘由 app.main 的 _log_stream / Tee 负责，log() 只向 sys.stdout 输出；
-界面侧（_log_stream 之外）的异常由 append_crash_log / log_eror_persist 直接落盘。
+运行期日志写盘由 Run_Lib 的 RunSession / Tee 负责，log() 只向 sys.stdout 输出；
+界面侧（RunSession 之外）的异常由 append_crash_log / log_eror_persist 直接落盘。
 """
 
 from __future__ import annotations
@@ -296,7 +296,7 @@ def log_eror_persist(text: str, *, level: int = 0, crash_text: str | None = None
 
     crash_text 提供时写到崩溃日志的是它（可保留完整多行堆栈），控制台只输出单行 text；
     不传时 text 同时落盘并输出，保持旧调用行为。
-    只用于 _log_stream 之外的路径（它们往 stdout 写不会进当次 .log），
+    只用于 RunSession 之外的路径（它们往 stdout 写不会进当次 run.log），
     不要用于任务运行中的日志，否则会同时写进运行日志和崩溃日志。
     """
     append_crash_log(text if crash_text is None else crash_text)

@@ -151,8 +151,9 @@ python GUI.py
    > 想随时远程接管就选**注销**：它只结束用户会话，Session 0 的服务（如 UU 远程）照常运行；
    > 睡眠和关机时系统内核挂起/停止，远程连不上。
    > 日志区顶部的齿轮是另一个弹窗（主题 / 日志字号 / 打开日志目录），两个齿轮各管一摊，别点混。
-8. 右侧控制台会实时打印识别与任务日志；同一份日志也会写入 `logs/<年-月>/<日期>/`
-   （完整运行为 `console_output_*.log`，单任务为 `single_<key>_*.log`）。
+8. 右侧控制台会实时打印识别与任务日志；每次运行（完整或单任务）都会在
+   `logs/<年-月>/<日期>/run_<时间>_<kind>_<name>/` 下生成统一运行包：
+   `run.log`（日志）、`run.json`（结果与检查）、`index.tsv`（图片索引）和自动生成的 `index.md`（图文报告）。
 
 9. 右侧日志区顶部可一键**清空日志**、切换**自动滚动**；点击齿轮打开**设置**（主题、日志字号、打开日志目录、调试截图档位）。
    顶栏标题旁的亮度按钮可快速切换**浅色 / 深色**主题。
@@ -164,8 +165,8 @@ python GUI.py
 ```python
 from app.main import Full_operation, Single_operation
 
-Full_operation()                  # 完整运行：控制台 + logs/ 文件
-Single_operation("fengmo")        # 只跑「逢魔之时」，日志写 logs/<年-月>/<日期>/single_fengmo_*.log
+Full_operation()                  # 完整运行：控制台 + logs/ 运行包
+Single_operation("fengmo")        # 只跑「逢魔之时」，进入 logs/<年-月>/<日期>/run_*_gui_fengmo/ 运行包
 ```
 
 `Single_operation` 的 key 与左侧任务行一一对应：`signin` / `jiejieyangcheng` / `digui` /
@@ -226,6 +227,31 @@ python tools/check_pics.py --quiet    # 只输出错误
 会检查四项：引用了不存在的图片（错误）、路径大小写与磁盘不一致（错误）、
 未被引用的图片（提示）、动态拼接的路径（信息）。退出码 `0` 表示无错误。
 
+### 方式六：本地实机测试（realtest）
+
+把临时实机用例放在 `dev/cases/<用例名>.py`（已忽略，不入库），用例提供同步入口 `run(run)`：
+
+```python
+from libs.Basic_Lib import find_match_in_window
+from libs.Step_Lib import ensure_window
+
+def run(run):
+    hwnd = ensure_window("master")
+    box, matches = find_match_in_window(hwnd, "./pic/guild/五星太鼓.png", 0.05, 1)
+    run.check("five_star_fish_visible", bool(box), detail=f"匹配结果={matches}", hwnd=hwnd)
+    run.capture("当前界面", hwnd=hwnd)
+```
+
+```powershell
+python tools/realtest.py <用例名> --account master --debug-shots all
+python tools/realtest.py dev/cases/<用例名>.py
+```
+
+`run.check(...)` 只记录检查，不改变业务控制流；失败检查会自动截一张图并置顶到报告里。
+每次运行都生成统一运行包和 `index.md`，`--debug-shots` 只影响本次、不写回界面偏好。
+退出码：`0` 成功，`1` 检查失败或运行出错，`2` 参数/入口错误，`130` 被中断。
+完整契约与运行包结构见 [dev/cases/README.md](./dev/cases/README.md)。
+
 ---
 
 ## 开发与自检
@@ -261,7 +287,7 @@ python -m pytest
 python tools/check_pics.py
 ```
 
-`pytest` 只覆盖**不依赖真实游戏窗口**的纯逻辑，当前收集到 929 个用例：
+`pytest` 只覆盖**不依赖真实游戏窗口**的纯逻辑，当前收集到 956 个用例：
 
 > 新增/删除用例后跑 `python tools/check_test_counts.py`（`--fix` 回填）；文档数字对不上时 `pytest` 里的守卫也会直接红。
 
@@ -273,7 +299,7 @@ python tools/check_pics.py
 | `tests/test_config_backup.py` | 15 | **损坏配置先备份再重置**：重置前生成 `.corrupt-*.bak`，历史记录不被静默清空 |
 | `tests/test_paths.py` | 18 | **`config/` 与 `state/` 分层**：路径常量位置、旧布局迁移（不覆盖、不复制）、迁移后四个读取入口都能读到旧数据 |
 | `tests/test_runtime.py` | 9 | **`runtime.py` 命名约定**：`stop_thread` 可被消费、`config/` 里不能有 `__init__.py`、全项目禁止 `import config` |
-| `tests/test_logs.py` | 23 | 日志按年月分层、`clean_logs.py` 的按月/按天清理计划（只碰 `YYYY-MM` 目录、可注入固定 today 的 cutoff 边界）、**日志与截图同 stamp 同目录**、收尾只多一行汇总、关闭时不建目录 |
+| `tests/test_logs.py` | 17 | `RunSession` 日志按年月日分层、异常时恢复 stdout；`clean_logs.py` 的按月/按天清理计划（只碰 `YYYY-MM` 目录、可注入固定 today 的 cutoff 边界） |
 | `tests/test_check_pics.py` | 15 | `tools/check_pics.py` 自身的判定逻辑（失效引用、大小写不一致、死图、动态拼接豁免） |
 | `tests/test_check_test_counts.py` | 23 | `tools/check_test_counts.py` 自身的回归：`pytest --collect-only` 与 README 用例表解析、差异报告、`--fix` 回填并保持 CRLF，以及文档计数与真实收集结果一致的守卫 |
 | `tests/test_emulator_close.py` | 46 | **关闭模拟器**：受控账号只来自 `启动项`、实例号解析、**MuMuManager 路径推导**（不写死安装路径）、两种子命令顺序的降级、找不到管理器时降级为关窗口、**关闭流程绝不调用会启动游戏的 `ensure_window`**；末尾还有**电源动作**：三种动作各走对 API、睡眠参数不是休眠、关机用 `EWX_POWEROFF`、不加强制标志位、未知动作/特权失败/返回 0/异常 |
@@ -291,12 +317,14 @@ python tools/check_pics.py
 | `tests/test_jiejie_yield.py` | 24 | 寄养收益计算：各星级/时长组合、非法输入、边界值 |
 | `tests/test_jiejie_yield_scan.py` | 66 | 寄养列表扫描：纵向聚类成行、`match_models_rows` 的裁剪偏移、行内取最像、复核轮 |
 | `tests/test_lib_match_multi.py` | 31 | 多目标/多命中匹配原语：`match_models_in_image` 取最像、`match_models_in_image_all` 黑块迭代、`match_models_rows` 聚行 |
-| `tests/test_shots.py` | 43 | **调试截图**：三档开关与「参数 > `gui.json` > off」优先级（环境变量 `PAPER_SHOTS` 已废弃，有用例守着它不再生效）、命名与序号、`index.tsv` 十列、中文路径写盘、熔断、**四个匹配原语每次判定都留一张图**、未命中记最像的分数、`models_all` 存的是没涂黑的原始帧、裁剪偏移列、**收尾自动生成 `index.md`**（一张没存则不生成、渲染失败不影响收尾） |
-| `tests/test_lib_layers.py` | 11 | **`libs/` 五层依赖方向守卫**：L0 `Log_Lib` 只依赖标准库；L1 只依赖 L0；L2 只依赖 L0/L1；L3 只依赖 L0/L1/L2；L4 只依赖 L0/L1；`libs/Lib.py` 门面不存在且无人 import；`libs/__init__.py` 不做 re-export；旧大驼峰函数名不残留；公共 API 归属层正确；只读 `find_window` 与会启动游戏的 `ensure_window` 分层隔离 |
+| `tests/test_shots.py` | 14 | **RunSession 自动匹配截图**：`off` 不存自动图但照常出报告、`miss` 只存未命中、`all` 每次判定一张；四个匹配原语经 `set_shot_sink` / `_report_shot` 上报、未命中记最像分数、`models_all` 保留原始帧、裁剪偏移；会话结束恢复接收器，无会话时空操作，`TaskStopped` 不被吞；GUI 按 `shot_mode` 传参 |
+| `tests/test_lib_layers.py` | 12 | **`libs/` 六层依赖方向守卫**：L0 `Log_Lib` 只依赖标准库；L1 只依赖 L0；L2 只依赖 L0/L1；L3 只依赖 L0/L1/L2；L4 只依赖 L0/L1；L5 `Run_Lib` 只依赖 L0/L1；`libs/Lib.py` 门面不存在且无人 import；`libs/__init__.py` 不做 re-export；公共 API 归属层正确；只读 `find_window` 与会启动游戏的 `ensure_window` 分层隔离 |
+| `tests/test_run_lib.py` | 31 | **统一运行会话 `RunSession`**：Tee 行缓冲与恢复、年月日运行目录与同名碰撞、`run.json` / `index.tsv` 元数据、检查与失败截图、自动截图三档与 8000 张上限、手动截图不受限、异常/中断 outcome、报告在日志关闭后生成且不掩盖原异常、TSV 标签控制空白清洗、嵌套会话拒绝与退出还原 sink |
+| `tests/test_realtest.py` | 14 | **本地实机测试入口**：用例名/路径解析、`run(run)` 契约、缺失/非法入口退出码、`passed` / `completed` / `failed` / `error` / 中断 130、`--debug-shots` 只影响当次不改 `gui.json`、导入失败与 CLI 帮助 |
 | `tests/test_step_lib_window.py` | 3 | 窗口保障（`ensure_window`）与登录（`log_in`）：找到窗口直接返回不启动、找不到最多启动 `attempts` 轮、`log_in` 启动后只找窗口不递归 |
 | `tests/test_prefs_shots.py` | 26 | **截图档位的读写与回落**：默认 `off`、三档往返、13 种非法值回落、不改动其它键、老配置缺键也能读 |
 | `tests/test_settings_dialog_shots.py` | 14 | **设置弹窗的截图下拉框**（真实控件）：三项顺序与 `VALID_SHOT_MODES` 一致、打开时回显已保存档位、`values()` 键集合、能真的写进 `state/gui.json`、带容量与语义提示 |
-| `tests/test_render_shots.py` | 46 | **截图渲染器**：读 `index.tsv` 十列、按 stamp 反推 `.log`、**LCS 对齐**（同分密集出现时不错位、不共用同一行）、区间切分（连续未对齐不劈开）、图文对照输出、连拍折叠只合并同模板、未对齐如实标注不编造上下文、`--miss-only` / `--by-template` / `--no-fold`、`iter_shot_dirs` 与 `resolve_targets` |
+| `tests/test_render_shots.py` | 58 | **运行报告渲染器**：新运行包读 `run.json` / 12 列 `index.tsv` / `run.log`，失败检查置顶与截图链接、无图仍给报告、手动截图按时间锚点（越界/倒退标未对齐、跨午夜）；旧 `shots_*` 与 10 列索引兼容；**LCS 对齐**（同分密集出现时不错位、不共用同一行）、区间切分、图文对照输出、连拍折叠、未对齐如实标注、`--miss-only` / `--by-template` / `--no-fold`、`iter_shot_dirs` 与 `resolve_targets` |
 | `tests/test_open_settings_save.py` | 8 | **设置保存路径**：成功时落盘并应用、**写盘失败弹提示且不应用改动**、取消时一次都不写、合并而非覆盖 |
 | `tests/test_basic_lib_guards.py` | 21 | 基础库边界保护：`match_model` 的无效搜索区域、`write_image` 的后缀编码 |
 | `tests/test_task_lib_gating.py` | 11 | `Task_Lib` 准入策略与共享任务门禁 |
@@ -306,8 +334,8 @@ python tools/check_pics.py
 | `tests/test_log_colors.py` | 5 | 日志区按新格式 TAG 着色及续行继承 |
 | `tests/test_log_format_reader.py` | 9 | 新格式日志读取端：坏行拒绝、旧格式兼容、混合日志对齐 |
 | `tests/test_log_lib.py` | 49 | `Log_Lib` 的列宽、折行、时间戳、格式与上下文 |
-| `tests/test_logging_migration.py` | 14 | UI/GUI 的 `logging.*` 与异常路径迁移到新日志格式后的回归 |
-| `tests/test_main_logging.py` | 3 | `app.main` 生命周期日志的新格式回归：0 级且无旧尾饰 |
+| `tests/test_logging_migration.py` | 17 | UI/GUI 的 `logging.*` 与异常路径迁移到新日志格式后的回归；`WorkerThread` 传递 `shot_mode`、启动线程读取截图偏好 |
+| `tests/test_main_logging.py` | 4 | `app.main` 两个入口经 `RunSession` 的生命周期日志：0 级新格式、跳过/中断日志、旧 `_log_stream` 已移除 |
 | `tests/test_task_lib_logging.py` | 6 | `Task_Lib` 模板日志的上下文归属与恢复 |
 | `tests/test_task_thirty_logging.py` | 7 | 寮三十/真蛇的日志上下文归属：真蛇 task 槽、账号切换、共享汇总 |
 | `tests/test_示例_教学用.py` | 10 | 教学示例（不计入上表的覆盖统计，但会被 `pytest` 一起跑） |
@@ -528,7 +556,7 @@ python -m pytest --lf                         # 只重跑上次失败的
 - 鼠标点击、键盘输入
 - 界面渲染
 
-**不要为了凑覆盖率去测不该测的**。当前 929 个用例覆盖的都是「改错了会静默出错」的地方，这才是测试的价值所在。
+**不要为了凑覆盖率去测不该测的**。当前 956 个用例覆盖的都是「改错了会静默出错」的地方，这才是测试的价值所在。
 
 ---
 
@@ -557,20 +585,17 @@ python -m pytest --lf                         # 只重跑上次失败的
 10. **协作与弹窗**：脚本会尝试自动关闭协作邀请与常见弹窗；若布局变化导致误判，优先检查 `pic/common` 或 `pic/courtyard` 中的相关模板。
 11. **硬编码坐标**：极少数界面（如庭院卷轴）仍使用绝对坐标，窗口位置/分辨率变化后可能失效。
 12. **日志排查**：
-   - 完整运行日志：`logs/<YYYY-MM>/<YYYY-MM-DD>/console_output_*.log`
-   - 单任务运行日志：`logs/<YYYY-MM>/<YYYY-MM-DD>/single_<key>_*.log`
+   - 每次运行一个统一运行包：`logs/<YYYY-MM>/<YYYY-MM-DD>/run_<时间>_<kind>_<name>/`
+     （`run.log` 本次日志、`run.json` 结果与检查、`index.tsv` 图片索引、`index.md` 报告，开截图时还有图片）。
    - GUI 崩溃：`logs/app_crash.log`
    - 控制台匹配得分（`INFO` 行里的 3 位小数）可辅助判断阈值是否过严/过松。
-   - 调试截图：在设置弹窗里把「调试截图」选成**全部保存**跑一次，每次匹配判定都会存一张图；
-     开了截图时**这次的 `.log` 也放进 `shots_<stamp>/`**，一次排查的日志、图片、索引全在一个文件夹里
-     （日期目录下不再散着一堆 `.log`）。默认关闭，详见 `ARCHITECTURE.md` §8.1。
+   - 调试截图：在设置弹窗里把「调试截图」选成**全部保存**跑一次，本次会话的每次匹配判定都会存一张图；
+     档位由本次 `RunSession` 持有，`realtest --debug-shots` 只影响当次、不写回偏好。默认关闭，详见 `ARCHITECTURE.md` §8.1。
      完整跑一次约 2000～6000 张、几百 MB，排查完记得删。
-   - 看图：跑完自动就在截图目录里生成 `index.md`——每张图配上它判定区间内的日志行，能直接看出
-     「这句 log 对应哪张图」。控制台收尾只打两行 0 级 `SHOT` 日志：时间戳 + `SHOT -----` + 文案，
-     行尾用 `-` 补满 85 列；路径另起 28 个空格缩进的续行，同样补满到 85 列。
-
-     事后想补渲染旧目录或筛选，用 `python tools/render_shots.py`（`--miss-only` 只看未命中，
-     `--by-template` 按模板归堆）；详见 `ARCHITECTURE.md` §8.2。
+   - 看图：每次运行都会在运行包内自动生成 `index.md`——顶部是结果、失败检查和检查清单，
+     每张图配上它判定区间内的日志行，能直接看出「这句 log 对应哪张图」。
+      事后补渲染或筛选用 `python tools/render_shots.py`（`--miss-only` 只看未命中，
+     `--by-template` 按模板归堆）；旧 `shots_*` 目录仍可读。详见 `ARCHITECTURE.md` §8.2。
    - 清理旧日志：`python tools/clean_logs.py`（默认只预览，`--apply` 才删除，默认保留 6 个月）。
 
 ---
@@ -585,7 +610,7 @@ Paper_sweeper/
 ├── paths.py               # 配置/状态文件路径常量 + 旧布局迁移
 ├── ui/                    # 界面层（theme → icons → widgets → panels → window）
 ├── app/                   # 应用编排层（任务注册表与 7 个 Task 模块）
-│   ├── app.main.py            # 任务注册表、完整/单任务运行编排、任务开关与日志 Tee
+│   ├── main.py                # 任务注册表、完整/单任务运行编排（RunSession 会话）与任务开关
 │   ├── Task_SignIn.py     # 登录收菜
 │   ├── Task_Jiejieyangcheng.py # 结界养成
 │   ├── Task_Digui.py      # 地域鬼王
@@ -593,24 +618,27 @@ Paper_sweeper/
 │   ├── Task_JiejieFight.py# 结界突破
 │   ├── Task_Shouliezhan.py# 狩猎战 / 阴界
 │   └── Task_Fengmo.py     # 逢魔之时
-├── libs/                  # 自动化底层库（L0 + 四层，只允许上层 import 下层）
+├── libs/                  # 自动化底层库（L0–L5 六层，只允许上层 import 下层）
 │   ├── Log_Lib.py         # L0 日志显示宽度、折行、时间戳、行格式与上下文（只依赖标准库）
 │   ├── Basic_Lib.py       # L1 像素、窗口句柄、文件、时间、键鼠、配置读写、电源动作（依赖 L0）
 │   ├── Device_Lib.py      # L2 模拟器窗口、等待与弹窗（依赖 L0/L1）
 │   ├── Step_Lib.py        # L3 界面状态机、队伍预设（依赖 L0/L1/L2）
-│   └── Task_Lib.py        # L4 时间窗、冷却、账号与任务模板（依赖 L0/L1）
+│   ├── Task_Lib.py        # L4 时间窗、冷却、账号与任务模板（依赖 L0/L1）
+│   └── Run_Lib.py         # L5 统一运行会话：日志/检查/截图/报告（依赖 L0/L1）
 ├── pic/                   # 界面模板图（目录英文、文件名中文，详见 pic/README.md）
-├── tools/                 # 开发辅助脚本（不参与打包）
+├── tools/                 # 开发辅助脚本（render_shots 随包，其余不参与打包）
 │   ├── check_pics.py      # 模板图引用检查
 │   ├── check_test_counts.py # 校验 README / ARCHITECTURE 的 pytest 用例数
 │   ├── clean_logs.py      # 旧日志清理（按年月分层，默认预览）
 │   ├── gen_pic_readme.py  # 生成 pic/README.md 索引
-│   └── render_shots.py    # 调试截图渲染成图文对照的 index.md
+│   ├── realtest.py        # 本地实机测试入口（run(run) 契约）
+│   └── render_shots.py    # 运行包渲染成图文对照的 index.md
 ├── tests/                 # pytest 用例（纯逻辑，不依赖游戏窗口）
-├── dev/                   # 本地调试脚本（不入库，详见 dev/README.md）
+├── dev/                   # 本地调试脚本（*.py 不入库，详见 dev/README.md）
+│   └── cases/README.md    # 本地实机用例契约与 realtest 说明
 ├── config/                # Setting.yml（静态配置，用户手改）
 ├── state/                 # Last_times.yml / Gui_state.yml / gui.json（程序读写）
-├── logs/                  # 运行日志（<年-月>/<日期>/，含 app_crash.log）
+├── logs/                  # 运行包（<年-月>/<日期>/run_*/，含 run.log / run.json / index.md）
 ├── requirements.txt       # 运行期依赖（精确版本）
 ├── requirements-dev.txt   # 测试 / 静态检查 / 打包依赖
 ├── pyproject.toml         # 工具配置（pytest / ruff）与项目元信息

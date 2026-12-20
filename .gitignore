@@ -37,6 +37,7 @@ txt.txt
 # 会匹配任意层级的同名文件，因此 dev/test.py、dev/test_main.py 同样被忽略。
 test.py
 test_main.py
+/dev/cases/*.py
 
 # ---- 本地教学示例（pytest 写法示范，不入库）----
 # 内容与 README「怎么写测试（从零开始）」一节重复，属于个人学习用的可运行副本。

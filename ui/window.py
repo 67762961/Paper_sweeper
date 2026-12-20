@@ -50,17 +50,18 @@ class WorkerThread(QThread):
     console_output = pyqtSignal(str)
     task_finished = pyqtSignal(object)
 
-    def __init__(self, task_key=None, parent=None):
+    def __init__(self, task_key=None, parent=None, shot_mode="off"):
         super().__init__(parent)
         self.task_key = task_key
+        self.shot_mode = shot_mode
 
     def run(self):
         # 异常必须在线程内捕获，否则 Qt 线程静默退出且界面一直停留在运行中
         try:
             if self.task_key is None:
-                result = Full_operation(self.console_output)
+                result = Full_operation(self.console_output, shot_mode=self.shot_mode)
             else:
-                result = Single_operation(self.task_key, self.console_output)
+                result = Single_operation(self.task_key, self.console_output, shot_mode=self.shot_mode)
             stopped = bool((result or {}).get("stopped"))
             self.task_finished.emit({"key": self.task_key, "ok": True, "error": None, "stopped": stopped})
         except TaskStopped:
@@ -114,7 +115,7 @@ class MainWindow(MSFluentWindow):
         self.busy = False
         self.before_snapshot = {}
         # 完整运行成功后暂存，等线程真正退出（QThread.finished）再执行完成动作：
-        # task_finished 发出时 _log_stream 的日志文件还没关，此时睡眠会截断最后几行
+        # task_finished 发出时 RunSession 还没退出，此时睡眠会截断最后几行
         self._pending_after_run = False
         # 后台关闭模拟器的线程与「关完要做什么」的回调
         self._close_thread = None
@@ -315,7 +316,8 @@ class MainWindow(MSFluentWindow):
         else:
             self.right_panel.append_separator(f"开始：单独运行 - {self._task_title(task_key)}")
 
-        self.thread = WorkerThread(task_key)
+        shot_mode = ui_prefs.load_prefs().get("debug_shots", "off")
+        self.thread = WorkerThread(task_key, shot_mode=shot_mode)
         self.thread.console_output.connect(self.right_panel.update_console)
         self.thread.task_finished.connect(self.on_job_finished)
         # 界面恢复在 task_finished，线程对象释放放在 QThread.finished 之后，
@@ -330,7 +332,7 @@ class MainWindow(MSFluentWindow):
             self.thread = None
         if thread is not None:
             thread.deleteLater()
-        # 日志文件此时已由 _log_stream 关好，可以安全地关模拟器或睡眠
+        # 运行包此时已由 RunSession 收尾，可以安全地关模拟器或睡眠
         self._run_after_actions()
 
     # ---- 完整运行完成后的动作 ----

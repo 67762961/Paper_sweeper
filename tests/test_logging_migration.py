@@ -138,12 +138,14 @@ class _Signal:
 
 
 def test_worker_thread_exception_logs_traceback_and_task_line(monkeypatch, capsys):
-    def boom(*args):
+    def boom(*args, **kwargs):
         raise RuntimeError("任务线程炸了")
 
     monkeypatch.setattr(window, "Full_operation", boom)
     signal = _Signal()
-    stub = SimpleNamespace(task_key=None, task_finished=signal, console_output=[])
+    stub = SimpleNamespace(
+        task_key=None, task_finished=signal, console_output=[], shot_mode="off"
+    )
     window.WorkerThread.run(stub)
     assert signal.payloads == [{"key": None, "ok": False, "error": "任务线程炸了", "stopped": False}]
 
@@ -159,6 +161,77 @@ def test_worker_thread_exception_logs_traceback_and_task_line(monkeypatch, capsy
     assert "Traceback (most recent call last)" in crash
     assert "RuntimeError: 任务线程炸了" in crash
     assert '    raise RuntimeError("任务线程炸了")' in crash
+
+
+@pytest.mark.parametrize(
+    ("task_key", "entry_name"),
+    [(None, "Full_operation"), ("dummy", "Single_operation")],
+)
+def test_worker_thread_passes_shot_mode(monkeypatch, task_key, entry_name):
+    calls = {}
+
+    def fake(*args, shot_mode="off"):
+        calls["args"] = args
+        calls["shot_mode"] = shot_mode
+        return {"stopped": False}
+
+    monkeypatch.setattr(window, entry_name, fake)
+    signal = _Signal()
+    console = []
+    stub = SimpleNamespace(
+        task_key=task_key, task_finished=signal, console_output=console, shot_mode="all"
+    )
+    window.WorkerThread.run(stub)
+
+    expected_args = (console,) if task_key is None else (task_key, console)
+    assert calls == {"args": expected_args, "shot_mode": "all"}
+    assert signal.payloads == [{"key": task_key, "ok": True, "error": None, "stopped": False}]
+
+
+def test_start_job_reads_debug_shot_pref(monkeypatch):
+    class Connector:
+        def connect(self, slot):
+            pass
+
+    class FakeWorkerThread:
+        instances = []
+
+        def __init__(self, task_key=None, shot_mode="off"):
+            self.task_key = task_key
+            self.shot_mode = shot_mode
+            self.console_output = Connector()
+            self.task_finished = Connector()
+            self.finished = Connector()
+            self.started = False
+            self.__class__.instances.append(self)
+
+        def start(self):
+            self.started = True
+
+    class NoopPanel:
+        def __getattr__(self, name):
+            return lambda *args, **kwargs: None
+
+    monkeypatch.setattr(window, "WorkerThread", FakeWorkerThread)
+    monkeypatch.setattr(window, "TASK_REGISTRY", ())
+    monkeypatch.setattr(window, "read_task_switches", lambda: {})
+    monkeypatch.setattr(window, "completion_snapshot", lambda: {})
+    monkeypatch.setattr(window, "reset_stop", lambda: None)
+    monkeypatch.setattr(window.ui_prefs, "load_prefs", lambda: {"debug_shots": "miss"})
+    fake_window = SimpleNamespace(
+        busy=False,
+        left_panel=NoopPanel(),
+        right_panel=NoopPanel(),
+        on_job_finished=lambda *args: None,
+        on_thread_finished=lambda: None,
+    )
+
+    window.MainWindow.start_job(fake_window, None)
+
+    thread = FakeWorkerThread.instances[-1]
+    assert (thread.task_key, thread.shot_mode, thread.started) == (None, "miss", True)
+    assert fake_window.thread is thread
+    assert fake_window.busy is True
 
 
 def test_close_emulator_thread_exception_logs_level0(monkeypatch, capsys):
