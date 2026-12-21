@@ -406,9 +406,9 @@ def Yuhun(Hwnd1, Hwnd2, Account, Fuben, Times):
                             log_info("未检测到结束", score=Match)
                             log_wait(f"等待准备 已等待 {(Wait + 1) * 0.5} 分钟")
                             wait_and_dismiss(30)
-                        if Wait == 119:
-                            log_info("等待轮耗尽 尝试再次进入等待轮")
-                            current_state = "结束界面"
+                    else:
+                        log_step("等待战斗超时 跳转异常退出界面")
+                        current_state = "异常退出"
             case "结束界面":
                 with log_context(account=Account[1]):
                     log_acct(f"切换到 {Account[1]} 账号")
@@ -429,6 +429,8 @@ def Yuhun(Hwnd1, Hwnd2, Account, Fuben, Times):
                 itface_host(Hwnd[1])
                 return 0
     log_step("状态机轮次耗尽", level=0)
+    itface_host(Hwnd[0])
+    itface_host(Hwnd[1])
     return 0
 
 

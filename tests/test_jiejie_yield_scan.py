@@ -975,13 +975,14 @@ def test_recheck_gives_up_after_limit(fake, capsys):
         "重识别次数 + 最后按复核结果记的那一次"
 
 
-def test_startup_logs_use_compact_card_names(capsys):
+def test_startup_logs_use_compact_card_names(capsys, monkeypatch):
     """初始配置提示按新格式：箭头紧贴卡名，优先级标签简作「寄养」"""
     settings = Task.load_jiejie_settings(None)
     expected_order = "结界卡放置顺序 " + "→".join(Task.jiejie_card_order(settings["card"]))
     expected_priority = "寄养 " + "→".join(
         name for name, _ in Task.jiejie_priority_cards(settings["priority"]))
 
+    monkeypatch.setattr(Task, "itface_host", lambda hwnd: None)
     Task.Jiejieyangcheng("不存在的状态", None)
     out = capsys.readouterr().out
 
