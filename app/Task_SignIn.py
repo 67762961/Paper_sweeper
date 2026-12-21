@@ -121,10 +121,18 @@ def Work_Mail(Hwnd, Account):
                 log_info("未检测到万华牌", score=Matchs)
 
             # 检测消息邮件
-            for i in range(10):
+            for i in range(MAIL_CLICK_LIMIT):
                 Find = find_and_click_window(Hwnd, "./pic/signin/消息邮件.png", 0.05, "点击消息邮件", "未发现消息邮件")
                 if not Find:
                     break
+            else:
+                Range, Matchs = find_match_in_window(Hwnd, "./pic/signin/消息邮件.png", 0.05, 0)
+                if Range:
+                    log_info("等待消息邮件处理超时", score=Matchs)
+                    press_esc(Hwnd)
+                    wait_and_dismiss(1)
+                    itface_host(Hwnd)
+                    return 0
 
             press_esc(Hwnd)
             itface_host(Hwnd)

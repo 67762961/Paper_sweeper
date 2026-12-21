@@ -762,3 +762,63 @@ def test_mail_message_loop_breaks_early_without_recheck(monkeypatch):
     assert Task_SignIn.Work_Mail("hwnd", "主号") == 1
     assert state == {"message_clicks": 3, "message_rechecks": 0}
     assert host_calls == ["hwnd", "hwnd"]
+
+
+def _patch_work_mail_with_reward(monkeypatch, message_click, message_after_limit):
+    state = {"message_clicks": 0, "message_rechecks": 0, "waits": []}
+    host_calls = []
+
+    def find_match(hwnd, path, *args, **kwargs):
+        if path.endswith("/消息邮件.png"):
+            state["message_rechecks"] += 1
+            return message_after_limit
+        if path.endswith(
+            (
+                "/全部领取.png",
+                "/全部领取界面.png",
+                "/获得奖励.png",
+                "/万华牌跳过.png",
+            )
+        ):
+            return ([0, 0, 1, 1], 0.99)
+        return (None, 0.1)
+
+    def find_click(hwnd, path, *args, **kwargs):
+        if path.endswith("/消息邮件.png"):
+            state["message_clicks"] += 1
+            return message_click(state["message_clicks"])
+        return True
+
+    monkeypatch.setattr(Task_SignIn, "find_match_in_window", find_match)
+    monkeypatch.setattr(Task_SignIn, "find_and_click_window", find_click)
+    monkeypatch.setattr(
+        Task_SignIn, "wait_and_dismiss", lambda seconds: state["waits"].append(seconds)
+    )
+    monkeypatch.setattr(Task_SignIn, "press_esc", lambda *args: None)
+    monkeypatch.setattr(Task_SignIn, "click", lambda *args, **kwargs: None)
+    monkeypatch.setattr(Task_SignIn, "itface_host", lambda hwnd: host_calls.append(hwnd))
+    return state, host_calls
+
+
+def test_mail_reward_message_loop_exhausted_cleans_and_returns_zero(monkeypatch):
+    state, host_calls = _patch_work_mail_with_reward(
+        monkeypatch, lambda n: True, ([0, 0, 1, 1], 0.99)
+    )
+
+    assert Task_SignIn.Work_Mail("hwnd", "主号") == 0
+    assert state["message_clicks"] == 10
+    assert state["message_rechecks"] == 1
+    assert state["waits"] == [2, 2, 1]
+    assert host_calls == ["hwnd", "hwnd"]
+
+
+def test_mail_reward_last_click_clears_message_and_returns_one(monkeypatch):
+    state, host_calls = _patch_work_mail_with_reward(
+        monkeypatch, lambda n: True, (None, 0.1)
+    )
+
+    assert Task_SignIn.Work_Mail("hwnd", "主号") == 1
+    assert state["message_clicks"] == 10
+    assert state["message_rechecks"] == 1
+    assert state["waits"] == [2, 2]
+    assert host_calls == ["hwnd", "hwnd"]
