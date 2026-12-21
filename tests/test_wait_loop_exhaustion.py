@@ -822,3 +822,158 @@ def test_mail_reward_last_click_clears_message_and_returns_one(monkeypatch):
     assert state["message_rechecks"] == 1
     assert state["waits"] == [2, 2]
     assert host_calls == ["hwnd", "hwnd"]
+
+
+_OUTER_UNKNOWN_STATE = "__测试_不存在的状态__"
+
+
+def _record_outer_exhaustion(monkeypatch, module, host_calls, waits, steps):
+    """记录外层状态机耗尽路径的清理调用和日志。"""
+    monkeypatch.setattr(module, "wait_and_dismiss", lambda *args: waits.append(args))
+    monkeypatch.setattr(module, "itface_host", lambda hwnd: host_calls.append(hwnd))
+    monkeypatch.setattr(
+        module, "log_step", lambda message, *args, **kwargs: steps.append(message)
+    )
+
+
+def _run_digui_outer_exhausted(monkeypatch):
+    host_calls, waits, steps = [], [], []
+    _record_outer_exhaustion(monkeypatch, Task_Digui, host_calls, waits, steps)
+    monkeypatch.setattr(Task_Digui, "team_preset", lambda *args: None)
+    monkeypatch.setattr(Task_Digui, "itface_explore", lambda *args: None)
+    result = Task_Digui.Diyuguiwang(_OUTER_UNKNOWN_STATE, "hwnd")
+    return result, host_calls, waits, steps
+
+
+def _run_jiejieyangcheng_outer_exhausted(monkeypatch):
+    host_calls, waits, steps = [], [], []
+    _patch_jiejieyangcheng_main(
+        monkeypatch, lambda *args: True, lambda *args: (None, 0.1)
+    )
+    _record_outer_exhaustion(
+        monkeypatch, Task_Jiejieyangcheng, host_calls, waits, steps
+    )
+    result = Task_Jiejieyangcheng.Jiejieyangcheng(_OUTER_UNKNOWN_STATE, "hwnd", None)
+    return result, host_calls, waits, steps
+
+
+def _run_yucheng_outer_exhausted(monkeypatch):
+    host_calls, waits, steps = [], [], []
+    _record_outer_exhaustion(
+        monkeypatch, Task_Jiejieyangcheng, host_calls, waits, steps
+    )
+    result = Task_Jiejieyangcheng.Yucheng(_OUTER_UNKNOWN_STATE, "hwnd", ())
+    return result, host_calls, waits, steps
+
+
+def _run_jiyang_outer_exhausted(monkeypatch):
+    host_calls, waits, steps = [], [], []
+    _record_outer_exhaustion(
+        monkeypatch, Task_Jiejieyangcheng, host_calls, waits, steps
+    )
+    result = Task_Jiejieyangcheng.Jiyang(_OUTER_UNKNOWN_STATE, "hwnd", ())
+    return result, host_calls, waits, steps
+
+
+def _run_real_snake_outer_exhausted(monkeypatch):
+    host_calls, waits, steps = [], [], []
+    _record_outer_exhaustion(monkeypatch, Task_Thirty, host_calls, waits, steps)
+    result = Task_Thirty.Real_Snake(
+        _OUTER_UNKNOWN_STATE, ["h0", "h1"], ["主号", "副号"]
+    )
+    return result, host_calls, waits, steps
+
+
+@pytest.mark.parametrize(
+    "runner, expected_hosts, expected_wait_count",
+    [
+        pytest.param(_run_digui_outer_exhausted, ["hwnd"], 30, id="digui"),
+        pytest.param(
+            _run_jiejieyangcheng_outer_exhausted, ["hwnd"], 0, id="jiejieyangcheng"
+        ),
+        pytest.param(_run_yucheng_outer_exhausted, [], 1, id="yucheng"),
+        pytest.param(_run_jiyang_outer_exhausted, [], 30, id="jiyang"),
+        pytest.param(
+            _run_real_snake_outer_exhausted, ["h0", "h1"], 30, id="real_snake"
+        ),
+    ],
+)
+def test_outer_state_machine_exhausted_with_unknown_state(
+    monkeypatch, runner, expected_hosts, expected_wait_count
+):
+    result, host_calls, waits, steps = runner(monkeypatch)
+
+    assert result == 0
+    assert host_calls == expected_hosts
+    assert len(waits) == expected_wait_count
+    assert steps[-1] == "状态机轮次耗尽"
+
+
+def _patch_single_outer_step(monkeypatch, module):
+    """让写死初始状态的外层状态机只跑一轮，第一轮后直接落到尾部收尾。"""
+    monkeypatch.setattr(module, "range", lambda _stop: (0,), raising=False)
+
+
+def _run_jiejie_fight_outer_exhausted(monkeypatch):
+    host_calls, waits, steps = [], [], []
+    _record_outer_exhaustion(monkeypatch, Task_JiejieFight, host_calls, waits, steps)
+    monkeypatch.setattr(
+        Task_JiejieFight,
+        "read_config",
+        lambda path: {"结界突破": {"主号": {"退出次数": 0, "开打勋章": 1}}},
+    )
+    monkeypatch.setattr(Task_JiejieFight, "team_preset", lambda *args: None)
+    _patch_single_outer_step(monkeypatch, Task_JiejieFight)
+    result = Task_JiejieFight.JiejieFight("hwnd", "主号")
+    return result, host_calls, waits, steps
+
+
+def _run_qilin_outer_exhausted(monkeypatch):
+    host_calls, waits, steps = [], [], []
+    _record_outer_exhaustion(monkeypatch, Task_Shouliezhan, host_calls, waits, steps)
+    monkeypatch.setattr(Task_Shouliezhan, "team_preset", lambda *args: None)
+    _patch_single_outer_step(monkeypatch, Task_Shouliezhan)
+    result = Task_Shouliezhan.Task_Qilin("hwnd", "主号")
+    return result, host_calls, waits, steps
+
+
+def _run_yingjiezhimen_outer_exhausted(monkeypatch):
+    host_calls, waits, steps = [], [], []
+    _record_outer_exhaustion(monkeypatch, Task_Shouliezhan, host_calls, waits, steps)
+    monkeypatch.setattr(Task_Shouliezhan, "team_preset", lambda *args: None)
+    _patch_single_outer_step(monkeypatch, Task_Shouliezhan)
+    result = Task_Shouliezhan.Task_Yingjiezhimen("hwnd", "主号")
+    return result, host_calls, waits, steps
+
+
+def _run_yuhun_outer_exhausted(monkeypatch):
+    host_calls, waits, steps = [], [], []
+    _record_outer_exhaustion(monkeypatch, Task_Thirty, host_calls, waits, steps)
+    monkeypatch.setattr(Task_Thirty, "team_preset", lambda *args: None)
+    monkeypatch.setattr(Task_Thirty, "itface_scroll", lambda *args: None)
+    _patch_single_outer_step(monkeypatch, Task_Thirty)
+    with Log_Lib.log_context(task="寮三十"):
+        result = Task_Thirty.Yuhun("h0", "h1", ["主号", "副号"], "魂虚", 1)
+    return result, host_calls, waits, steps
+
+
+@pytest.mark.parametrize(
+    "runner, expected_hosts, expected_wait_count",
+    [
+        pytest.param(_run_jiejie_fight_outer_exhausted, ["hwnd"], 1, id="jiejie_fight"),
+        pytest.param(_run_qilin_outer_exhausted, ["hwnd"], 1, id="qilin"),
+        pytest.param(
+            _run_yingjiezhimen_outer_exhausted, ["hwnd"], 1, id="yingjiezhimen"
+        ),
+        pytest.param(_run_yuhun_outer_exhausted, ["h0", "h1"], 1, id="yuhun"),
+    ],
+)
+def test_outer_state_machine_exhausted_after_one_step(
+    monkeypatch, runner, expected_hosts, expected_wait_count
+):
+    result, host_calls, waits, steps = runner(monkeypatch)
+
+    assert result == 0
+    assert host_calls == expected_hosts
+    assert len(waits) == expected_wait_count
+    assert steps[-1] == "状态机轮次耗尽"
