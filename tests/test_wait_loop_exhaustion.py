@@ -5,9 +5,11 @@ import pytest
 
 from app import (
     Task_Digui,
+    Task_Fengmo,
     Task_JiejieFight,
     Task_Jiejieyangcheng,
     Task_Shouliezhan,
+    Task_SignIn,
     Task_Thirty,
 )
 from libs import Log_Lib
@@ -18,9 +20,11 @@ def _silence_logs(monkeypatch):
     """只验证控制流，屏蔽日志输出，避免依赖任务/账号日志上下文。"""
     for module in (
         Task_Digui,
+        Task_Fengmo,
         Task_JiejieFight,
         Task_Jiejieyangcheng,
         Task_Shouliezhan,
+        Task_SignIn,
         Task_Thirty,
     ):
         for name in ("log_info", "log_step", "log_wait", "log_task", "log_acct"):
@@ -534,3 +538,158 @@ def test_jiyang_fuwei_wait_exhausted_goes_through_main_cleanup(monkeypatch):
     assert fuwei_checks == 10
     assert jiyang_states == ["寄养列表"]
     assert host_calls == ["hwnd"]
+
+
+def test_fengmo_initial_location_wait_exhausted_returns_false(monkeypatch):
+    paths = []
+
+    def find_match(hwnd, path, *args, **kwargs):
+        paths.append(path)
+        return (None, 0.1)
+
+    monkeypatch.setattr(Task_Fengmo, "find_match_in_window", find_match)
+    monkeypatch.setattr(Task_Fengmo, "wait_and_dismiss", lambda *args: None)
+    monkeypatch.setattr(
+        Task_Fengmo,
+        "find_and_click_window",
+        lambda *args, **kwargs: pytest.fail("定位失败后不应继续点击"),
+    )
+
+    assert Task_Fengmo.meirifengmo("hwnd") is False
+    assert len(paths) == 3
+    assert all(path.endswith("/定位.png") for path in paths)
+
+
+def test_fengmo_click_loop_exhausted_returns_false(monkeypatch):
+    click_count = 0
+    count_checks = 0
+
+    def find_match(hwnd, path, *args, **kwargs):
+        nonlocal count_checks
+        if path.endswith("/定位.png"):
+            return ([0, 0, 1, 1], 0.99)
+        if path.endswith("/逢魔次数.png"):
+            count_checks += 1
+            return ([0, 0, 1, 1], 0.99)
+        raise AssertionError(path)
+
+    def find_click(hwnd, path, *args, **kwargs):
+        nonlocal click_count
+        if path.endswith("/现世逢魔.png"):
+            click_count += 1
+            return True
+        raise AssertionError(path)
+
+    monkeypatch.setattr(Task_Fengmo, "find_match_in_window", find_match)
+    monkeypatch.setattr(Task_Fengmo, "find_and_click_window", find_click)
+    monkeypatch.setattr(Task_Fengmo, "wait_and_dismiss", lambda *args: None)
+
+    assert Task_Fengmo.meirifengmo("hwnd") is False
+    assert click_count == 50
+    assert count_checks == 51
+
+
+def test_fengmo_last_click_clears_counter_and_returns_true(monkeypatch):
+    click_count = 0
+    count_checks = 0
+
+    def find_match(hwnd, path, *args, **kwargs):
+        nonlocal count_checks
+        if path.endswith("/定位.png"):
+            return ([0, 0, 1, 1], 0.99)
+        if path.endswith("/逢魔次数.png"):
+            count_checks += 1
+            if count_checks <= 50:
+                return ([0, 0, 1, 1], 0.99)
+            return (None, 0.1)
+        if path.endswith("/获得奖励.png"):
+            return ([0, 0, 1, 1], 0.99)
+        return (None, 0.1)
+
+    def find_click(hwnd, path, *args, **kwargs):
+        nonlocal click_count
+        if path.endswith("/现世逢魔.png"):
+            click_count += 1
+            return True
+        return True
+
+    monkeypatch.setattr(Task_Fengmo, "find_match_in_window", find_match)
+    monkeypatch.setattr(Task_Fengmo, "find_and_click_window", find_click)
+    monkeypatch.setattr(Task_Fengmo, "wait_and_dismiss", lambda *args: None)
+    monkeypatch.setattr(Task_Fengmo, "press_esc", lambda *args: None)
+
+    assert Task_Fengmo.meirifengmo("hwnd") is True
+    assert click_count == 50
+    assert count_checks == 51
+
+
+def test_task_fengmo_timeout_cleans_and_returns_zero(monkeypatch):
+    calls = []
+
+    monkeypatch.setattr(Task_Fengmo, "itface_daily", lambda *args: None)
+    monkeypatch.setattr(Task_Fengmo, "wait_and_dismiss", lambda *args: None)
+    monkeypatch.setattr(Task_Fengmo, "find_and_click_window", lambda *args: True)
+    monkeypatch.setattr(Task_Fengmo, "meirifengmo", lambda hwnd: False)
+    monkeypatch.setattr(
+        Task_Fengmo,
+        "fengmoboss",
+        lambda hwnd: pytest.fail("超时后不应进入 Boss 流程"),
+    )
+    monkeypatch.setattr(Task_Fengmo, "itface_host", lambda hwnd: calls.append(hwnd))
+
+    assert Task_Fengmo.Task_Fengmo("hwnd", "主号") == 0
+    assert calls == ["hwnd"]
+
+
+def _patch_work_mail_no_reward(monkeypatch, message_click, message_after_limit):
+    state = {"message_clicks": 0, "message_rechecks": 0}
+    host_calls = []
+
+    def find_match(hwnd, path, *args, **kwargs):
+        if path.endswith("/消息邮件.png"):
+            state["message_rechecks"] += 1
+            return message_after_limit
+        return (None, 0.1)
+
+    def find_click(hwnd, path, *args, **kwargs):
+        if path.endswith("/消息邮件.png"):
+            state["message_clicks"] += 1
+            return message_click(state["message_clicks"])
+        return True
+
+    monkeypatch.setattr(Task_SignIn, "find_match_in_window", find_match)
+    monkeypatch.setattr(Task_SignIn, "find_and_click_window", find_click)
+    monkeypatch.setattr(Task_SignIn, "wait_and_dismiss", lambda *args: None)
+    monkeypatch.setattr(Task_SignIn, "press_esc", lambda *args: None)
+    monkeypatch.setattr(Task_SignIn, "itface_host", lambda hwnd: host_calls.append(hwnd))
+    return state, host_calls
+
+
+def test_mail_message_loop_exhausted_cleans_and_returns_zero(monkeypatch):
+    state, host_calls = _patch_work_mail_no_reward(
+        monkeypatch, lambda n: True, ([0, 0, 1, 1], 0.99)
+    )
+
+    assert Task_SignIn.Work_Mail("hwnd", "主号") == 0
+    assert state == {"message_clicks": 10, "message_rechecks": 1}
+    assert host_calls == ["hwnd", "hwnd"]
+
+
+def test_mail_last_click_clears_message_and_returns_one(monkeypatch):
+    state, host_calls = _patch_work_mail_no_reward(
+        monkeypatch, lambda n: True, (None, 0.1)
+    )
+
+    assert Task_SignIn.Work_Mail("hwnd", "主号") == 1
+    assert state == {"message_clicks": 10, "message_rechecks": 1}
+    assert host_calls == ["hwnd", "hwnd"]
+
+
+def test_mail_message_loop_breaks_early_without_recheck(monkeypatch):
+    state, host_calls = _patch_work_mail_no_reward(
+        monkeypatch, lambda n: n < 3, ([0, 0, 1, 1], 0.99)
+    )
+
+    assert Task_SignIn.Work_Mail("hwnd", "主号") == 1
+    assert state == {"message_clicks": 3, "message_rechecks": 0}
+    assert host_calls == ["hwnd", "hwnd"]

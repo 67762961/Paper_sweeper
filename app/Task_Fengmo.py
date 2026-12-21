@@ -1,9 +1,13 @@
 from datetime import datetime, time
 from libs.Log_Lib import log_info
 from libs.Task_Lib import check_lasttime, run_accounts_task, ready_daily
-from libs.Step_Lib import ensure_window, itface_daily, press_esc
+from libs.Step_Lib import ensure_window, itface_daily, itface_host, press_esc
 from libs.Device_Lib import wait_and_dismiss
 from libs.Basic_Lib import find_match_in_window, find_and_click_window, read_config, write_config
+
+
+# 点击“现世逢魔”的次数上限，避免“逢魔次数”模板一直可见时无限循环
+FENGMO_CLICK_LIMIT = 50
 
 
 def MainTask_Fengmo():
@@ -30,7 +34,9 @@ def Task_Fengmo(Hwnd, Account):
     if Range:
         wait_and_dismiss(3)
         # 先点封魔再打boss
-        meirifengmo(Hwnd)
+        if not meirifengmo(Hwnd):
+            itface_host(Hwnd)
+            return 0
         if fengmoboss(Hwnd):
             return 1
         ######################################################################################################################
@@ -46,9 +52,12 @@ def meirifengmo(Hwnd):
         else:
             log_info("未进入逢魔地图界面 等待10s", score=Matchs)
             wait_and_dismiss(10)
+    else:
+        log_info("未进入逢魔地图界面")
+        return False
 
     # 点四下逢魔
-    while True:
+    for i in range(FENGMO_CLICK_LIMIT):
         Range, Matchs = find_match_in_window(Hwnd, "./pic/fengmo/逢魔次数.png", 0.03, 0)
         if Range:
             log_info("还有逢魔次数", score=Matchs)
@@ -57,6 +66,11 @@ def meirifengmo(Hwnd):
         else:
             log_info("逢魔次数耗尽", score=Matchs)
             break
+    else:
+        Range, Matchs = find_match_in_window(Hwnd, "./pic/fengmo/逢魔次数.png", 0.03, 0)
+        if Range:
+            log_info("等待逢魔次数耗尽超时 返回庭院", score=Matchs)
+            return False
 
     # 领取逢魔奖励
     for i in range(3):
@@ -80,6 +94,7 @@ def meirifengmo(Hwnd):
                     log_info("逢魔奖励未正确领取", score=Matchs)
                     wait_and_dismiss(0.5)
             break
+    return True
 
 
 def fengmoboss(Hwnd):

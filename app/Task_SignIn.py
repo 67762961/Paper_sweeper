@@ -12,6 +12,10 @@ from libs.Basic_Lib import (
 )
 
 
+# 点击“消息邮件”的次数上限，避免邮件入口一直可见时无限循环
+MAIL_CLICK_LIMIT = 10
+
+
 def MainTask_Signin():
     """
     完成每日登录所有领取项
@@ -63,9 +67,17 @@ def Work_Mail(Hwnd, Account):
     if not Range:
         log_info("没有奖励未领取", score=Matchs)
         # 检测消息邮件
-        while 1:
+        for i in range(MAIL_CLICK_LIMIT):
             if not find_and_click_window(Hwnd, "./pic/signin/消息邮件.png", 0.05, "发现消息邮件", "未发现消息邮件"):
                 break
+        else:
+            Range, Matchs = find_match_in_window(Hwnd, "./pic/signin/消息邮件.png", 0.05, 0)
+            if Range:
+                log_info("等待消息邮件处理超时", score=Matchs)
+                press_esc(Hwnd)
+                wait_and_dismiss(1)
+                itface_host(Hwnd)
+                return 0
 
         press_esc(Hwnd)
         wait_and_dismiss(1)
