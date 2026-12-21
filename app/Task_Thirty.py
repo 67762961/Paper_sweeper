@@ -536,6 +536,9 @@ def Real_Snake(current_state, Hwnd, Account):
                             log_info("未检测到结束", score=Match)
                             log_wait(f"等待准备 已等待 {Wait * 10 + 100} 秒")
                             wait_and_dismiss(10)
+                    else:
+                        log_step("等待战斗奖励超时 跳转异常退出界面")
+                        current_state = "异常退出"
             case "收取奖励阶段":
                 for i in range(2):
                     with log_context(account=Account[i]):
@@ -566,4 +569,6 @@ def Real_Snake(current_state, Hwnd, Account):
                 itface_host(Hwnd[1])
                 return 0
     log_step("状态机轮次耗尽", level=0)
+    itface_host(Hwnd[0])
+    itface_host(Hwnd[1])
     return 0
