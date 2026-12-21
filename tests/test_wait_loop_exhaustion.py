@@ -458,8 +458,17 @@ def test_jiyang_last_fuwei_hit_returns_to_recursive_flow(monkeypatch):
 
 
 def _patch_jiejieyangcheng_main(monkeypatch, find_click, find_match):
-    """只保留主流程的 Finish 分支和异常退出清理，其余界面操作桩掉。"""
+    """只保留主流程的 Finish 分支和异常退出清理，其余界面操作桩掉并记录调用。"""
     host_calls = []
+    calls = []
+
+    def record(name, result):
+        def stub(*args, **kwargs):
+            calls.append(name)
+            return result
+
+        return stub
+
     monkeypatch.setattr(
         Task_Jiejieyangcheng,
         "load_jiejie_settings",
@@ -467,11 +476,15 @@ def _patch_jiejieyangcheng_main(monkeypatch, find_click, find_match):
     )
     monkeypatch.setattr(Task_Jiejieyangcheng, "jiejie_card_order", lambda card: ("太鼓",))
     monkeypatch.setattr(Task_Jiejieyangcheng, "jiejie_priority_cards", lambda priority: ())
-    monkeypatch.setattr(Task_Jiejieyangcheng, "Jiyangjiangli", lambda hwnd: None)
-    monkeypatch.setattr(Task_Jiejieyangcheng, "Jiejiekajiangli", lambda hwnd: True)
-    monkeypatch.setattr(Task_Jiejieyangcheng, "Tilishihe", lambda hwnd: None)
-    monkeypatch.setattr(Task_Jiejieyangcheng, "Jinyanjiuhu", lambda hwnd: False)
-    monkeypatch.setattr(Task_Jiejieyangcheng, "Jiejieka", lambda hwnd, card_order: True)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Jiyangjiangli", record("Jiyangjiangli", None))
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "Jiejiekajiangli", record("Jiejiekajiangli", True)
+    )
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Tilishihe", record("Tilishihe", None))
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Jinyanjiuhu", record("Jinyanjiuhu", False))
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "Jiejieka", record("Jiejieka", True)
+    )
     monkeypatch.setattr(Task_Jiejieyangcheng, "wait_and_dismiss", lambda *args: None)
     monkeypatch.setattr(Task_Jiejieyangcheng, "press_esc", lambda *args: None)
     monkeypatch.setattr(Task_Jiejieyangcheng, "move_to_range", lambda *args: None)
@@ -482,7 +495,7 @@ def _patch_jiejieyangcheng_main(monkeypatch, find_click, find_match):
     monkeypatch.setattr(
         Task_Jiejieyangcheng, "itface_host", lambda hwnd: host_calls.append(hwnd)
     )
-    return host_calls
+    return {"host_calls": host_calls, "calls": calls}
 
 
 def test_yucheng_fuwei_wait_exhausted_goes_through_main_cleanup(monkeypatch):
@@ -495,7 +508,7 @@ def test_yucheng_fuwei_wait_exhausted_goes_through_main_cleanup(monkeypatch):
             return (None, 0.1)
         return ([0, 0, 1, 1], 0.99)
 
-    host_calls = _patch_jiejieyangcheng_main(
+    trace = _patch_jiejieyangcheng_main(
         monkeypatch, lambda *args: True, find_match
     )
 
@@ -503,7 +516,8 @@ def test_yucheng_fuwei_wait_exhausted_goes_through_main_cleanup(monkeypatch):
 
     assert result == 0
     assert fuwei_checks == 10
-    assert host_calls == ["hwnd"]
+    assert trace["host_calls"] == ["hwnd"]
+    assert not ({"Tilishihe", "Jinyanjiuhu", "Jiejieka"} & set(trace["calls"]))
 
 
 def test_jiyang_fuwei_wait_exhausted_goes_through_main_cleanup(monkeypatch):
@@ -522,7 +536,7 @@ def test_jiyang_fuwei_wait_exhausted_goes_through_main_cleanup(monkeypatch):
             return ([0, 0, 1, 1], 0.99)
         return (None, 0.1)
 
-    host_calls = _patch_jiejieyangcheng_main(monkeypatch, find_click, find_match)
+    trace = _patch_jiejieyangcheng_main(monkeypatch, find_click, find_match)
     real_jiyang = Task_Jiejieyangcheng.Jiyang
     jiyang_states = []
 
@@ -537,7 +551,62 @@ def test_jiyang_fuwei_wait_exhausted_goes_through_main_cleanup(monkeypatch):
     assert result == 0
     assert fuwei_checks == 10
     assert jiyang_states == ["寄养列表"]
-    assert host_calls == ["hwnd"]
+    assert trace["host_calls"] == ["hwnd"]
+    assert not ({"Tilishihe", "Jinyanjiuhu", "Jiejieka"} & set(trace["calls"]))
+
+
+def test_jiejieyangcheng_first_yucheng_timeout_does_not_call_followups(monkeypatch):
+    trace = _patch_jiejieyangcheng_main(
+        monkeypatch, lambda *args: True, lambda *args: (None, 0.1)
+    )
+    yucheng_calls = 0
+
+    def fake_yucheng(*args, **kwargs):
+        nonlocal yucheng_calls
+        yucheng_calls += 1
+        return 0 if yucheng_calls == 1 else 1
+
+    def jinyanjiuhu(hwnd):
+        trace["calls"].append("Jinyanjiuhu")
+        return True
+
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Yucheng", fake_yucheng)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Jinyanjiuhu", jinyanjiuhu)
+
+    result = Task_Jiejieyangcheng.Jiejieyangcheng("结界界面", "hwnd", None)
+
+    assert result == 0
+    assert yucheng_calls == 1
+    assert trace["host_calls"] == ["hwnd"]
+    assert not ({"Tilishihe", "Jinyanjiuhu", "Jiejieka"} & set(trace["calls"]))
+
+
+def test_jiejieyangcheng_second_yucheng_timeout_stops_immediately(monkeypatch):
+    trace = _patch_jiejieyangcheng_main(
+        monkeypatch, lambda *args: True, lambda *args: (None, 0.1)
+    )
+    yucheng_calls = 0
+
+    def fake_yucheng(*args, **kwargs):
+        nonlocal yucheng_calls
+        yucheng_calls += 1
+        return 1 if yucheng_calls == 1 else 0
+
+    def jinyanjiuhu(hwnd):
+        trace["calls"].append("Jinyanjiuhu")
+        return True
+
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Yucheng", fake_yucheng)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Jinyanjiuhu", jinyanjiuhu)
+
+    result = Task_Jiejieyangcheng.Jiejieyangcheng("结界界面", "hwnd", None)
+
+    assert result == 0
+    assert yucheng_calls == 2
+    assert trace["calls"].count("Tilishihe") == 1
+    assert trace["calls"].count("Jinyanjiuhu") == 1
+    assert "Jiejieka" not in trace["calls"]
+    assert trace["host_calls"] == ["hwnd"]
 
 
 def test_fengmo_initial_location_wait_exhausted_returns_false(monkeypatch):

@@ -160,6 +160,10 @@ def Jiejieyangcheng(current_state, Hwnd, Account=None):
                 flag_Jiejieka = Jiejiekajiangli(Hwnd)
 
                 flag_yucheng = Yucheng("结界界面", Hwnd, priority_cards)
+                if not flag_yucheng:
+                    log_step("育成超时 跳转异常退出界面")
+                    current_state = "异常退出"
+                    continue
 
                 # 领取体力食盒
                 Tilishihe(Hwnd)
@@ -167,6 +171,10 @@ def Jiejieyangcheng(current_state, Hwnd, Account=None):
                 # 经验酒壶 领取后育成
                 if Jinyanjiuhu(Hwnd):
                     flag_yucheng = Yucheng("结界界面", Hwnd, priority_cards)
+                    if not flag_yucheng:
+                        log_step("育成超时 跳转异常退出界面")
+                        current_state = "异常退出"
+                        continue
 
                 # 领取体力食盒
                 Tilishihe(Hwnd)
