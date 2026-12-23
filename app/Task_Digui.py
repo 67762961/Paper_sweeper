@@ -158,6 +158,9 @@ def Diyuguiwang(current_state, Hwnd):
                     else:
                         log_wait(f"等待战斗 已等待 {Wait * 5 + 10} 秒")
                         wait_and_dismiss(5)
+                else:
+                    log_step("等待战斗超时 跳转异常退出界面")
+                    current_state = "异常退出"
 
             case "结束":
                 find_and_click_window(Hwnd, "./pic/digui/今日挑战.png", 0.05, "点击今日挑战", "未检测到今日挑战图标")
@@ -175,3 +178,7 @@ def Diyuguiwang(current_state, Hwnd):
                 # 错误结束
                 itface_host(Hwnd)
                 return 0
+
+    log_step("状态机轮次耗尽")
+    itface_host(Hwnd)
+    return 0

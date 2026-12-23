@@ -129,8 +129,8 @@ def JiejieFight(Hwnd, Account):
                         log_info("未检测到结束奖励", score=Match)
                         log_wait(f"等待准备 已等待 {Wait * 5 + 10} 秒")
                         wait_and_dismiss(5)
-                if not Find:
-                    log_step("跳转异常退出界面")
+                else:
+                    log_step("等待结束奖励超时 跳转异常退出界面")
                     current_state = "异常退出"
 
             case "战斗结束界面":
@@ -190,4 +190,5 @@ def JiejieFight(Hwnd, Account):
                 return 1
 
     log_step("状态机轮次耗尽")
+    itface_host(Hwnd)
     return 0

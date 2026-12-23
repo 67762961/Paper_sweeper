@@ -92,9 +92,9 @@ def Task_Qilin(Hwnd, Account):
                         log_info("未检测到结束", score=Match)
                         log_wait(f"等待准备 已等待 {Waiting + Wait * 5} 秒")
                         wait_and_dismiss(5)
-                    if Wait == Waiting - 1:
-                        log_info("等待轮耗尽 尝试再次进入等待轮")
-                        current_state = "战斗界面"
+                else:
+                    log_step("等待结束超时 跳转异常退出界面")
+                    current_state = "异常退出"
 
             case "结束界面":
                 log_task("麒麟狩猎战完成")
@@ -108,6 +108,7 @@ def Task_Qilin(Hwnd, Account):
                 return 0
 
     log_step("状态机轮次耗尽")
+    itface_host(Hwnd)
     return 0
 
 
@@ -189,9 +190,9 @@ def Task_Yingjiezhimen(Hwnd, Account):
                         log_info("未检测到结束", score=Match)
                         log_wait(f"等待准备 已等待 {Waiting + Wait * 5} 秒")
                         wait_and_dismiss(5)
-                    if Wait == Waiting - 1:
-                        log_info("等待轮耗尽 尝试再次进入等待轮")
-                        current_state = "等待结束"
+                else:
+                    log_step("等待结束超时 跳转异常退出界面")
+                    current_state = "异常退出"
 
             case "结束界面":
                 log_task("阴界之门狩猎战完成")
@@ -205,4 +206,5 @@ def Task_Yingjiezhimen(Hwnd, Account):
                 return 0
 
     log_step("状态机轮次耗尽")
+    itface_host(Hwnd)
     return 0

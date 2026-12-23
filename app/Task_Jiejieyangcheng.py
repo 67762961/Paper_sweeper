@@ -160,6 +160,10 @@ def Jiejieyangcheng(current_state, Hwnd, Account=None):
                 flag_Jiejieka = Jiejiekajiangli(Hwnd)
 
                 flag_yucheng = Yucheng("结界界面", Hwnd, priority_cards)
+                if not flag_yucheng:
+                    log_step("育成超时 跳转异常退出界面")
+                    current_state = "异常退出"
+                    continue
 
                 # 领取体力食盒
                 Tilishihe(Hwnd)
@@ -167,6 +171,10 @@ def Jiejieyangcheng(current_state, Hwnd, Account=None):
                 # 经验酒壶 领取后育成
                 if Jinyanjiuhu(Hwnd):
                     flag_yucheng = Yucheng("结界界面", Hwnd, priority_cards)
+                    if not flag_yucheng:
+                        log_step("育成超时 跳转异常退出界面")
+                        current_state = "异常退出"
+                        continue
 
                 # 领取体力食盒
                 Tilishihe(Hwnd)
@@ -208,6 +216,10 @@ def Jiejieyangcheng(current_state, Hwnd, Account=None):
                             press_esc(Hwnd)
                 itface_host(Hwnd)
                 return 0
+
+    log_step("状态机轮次耗尽")
+    itface_host(Hwnd)
+    return 0
 
 
 def Work_Salary(Hwnd):
@@ -336,6 +348,9 @@ def Jiejieka(Hwnd, card_order=("太鼓", "斗鱼")):
         else:
             log_wait("等待进入结界卡界面 已等待 {waittime} 秒".format(waittime=Wait + 1))
             wait_and_dismiss(1)
+    else:
+        log_step("进入结界卡界面超时 跳转异常退出界面")
+        return 0
 
     wait_and_dismiss(1)
     # 放置结界卡
@@ -452,6 +467,9 @@ def Yucheng(current_state, Hwnd, priority_cards=None):
                             log_info("进入翻页区域", score=Matchs)
                             move_to_range(Hwnd, Range)
                             scroll_wheel(Hwnd, -3)
+                    else:
+                        log_step("奉为达摩查找超时 跳转异常退出界面")
+                        return 0
                 else:
                     log_step("跳转寄养任务")
                     current_state = "寄养任务"
@@ -479,6 +497,9 @@ def Yucheng(current_state, Hwnd, priority_cards=None):
                     press_esc(Hwnd)
                     wait_and_dismiss(1)
                     return 1
+
+    log_step("状态机轮次耗尽")
+    return 0
 
 
 def Jiyang_at_cap(Best, card_name):
@@ -1032,3 +1053,9 @@ def Jiyang(current_state, Hwnd, priority_cards):
                             press_esc(Hwnd)
                             wait_and_dismiss(2)
                             return Jiyang("结界界面", Hwnd, priority_cards)
+                    else:
+                        log_step("奉为达摩查找超时 跳转异常退出界面")
+                        return 0
+
+    log_step("状态机轮次耗尽")
+    return 0

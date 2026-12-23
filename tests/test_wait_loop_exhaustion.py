@@ -1,0 +1,979 @@
+# -*- coding: utf-8 -*-
+"""等待循环耗尽必须退出状态机、回庭院并返回失败，不能反复重进等待轮。"""
+
+import pytest
+
+from app import (
+    Task_Digui,
+    Task_Fengmo,
+    Task_JiejieFight,
+    Task_Jiejieyangcheng,
+    Task_Shouliezhan,
+    Task_SignIn,
+    Task_Thirty,
+)
+from libs import Log_Lib
+
+
+@pytest.fixture(autouse=True)
+def _silence_logs(monkeypatch):
+    """只验证控制流，屏蔽日志输出，避免依赖任务/账号日志上下文。"""
+    for module in (
+        Task_Digui,
+        Task_Fengmo,
+        Task_JiejieFight,
+        Task_Jiejieyangcheng,
+        Task_Shouliezhan,
+        Task_SignIn,
+        Task_Thirty,
+    ):
+        for name in ("log_info", "log_step", "log_wait", "log_task", "log_acct"):
+            if hasattr(module, name):
+                monkeypatch.setattr(module, name, lambda *args, **kwargs: None)
+
+
+def test_jiejie_fight_wait_exhausted_cleans_and_returns_zero(monkeypatch):
+    checks = 0
+    host_calls = []
+
+    def find_match(hwnd, path, *args, **kwargs):
+        nonlocal checks
+        if path.endswith("目标结界.png"):
+            return ([0, 0, 1, 1], 0.99)
+        if path.endswith("结束奖励.png"):
+            checks += 1
+        return (None, 0.1)
+
+    monkeypatch.setattr(
+        Task_JiejieFight,
+        "read_config",
+        lambda path: {"结界突破": {"主号": {"退出次数": 0, "开打勋章": 1}}},
+    )
+    monkeypatch.setattr(Task_JiejieFight, "wait_and_dismiss", lambda *args: None)
+    monkeypatch.setattr(Task_JiejieFight, "team_preset", lambda *args: None)
+    monkeypatch.setattr(Task_JiejieFight, "itface_explore", lambda *args: None)
+    monkeypatch.setattr(Task_JiejieFight, "find_and_click_window", lambda *args: True)
+    monkeypatch.setattr(
+        Task_JiejieFight,
+        "find_multiple_matches_in_window",
+        lambda *args: (1, None, 0.99),
+    )
+    monkeypatch.setattr(Task_JiejieFight, "find_match_in_window", find_match)
+    monkeypatch.setattr(Task_JiejieFight, "move_to_range", lambda *args: None)
+    monkeypatch.setattr(Task_JiejieFight, "click", lambda *args: None)
+    monkeypatch.setattr(Task_JiejieFight, "itface_host", lambda hwnd: host_calls.append(hwnd))
+
+    result = Task_JiejieFight.JiejieFight("hwnd", "主号")
+
+    assert result == 0
+    assert checks == 60
+    assert host_calls == ["hwnd"]
+
+
+def test_jiejie_fight_last_wait_hit_breaks_to_end_state(monkeypatch):
+    checks = 0
+
+    class _Hit(Exception):
+        pass
+
+    def find_match(hwnd, path, *args, **kwargs):
+        nonlocal checks
+        if path.endswith("目标结界.png"):
+            return ([0, 0, 1, 1], 0.99)
+        if path.endswith("结束奖励.png"):
+            checks += 1
+            if checks == 60:
+                return ([0, 0, 1, 1], 0.99)
+        return (None, 0.1)
+
+    def log_step(message, *args, **kwargs):
+        if message == "跳转战斗结束界面":
+            raise _Hit
+
+    monkeypatch.setattr(
+        Task_JiejieFight,
+        "read_config",
+        lambda path: {"结界突破": {"主号": {"退出次数": 0, "开打勋章": 1}}},
+    )
+    monkeypatch.setattr(Task_JiejieFight, "wait_and_dismiss", lambda *args: None)
+    monkeypatch.setattr(Task_JiejieFight, "team_preset", lambda *args: None)
+    monkeypatch.setattr(Task_JiejieFight, "itface_explore", lambda *args: None)
+    monkeypatch.setattr(Task_JiejieFight, "find_and_click_window", lambda *args: True)
+    monkeypatch.setattr(
+        Task_JiejieFight,
+        "find_multiple_matches_in_window",
+        lambda *args: (1, None, 0.99),
+    )
+    monkeypatch.setattr(Task_JiejieFight, "find_match_in_window", find_match)
+    monkeypatch.setattr(Task_JiejieFight, "move_to_range", lambda *args: None)
+    monkeypatch.setattr(Task_JiejieFight, "click", lambda *args: None)
+    monkeypatch.setattr(Task_JiejieFight, "log_step", log_step)
+
+    with pytest.raises(_Hit):
+        Task_JiejieFight.JiejieFight("hwnd", "主号")
+
+    assert checks == 60
+
+
+def _assert_shouliezhan_timeout(monkeypatch, task):
+    checks = 0
+    host_calls = []
+
+    def find_match(hwnd, path, *args, **kwargs):
+        nonlocal checks
+        if path.endswith("胜利太鼓.png"):
+            checks += 1
+        return (None, 0.1)
+
+    monkeypatch.setattr(Task_Shouliezhan, "wait_and_dismiss", lambda *args: None)
+    monkeypatch.setattr(Task_Shouliezhan, "team_preset", lambda *args: None)
+    monkeypatch.setattr(Task_Shouliezhan, "itface_daily", lambda *args: None)
+    monkeypatch.setattr(Task_Shouliezhan, "scroll_wheel", lambda *args: None)
+    monkeypatch.setattr(Task_Shouliezhan, "find_and_click_window", lambda *args: True)
+    monkeypatch.setattr(Task_Shouliezhan, "find_match_in_window", find_match)
+    monkeypatch.setattr(Task_Shouliezhan, "itface_host", lambda hwnd: host_calls.append(hwnd))
+
+    result = task("hwnd", "主号")
+
+    assert result == 0
+    assert checks == 120
+    assert host_calls == ["hwnd"]
+
+
+def test_qilin_wait_exhausted_cleans_and_returns_zero(monkeypatch):
+    _assert_shouliezhan_timeout(monkeypatch, Task_Shouliezhan.Task_Qilin)
+
+
+def test_yingjiezhimen_wait_exhausted_cleans_and_returns_zero(monkeypatch):
+    _assert_shouliezhan_timeout(monkeypatch, Task_Shouliezhan.Task_Yingjiezhimen)
+
+
+@pytest.mark.parametrize(
+    "task", [Task_Shouliezhan.Task_Qilin, Task_Shouliezhan.Task_Yingjiezhimen]
+)
+def test_shouliezhan_last_wait_hit_succeeds(monkeypatch, task):
+    checks = 0
+    host_calls = []
+
+    def find_match(hwnd, path, *args, **kwargs):
+        nonlocal checks
+        if path.endswith("胜利太鼓.png"):
+            checks += 1
+            if checks == 120:
+                return ([0, 0, 1, 1], 0.99)
+        return (None, 0.1)
+
+    monkeypatch.setattr(Task_Shouliezhan, "wait_and_dismiss", lambda *args: None)
+    monkeypatch.setattr(Task_Shouliezhan, "team_preset", lambda *args: None)
+    monkeypatch.setattr(Task_Shouliezhan, "itface_daily", lambda *args: None)
+    monkeypatch.setattr(Task_Shouliezhan, "scroll_wheel", lambda *args: None)
+    monkeypatch.setattr(Task_Shouliezhan, "find_and_click_window", lambda *args: True)
+    monkeypatch.setattr(Task_Shouliezhan, "find_match_in_window", find_match)
+    monkeypatch.setattr(Task_Shouliezhan, "itface_host", lambda hwnd: host_calls.append(hwnd))
+
+    assert task("hwnd", "主号") == 1
+    assert checks == 120
+    assert host_calls == ["hwnd"]
+
+
+def test_digui_wait_exhausted_cleans_and_returns_zero(monkeypatch):
+    checks = 0
+    host_calls = []
+
+    def find_click(hwnd, path, *args, **kwargs):
+        nonlocal checks
+        if path.endswith("胜利.png"):
+            checks += 1
+            return False
+        return True
+
+    monkeypatch.setattr(Task_Digui, "wait_and_dismiss", lambda *args: None)
+    monkeypatch.setattr(Task_Digui, "team_preset", lambda *args: None)
+    monkeypatch.setattr(Task_Digui, "itface_explore", lambda *args: None)
+    monkeypatch.setattr(Task_Digui, "find_and_click_window", find_click)
+    monkeypatch.setattr(Task_Digui, "find_match_in_window", lambda *args: (None, 0.1))
+    monkeypatch.setattr(Task_Digui, "itface_host", lambda hwnd: host_calls.append(hwnd))
+
+    result = Task_Digui.Diyuguiwang("探索界面", "hwnd")
+
+    assert result == 0
+    assert checks == 60
+    assert host_calls == ["hwnd"]
+
+
+def test_digui_last_wait_hit_breaks_to_reward(monkeypatch):
+    checks = 0
+
+    class _Hit(Exception):
+        pass
+
+    def find_click(hwnd, path, *args, **kwargs):
+        nonlocal checks
+        if path.endswith("/胜利.png"):
+            checks += 1
+            return checks == 60
+        return True
+
+    def log_step(message, *args, **kwargs):
+        if message == "跳转地鬼界面":
+            raise _Hit
+
+    monkeypatch.setattr(Task_Digui, "wait_and_dismiss", lambda *args: None)
+    monkeypatch.setattr(Task_Digui, "team_preset", lambda *args: None)
+    monkeypatch.setattr(Task_Digui, "itface_explore", lambda *args: None)
+    monkeypatch.setattr(Task_Digui, "find_and_click_window", find_click)
+    monkeypatch.setattr(Task_Digui, "press_esc", lambda *args: None)
+    monkeypatch.setattr(Task_Digui, "log_step", log_step)
+
+    with pytest.raises(_Hit):
+        Task_Digui.Diyuguiwang("战斗阶段", "hwnd")
+
+    assert checks == 60
+
+
+def test_real_snake_wait_exhausted_cleans_and_returns_zero(monkeypatch):
+    reward_checks = 0
+    confirm_checks = 0
+    host_calls = []
+
+    def find_match(hwnd, path, *args, **kwargs):
+        nonlocal reward_checks, confirm_checks
+        if path.endswith("真蛇图标.png"):
+            return ([0, 0, 1, 1], 0.99)
+        if path.endswith("战斗奖励.png"):
+            reward_checks += 1
+        if path.endswith("真蛇确定.png"):
+            confirm_checks += 1
+        return (None, 0.1)
+
+    monkeypatch.setattr(Task_Thirty, "wait_and_dismiss", lambda *args: None)
+    monkeypatch.setattr(Task_Thirty, "team_preset", lambda *args: None)
+    monkeypatch.setattr(Task_Thirty, "itface_scroll", lambda *args: None)
+    monkeypatch.setattr(Task_Thirty, "itface_explore", lambda *args: None)
+    monkeypatch.setattr(Task_Thirty, "find_and_click_window", lambda *args: True)
+    monkeypatch.setattr(Task_Thirty, "find_match_in_window", find_match)
+    monkeypatch.setattr(Task_Thirty, "click", lambda *args: None)
+    monkeypatch.setattr(Task_Thirty, "itface_host", lambda hwnd: host_calls.append(hwnd))
+
+    with Log_Lib.log_context(task="真蛇"):
+        result = Task_Thirty.Real_Snake("御魂装配", ["h0", "h1"], ["主号", "副号"])
+
+    assert result == 0
+    assert reward_checks == 20
+    assert confirm_checks == 20
+    assert host_calls == ["h1", "h0", "h1"]
+
+
+def test_real_snake_last_wait_hit_returns_success(monkeypatch):
+    reward_checks = 0
+    host_calls = []
+
+    def find_match(hwnd, path, *args, **kwargs):
+        nonlocal reward_checks
+        if path.endswith("战斗奖励.png"):
+            reward_checks += 1
+            if reward_checks == 20:
+                return ([0, 0, 1, 1], 0.99)
+        return (None, 0.1)
+
+    monkeypatch.setattr(Task_Thirty, "wait_and_dismiss", lambda *args: None)
+    monkeypatch.setattr(Task_Thirty, "find_and_click_window", lambda *args: True)
+    monkeypatch.setattr(Task_Thirty, "find_match_in_window", find_match)
+    monkeypatch.setattr(Task_Thirty, "itface_host", lambda hwnd: host_calls.append(hwnd))
+
+    with Log_Lib.log_context(task="真蛇"):
+        result = Task_Thirty.Real_Snake(
+            "战斗阶段", ["h0", "h1"], ["主号", "副号"]
+        )
+
+    assert result == 1
+    assert reward_checks == 20
+    assert host_calls == ["h0", "h1"]
+
+
+def _patch_yuhun(monkeypatch, find_match):
+    """把御魂副本的界面操作全部桩掉，只保留等待循环和状态机控制流。"""
+    host_calls = []
+    monkeypatch.setattr(Task_Thirty, "wait_and_dismiss", lambda *args: None)
+    monkeypatch.setattr(Task_Thirty, "team_preset", lambda *args: None)
+    monkeypatch.setattr(Task_Thirty, "itface_scroll", lambda *args: None)
+    monkeypatch.setattr(Task_Thirty, "find_and_click_window", lambda *args: True)
+    monkeypatch.setattr(Task_Thirty, "find_match_in_window", find_match)
+    monkeypatch.setattr(
+        Task_Thirty,
+        "find_match_in_window_range",
+        lambda *args: ([0, 0, 1, 1], 0.99),
+    )
+    monkeypatch.setattr(Task_Thirty, "click", lambda *args: None)
+    monkeypatch.setattr(Task_Thirty, "move_to_range", lambda *args: None)
+    monkeypatch.setattr(Task_Thirty, "scroll_wheel", lambda *args: None)
+    monkeypatch.setattr(Task_Thirty, "press_esc", lambda *args: None)
+    monkeypatch.setattr(Task_Thirty, "itface_host", lambda hwnd: host_calls.append(hwnd))
+    return host_calls
+
+
+def test_yuhun_wait_exhausted_cleans_and_returns_zero(monkeypatch):
+    cancel_h0 = 0
+    cancel_h1 = 0
+
+    def find_match(hwnd, path, *args, **kwargs):
+        nonlocal cancel_h0, cancel_h1
+        if path.endswith("取消图标.png"):
+            if hwnd == "h0":
+                cancel_h0 += 1
+            else:
+                cancel_h1 += 1
+            return (None, 0.1)
+        return ([0, 0, 1, 1], 0.99)
+
+    host_calls = _patch_yuhun(monkeypatch, find_match)
+
+    with Log_Lib.log_context(task="寮三十"):
+        result = Task_Thirty.Yuhun("h0", "h1", ["主号", "副号"], "魂虚", 1)
+
+    assert result == 0
+    # 自动挑战阶段两个窗口各查 1 次；战斗等待只查主窗口 120 次。
+    assert cancel_h0 == 121
+    assert cancel_h1 == 1
+    assert host_calls == ["h0", "h0", "h1"]
+
+
+def test_yuhun_last_wait_hit_returns_success(monkeypatch):
+    cancel_checks = 0
+
+    def find_match(hwnd, path, *args, **kwargs):
+        nonlocal cancel_checks
+        if path.endswith("取消图标.png"):
+            cancel_checks += 1
+            if cancel_checks == 122:
+                return ([0, 0, 1, 1], 0.99)
+            return (None, 0.1)
+        return ([0, 0, 1, 1], 0.99)
+
+    _patch_yuhun(monkeypatch, find_match)
+
+    with Log_Lib.log_context(task="寮三十"):
+        result = Task_Thirty.Yuhun("h0", "h1", ["主号", "副号"], "魂虚", 1)
+
+    assert result == 1
+    assert cancel_checks == 122
+
+
+def test_jiejieka_entry_wait_exhausted_returns_zero(monkeypatch):
+    attempts = 0
+
+    def find_click(hwnd, path, *args, **kwargs):
+        nonlocal attempts
+        if path.endswith("/结界卡.png"):
+            attempts += 1
+            return False
+        return True
+
+    def unexpected(*args, **kwargs):
+        raise AssertionError("进入结界卡界面超时后不应继续后面的放置流程")
+
+    monkeypatch.setattr(Task_Jiejieyangcheng, "wait_and_dismiss", lambda *args: None)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "find_and_click_window", find_click)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "find_match_in_window", unexpected)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "press_esc", unexpected)
+
+    assert Task_Jiejieyangcheng.Jiejieka("hwnd", ("太鼓",)) == 0
+    assert attempts == 10
+
+
+def test_jiejieka_entry_last_attempt_hit_continues_success(monkeypatch):
+    attempts = 0
+
+    def find_click(hwnd, path, *args, **kwargs):
+        nonlocal attempts
+        if path.endswith("/结界卡.png"):
+            attempts += 1
+            return attempts == 10
+        return True
+
+    def find_match(hwnd, path, *args, **kwargs):
+        if path.endswith(("结界卡槽.png", "邀请.png")):
+            return ([0, 0, 1, 1], 0.99)
+        return (None, 0.1)
+
+    monkeypatch.setattr(Task_Jiejieyangcheng, "wait_and_dismiss", lambda *args: None)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "find_and_click_window", find_click)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "find_match_in_window", find_match)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "press_esc", lambda *args: None)
+
+    assert Task_Jiejieyangcheng.Jiejieka("hwnd", ("太鼓",)) == 1
+    assert attempts == 10
+
+
+def test_yucheng_last_fuwei_hit_continues_without_else(monkeypatch):
+    fuwei_checks = 0
+    hit = False
+
+    def find_click(hwnd, path, *args, **kwargs):
+        if path.endswith("满级达摩.png"):
+            return False
+        if path.endswith("放入式神.png"):
+            return not hit
+        if path.endswith("寄养入口.png"):
+            return False
+        return True
+
+    def find_match(hwnd, path, *args, **kwargs):
+        nonlocal fuwei_checks, hit
+        if path.endswith("奉为达摩.png"):
+            fuwei_checks += 1
+            if fuwei_checks == 10:
+                hit = True
+                return ([0, 0, 1, 1], 0.99)
+            return (None, 0.1)
+        return ([0, 0, 1, 1], 0.99)
+
+    _patch_jiejieyangcheng_main(monkeypatch, find_click, find_match)
+
+    assert Task_Jiejieyangcheng.Yucheng("育成界面", "hwnd", ()) == 1
+    assert fuwei_checks == 10
+
+
+def test_jiyang_last_fuwei_hit_returns_to_recursive_flow(monkeypatch):
+    fuwei_checks = 0
+
+    def find_click(hwnd, path, *args, **kwargs):
+        nonlocal fuwei_checks
+        if path.endswith("奉为达摩.png"):
+            fuwei_checks += 1
+            return fuwei_checks == 10
+        return True
+
+    def find_match(hwnd, path, *args, **kwargs):
+        if path.endswith("育成列表框.png"):
+            return ([0, 0, 1, 1], 0.99)
+        return (None, 0.1)
+
+    _patch_jiejieyangcheng_main(monkeypatch, find_click, find_match)
+    real_jiyang = Task_Jiejieyangcheng.Jiyang
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Jiyang", lambda *args: "继续递归")
+
+    assert real_jiyang("寄养结界", "hwnd", ()) == "继续递归"
+    assert fuwei_checks == 10
+
+
+def _patch_jiejieyangcheng_main(monkeypatch, find_click, find_match):
+    """只保留主流程的 Finish 分支和异常退出清理，其余界面操作桩掉并记录调用。"""
+    host_calls = []
+    calls = []
+
+    def record(name, result):
+        def stub(*args, **kwargs):
+            calls.append(name)
+            return result
+
+        return stub
+
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng,
+        "load_jiejie_settings",
+        lambda account: {"warnings": [], "card": "太鼓", "priority": "默认"},
+    )
+    monkeypatch.setattr(Task_Jiejieyangcheng, "jiejie_card_order", lambda card: ("太鼓",))
+    monkeypatch.setattr(Task_Jiejieyangcheng, "jiejie_priority_cards", lambda priority: ())
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Jiyangjiangli", record("Jiyangjiangli", None))
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "Jiejiekajiangli", record("Jiejiekajiangli", True)
+    )
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Tilishihe", record("Tilishihe", None))
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Jinyanjiuhu", record("Jinyanjiuhu", False))
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "Jiejieka", record("Jiejieka", True)
+    )
+    monkeypatch.setattr(Task_Jiejieyangcheng, "wait_and_dismiss", lambda *args: None)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "press_esc", lambda *args: None)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "move_to_range", lambda *args: None)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "scroll_wheel", lambda *args: None)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "click", lambda *args: None)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "find_and_click_window", find_click)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "find_match_in_window", find_match)
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "itface_host", lambda hwnd: host_calls.append(hwnd)
+    )
+    return {"host_calls": host_calls, "calls": calls}
+
+
+def test_yucheng_fuwei_wait_exhausted_goes_through_main_cleanup(monkeypatch):
+    fuwei_checks = 0
+
+    def find_match(hwnd, path, *args, **kwargs):
+        nonlocal fuwei_checks
+        if path.endswith("奉为达摩.png"):
+            fuwei_checks += 1
+            return (None, 0.1)
+        return ([0, 0, 1, 1], 0.99)
+
+    trace = _patch_jiejieyangcheng_main(
+        monkeypatch, lambda *args: True, find_match
+    )
+
+    result = Task_Jiejieyangcheng.Jiejieyangcheng("结界界面", "hwnd", None)
+
+    assert result == 0
+    assert fuwei_checks == 10
+    assert trace["host_calls"] == ["hwnd"]
+    assert not ({"Tilishihe", "Jinyanjiuhu", "Jiejieka"} & set(trace["calls"]))
+
+
+def test_jiyang_fuwei_wait_exhausted_goes_through_main_cleanup(monkeypatch):
+    fuwei_checks = 0
+
+    def find_click(hwnd, path, *args, **kwargs):
+        nonlocal fuwei_checks
+        if path.endswith(("满级达摩.png", "放入式神.png", "奉为达摩.png")):
+            if path.endswith("奉为达摩.png"):
+                fuwei_checks += 1
+            return False
+        return True
+
+    def find_match(hwnd, path, *args, **kwargs):
+        if path.endswith(("式神育成.png", "育成列表框.png")):
+            return ([0, 0, 1, 1], 0.99)
+        return (None, 0.1)
+
+    trace = _patch_jiejieyangcheng_main(monkeypatch, find_click, find_match)
+    real_jiyang = Task_Jiejieyangcheng.Jiyang
+    jiyang_states = []
+
+    def jiyang_from_shelter(state, hwnd, priority_cards):
+        jiyang_states.append(state)
+        return real_jiyang("寄养结界", hwnd, priority_cards)
+
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Jiyang", jiyang_from_shelter)
+
+    result = Task_Jiejieyangcheng.Jiejieyangcheng("结界界面", "hwnd", None)
+
+    assert result == 0
+    assert fuwei_checks == 10
+    assert jiyang_states == ["寄养列表"]
+    assert trace["host_calls"] == ["hwnd"]
+    assert not ({"Tilishihe", "Jinyanjiuhu", "Jiejieka"} & set(trace["calls"]))
+
+
+def test_jiejieyangcheng_first_yucheng_timeout_does_not_call_followups(monkeypatch):
+    trace = _patch_jiejieyangcheng_main(
+        monkeypatch, lambda *args: True, lambda *args: (None, 0.1)
+    )
+    yucheng_calls = 0
+
+    def fake_yucheng(*args, **kwargs):
+        nonlocal yucheng_calls
+        yucheng_calls += 1
+        return 0 if yucheng_calls == 1 else 1
+
+    def jinyanjiuhu(hwnd):
+        trace["calls"].append("Jinyanjiuhu")
+        return True
+
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Yucheng", fake_yucheng)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Jinyanjiuhu", jinyanjiuhu)
+
+    result = Task_Jiejieyangcheng.Jiejieyangcheng("结界界面", "hwnd", None)
+
+    assert result == 0
+    assert yucheng_calls == 1
+    assert trace["host_calls"] == ["hwnd"]
+    assert not ({"Tilishihe", "Jinyanjiuhu", "Jiejieka"} & set(trace["calls"]))
+
+
+def test_jiejieyangcheng_second_yucheng_timeout_stops_immediately(monkeypatch):
+    trace = _patch_jiejieyangcheng_main(
+        monkeypatch, lambda *args: True, lambda *args: (None, 0.1)
+    )
+    yucheng_calls = 0
+
+    def fake_yucheng(*args, **kwargs):
+        nonlocal yucheng_calls
+        yucheng_calls += 1
+        return 1 if yucheng_calls == 1 else 0
+
+    def jinyanjiuhu(hwnd):
+        trace["calls"].append("Jinyanjiuhu")
+        return True
+
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Yucheng", fake_yucheng)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Jinyanjiuhu", jinyanjiuhu)
+
+    result = Task_Jiejieyangcheng.Jiejieyangcheng("结界界面", "hwnd", None)
+
+    assert result == 0
+    assert yucheng_calls == 2
+    assert trace["calls"].count("Tilishihe") == 1
+    assert trace["calls"].count("Jinyanjiuhu") == 1
+    assert "Jiejieka" not in trace["calls"]
+    assert trace["host_calls"] == ["hwnd"]
+
+
+def test_fengmo_initial_location_wait_exhausted_returns_false(monkeypatch):
+    paths = []
+
+    def find_match(hwnd, path, *args, **kwargs):
+        paths.append(path)
+        return (None, 0.1)
+
+    monkeypatch.setattr(Task_Fengmo, "find_match_in_window", find_match)
+    monkeypatch.setattr(Task_Fengmo, "wait_and_dismiss", lambda *args: None)
+    monkeypatch.setattr(
+        Task_Fengmo,
+        "find_and_click_window",
+        lambda *args, **kwargs: pytest.fail("定位失败后不应继续点击"),
+    )
+
+    assert Task_Fengmo.meirifengmo("hwnd") is False
+    assert len(paths) == 3
+    assert all(path.endswith("/定位.png") for path in paths)
+
+
+def test_fengmo_click_loop_exhausted_returns_false(monkeypatch):
+    click_count = 0
+    count_checks = 0
+
+    def find_match(hwnd, path, *args, **kwargs):
+        nonlocal count_checks
+        if path.endswith("/定位.png"):
+            return ([0, 0, 1, 1], 0.99)
+        if path.endswith("/逢魔次数.png"):
+            count_checks += 1
+            return ([0, 0, 1, 1], 0.99)
+        raise AssertionError(path)
+
+    def find_click(hwnd, path, *args, **kwargs):
+        nonlocal click_count
+        if path.endswith("/现世逢魔.png"):
+            click_count += 1
+            return True
+        raise AssertionError(path)
+
+    monkeypatch.setattr(Task_Fengmo, "find_match_in_window", find_match)
+    monkeypatch.setattr(Task_Fengmo, "find_and_click_window", find_click)
+    monkeypatch.setattr(Task_Fengmo, "wait_and_dismiss", lambda *args: None)
+
+    assert Task_Fengmo.meirifengmo("hwnd") is False
+    assert click_count == 50
+    assert count_checks == 51
+
+
+def test_fengmo_last_click_clears_counter_and_returns_true(monkeypatch):
+    click_count = 0
+    count_checks = 0
+
+    def find_match(hwnd, path, *args, **kwargs):
+        nonlocal count_checks
+        if path.endswith("/定位.png"):
+            return ([0, 0, 1, 1], 0.99)
+        if path.endswith("/逢魔次数.png"):
+            count_checks += 1
+            if count_checks <= 50:
+                return ([0, 0, 1, 1], 0.99)
+            return (None, 0.1)
+        if path.endswith("/获得奖励.png"):
+            return ([0, 0, 1, 1], 0.99)
+        return (None, 0.1)
+
+    def find_click(hwnd, path, *args, **kwargs):
+        nonlocal click_count
+        if path.endswith("/现世逢魔.png"):
+            click_count += 1
+            return True
+        return True
+
+    monkeypatch.setattr(Task_Fengmo, "find_match_in_window", find_match)
+    monkeypatch.setattr(Task_Fengmo, "find_and_click_window", find_click)
+    monkeypatch.setattr(Task_Fengmo, "wait_and_dismiss", lambda *args: None)
+    monkeypatch.setattr(Task_Fengmo, "press_esc", lambda *args: None)
+
+    assert Task_Fengmo.meirifengmo("hwnd") is True
+    assert click_count == 50
+    assert count_checks == 51
+
+
+def test_task_fengmo_timeout_cleans_and_returns_zero(monkeypatch):
+    calls = []
+
+    monkeypatch.setattr(Task_Fengmo, "itface_daily", lambda *args: None)
+    monkeypatch.setattr(Task_Fengmo, "wait_and_dismiss", lambda *args: None)
+    monkeypatch.setattr(Task_Fengmo, "find_and_click_window", lambda *args: True)
+    monkeypatch.setattr(Task_Fengmo, "meirifengmo", lambda hwnd: False)
+    monkeypatch.setattr(
+        Task_Fengmo,
+        "fengmoboss",
+        lambda hwnd: pytest.fail("超时后不应进入 Boss 流程"),
+    )
+    monkeypatch.setattr(Task_Fengmo, "itface_host", lambda hwnd: calls.append(hwnd))
+
+    assert Task_Fengmo.Task_Fengmo("hwnd", "主号") == 0
+    assert calls == ["hwnd"]
+
+
+def _patch_work_mail_no_reward(monkeypatch, message_click, message_after_limit):
+    state = {"message_clicks": 0, "message_rechecks": 0}
+    host_calls = []
+
+    def find_match(hwnd, path, *args, **kwargs):
+        if path.endswith("/消息邮件.png"):
+            state["message_rechecks"] += 1
+            return message_after_limit
+        return (None, 0.1)
+
+    def find_click(hwnd, path, *args, **kwargs):
+        if path.endswith("/消息邮件.png"):
+            state["message_clicks"] += 1
+            return message_click(state["message_clicks"])
+        return True
+
+    monkeypatch.setattr(Task_SignIn, "find_match_in_window", find_match)
+    monkeypatch.setattr(Task_SignIn, "find_and_click_window", find_click)
+    monkeypatch.setattr(Task_SignIn, "wait_and_dismiss", lambda *args: None)
+    monkeypatch.setattr(Task_SignIn, "press_esc", lambda *args: None)
+    monkeypatch.setattr(Task_SignIn, "itface_host", lambda hwnd: host_calls.append(hwnd))
+    return state, host_calls
+
+
+def test_mail_message_loop_exhausted_cleans_and_returns_zero(monkeypatch):
+    state, host_calls = _patch_work_mail_no_reward(
+        monkeypatch, lambda n: True, ([0, 0, 1, 1], 0.99)
+    )
+
+    assert Task_SignIn.Work_Mail("hwnd", "主号") == 0
+    assert state == {"message_clicks": 10, "message_rechecks": 1}
+    assert host_calls == ["hwnd", "hwnd"]
+
+
+def test_mail_last_click_clears_message_and_returns_one(monkeypatch):
+    state, host_calls = _patch_work_mail_no_reward(
+        monkeypatch, lambda n: True, (None, 0.1)
+    )
+
+    assert Task_SignIn.Work_Mail("hwnd", "主号") == 1
+    assert state == {"message_clicks": 10, "message_rechecks": 1}
+    assert host_calls == ["hwnd", "hwnd"]
+
+
+def test_mail_message_loop_breaks_early_without_recheck(monkeypatch):
+    state, host_calls = _patch_work_mail_no_reward(
+        monkeypatch, lambda n: n < 3, ([0, 0, 1, 1], 0.99)
+    )
+
+    assert Task_SignIn.Work_Mail("hwnd", "主号") == 1
+    assert state == {"message_clicks": 3, "message_rechecks": 0}
+    assert host_calls == ["hwnd", "hwnd"]
+
+
+def _patch_work_mail_with_reward(monkeypatch, message_click, message_after_limit):
+    state = {"message_clicks": 0, "message_rechecks": 0, "waits": []}
+    host_calls = []
+
+    def find_match(hwnd, path, *args, **kwargs):
+        if path.endswith("/消息邮件.png"):
+            state["message_rechecks"] += 1
+            return message_after_limit
+        if path.endswith(
+            (
+                "/全部领取.png",
+                "/全部领取界面.png",
+                "/获得奖励.png",
+                "/万华牌跳过.png",
+            )
+        ):
+            return ([0, 0, 1, 1], 0.99)
+        return (None, 0.1)
+
+    def find_click(hwnd, path, *args, **kwargs):
+        if path.endswith("/消息邮件.png"):
+            state["message_clicks"] += 1
+            return message_click(state["message_clicks"])
+        return True
+
+    monkeypatch.setattr(Task_SignIn, "find_match_in_window", find_match)
+    monkeypatch.setattr(Task_SignIn, "find_and_click_window", find_click)
+    monkeypatch.setattr(
+        Task_SignIn, "wait_and_dismiss", lambda seconds: state["waits"].append(seconds)
+    )
+    monkeypatch.setattr(Task_SignIn, "press_esc", lambda *args: None)
+    monkeypatch.setattr(Task_SignIn, "click", lambda *args, **kwargs: None)
+    monkeypatch.setattr(Task_SignIn, "itface_host", lambda hwnd: host_calls.append(hwnd))
+    return state, host_calls
+
+
+def test_mail_reward_message_loop_exhausted_cleans_and_returns_zero(monkeypatch):
+    state, host_calls = _patch_work_mail_with_reward(
+        monkeypatch, lambda n: True, ([0, 0, 1, 1], 0.99)
+    )
+
+    assert Task_SignIn.Work_Mail("hwnd", "主号") == 0
+    assert state["message_clicks"] == 10
+    assert state["message_rechecks"] == 1
+    assert state["waits"] == [2, 2, 1]
+    assert host_calls == ["hwnd", "hwnd"]
+
+
+def test_mail_reward_last_click_clears_message_and_returns_one(monkeypatch):
+    state, host_calls = _patch_work_mail_with_reward(
+        monkeypatch, lambda n: True, (None, 0.1)
+    )
+
+    assert Task_SignIn.Work_Mail("hwnd", "主号") == 1
+    assert state["message_clicks"] == 10
+    assert state["message_rechecks"] == 1
+    assert state["waits"] == [2, 2]
+    assert host_calls == ["hwnd", "hwnd"]
+
+
+_OUTER_UNKNOWN_STATE = "__测试_不存在的状态__"
+
+
+def _record_outer_exhaustion(monkeypatch, module, host_calls, waits, steps):
+    """记录外层状态机耗尽路径的清理调用和日志。"""
+    monkeypatch.setattr(module, "wait_and_dismiss", lambda *args: waits.append(args))
+    monkeypatch.setattr(module, "itface_host", lambda hwnd: host_calls.append(hwnd))
+    monkeypatch.setattr(
+        module, "log_step", lambda message, *args, **kwargs: steps.append(message)
+    )
+
+
+def _run_digui_outer_exhausted(monkeypatch):
+    host_calls, waits, steps = [], [], []
+    _record_outer_exhaustion(monkeypatch, Task_Digui, host_calls, waits, steps)
+    monkeypatch.setattr(Task_Digui, "team_preset", lambda *args: None)
+    monkeypatch.setattr(Task_Digui, "itface_explore", lambda *args: None)
+    result = Task_Digui.Diyuguiwang(_OUTER_UNKNOWN_STATE, "hwnd")
+    return result, host_calls, waits, steps
+
+
+def _run_jiejieyangcheng_outer_exhausted(monkeypatch):
+    host_calls, waits, steps = [], [], []
+    _patch_jiejieyangcheng_main(
+        monkeypatch, lambda *args: True, lambda *args: (None, 0.1)
+    )
+    _record_outer_exhaustion(
+        monkeypatch, Task_Jiejieyangcheng, host_calls, waits, steps
+    )
+    result = Task_Jiejieyangcheng.Jiejieyangcheng(_OUTER_UNKNOWN_STATE, "hwnd", None)
+    return result, host_calls, waits, steps
+
+
+def _run_yucheng_outer_exhausted(monkeypatch):
+    host_calls, waits, steps = [], [], []
+    _record_outer_exhaustion(
+        monkeypatch, Task_Jiejieyangcheng, host_calls, waits, steps
+    )
+    result = Task_Jiejieyangcheng.Yucheng(_OUTER_UNKNOWN_STATE, "hwnd", ())
+    return result, host_calls, waits, steps
+
+
+def _run_jiyang_outer_exhausted(monkeypatch):
+    host_calls, waits, steps = [], [], []
+    _record_outer_exhaustion(
+        monkeypatch, Task_Jiejieyangcheng, host_calls, waits, steps
+    )
+    result = Task_Jiejieyangcheng.Jiyang(_OUTER_UNKNOWN_STATE, "hwnd", ())
+    return result, host_calls, waits, steps
+
+
+def _run_real_snake_outer_exhausted(monkeypatch):
+    host_calls, waits, steps = [], [], []
+    _record_outer_exhaustion(monkeypatch, Task_Thirty, host_calls, waits, steps)
+    result = Task_Thirty.Real_Snake(
+        _OUTER_UNKNOWN_STATE, ["h0", "h1"], ["主号", "副号"]
+    )
+    return result, host_calls, waits, steps
+
+
+@pytest.mark.parametrize(
+    "runner, expected_hosts, expected_wait_count",
+    [
+        pytest.param(_run_digui_outer_exhausted, ["hwnd"], 30, id="digui"),
+        pytest.param(
+            _run_jiejieyangcheng_outer_exhausted, ["hwnd"], 0, id="jiejieyangcheng"
+        ),
+        pytest.param(_run_yucheng_outer_exhausted, [], 1, id="yucheng"),
+        pytest.param(_run_jiyang_outer_exhausted, [], 30, id="jiyang"),
+        pytest.param(
+            _run_real_snake_outer_exhausted, ["h0", "h1"], 30, id="real_snake"
+        ),
+    ],
+)
+def test_outer_state_machine_exhausted_with_unknown_state(
+    monkeypatch, runner, expected_hosts, expected_wait_count
+):
+    result, host_calls, waits, steps = runner(monkeypatch)
+
+    assert result == 0
+    assert host_calls == expected_hosts
+    assert len(waits) == expected_wait_count
+    assert steps[-1] == "状态机轮次耗尽"
+
+
+def _patch_single_outer_step(monkeypatch, module):
+    """让写死初始状态的外层状态机只跑一轮，第一轮后直接落到尾部收尾。"""
+    monkeypatch.setattr(module, "range", lambda _stop: (0,), raising=False)
+
+
+def _run_jiejie_fight_outer_exhausted(monkeypatch):
+    host_calls, waits, steps = [], [], []
+    _record_outer_exhaustion(monkeypatch, Task_JiejieFight, host_calls, waits, steps)
+    monkeypatch.setattr(
+        Task_JiejieFight,
+        "read_config",
+        lambda path: {"结界突破": {"主号": {"退出次数": 0, "开打勋章": 1}}},
+    )
+    monkeypatch.setattr(Task_JiejieFight, "team_preset", lambda *args: None)
+    _patch_single_outer_step(monkeypatch, Task_JiejieFight)
+    result = Task_JiejieFight.JiejieFight("hwnd", "主号")
+    return result, host_calls, waits, steps
+
+
+def _run_qilin_outer_exhausted(monkeypatch):
+    host_calls, waits, steps = [], [], []
+    _record_outer_exhaustion(monkeypatch, Task_Shouliezhan, host_calls, waits, steps)
+    monkeypatch.setattr(Task_Shouliezhan, "team_preset", lambda *args: None)
+    _patch_single_outer_step(monkeypatch, Task_Shouliezhan)
+    result = Task_Shouliezhan.Task_Qilin("hwnd", "主号")
+    return result, host_calls, waits, steps
+
+
+def _run_yingjiezhimen_outer_exhausted(monkeypatch):
+    host_calls, waits, steps = [], [], []
+    _record_outer_exhaustion(monkeypatch, Task_Shouliezhan, host_calls, waits, steps)
+    monkeypatch.setattr(Task_Shouliezhan, "team_preset", lambda *args: None)
+    _patch_single_outer_step(monkeypatch, Task_Shouliezhan)
+    result = Task_Shouliezhan.Task_Yingjiezhimen("hwnd", "主号")
+    return result, host_calls, waits, steps
+
+
+def _run_yuhun_outer_exhausted(monkeypatch):
+    host_calls, waits, steps = [], [], []
+    _record_outer_exhaustion(monkeypatch, Task_Thirty, host_calls, waits, steps)
+    monkeypatch.setattr(Task_Thirty, "team_preset", lambda *args: None)
+    monkeypatch.setattr(Task_Thirty, "itface_scroll", lambda *args: None)
+    _patch_single_outer_step(monkeypatch, Task_Thirty)
+    with Log_Lib.log_context(task="寮三十"):
+        result = Task_Thirty.Yuhun("h0", "h1", ["主号", "副号"], "魂虚", 1)
+    return result, host_calls, waits, steps
+
+
+@pytest.mark.parametrize(
+    "runner, expected_hosts, expected_wait_count",
+    [
+        pytest.param(_run_jiejie_fight_outer_exhausted, ["hwnd"], 1, id="jiejie_fight"),
+        pytest.param(_run_qilin_outer_exhausted, ["hwnd"], 1, id="qilin"),
+        pytest.param(
+            _run_yingjiezhimen_outer_exhausted, ["hwnd"], 1, id="yingjiezhimen"
+        ),
+        pytest.param(_run_yuhun_outer_exhausted, ["h0", "h1"], 1, id="yuhun"),
+    ],
+)
+def test_outer_state_machine_exhausted_after_one_step(
+    monkeypatch, runner, expected_hosts, expected_wait_count
+):
+    result, host_calls, waits, steps = runner(monkeypatch)
+
+    assert result == 0
+    assert host_calls == expected_hosts
+    assert len(waits) == expected_wait_count
+    assert steps[-1] == "状态机轮次耗尽"
