@@ -119,7 +119,7 @@ flowchart LR
 │   ├── hunt/                      狩猎战（麒麟/阴界之门）
 │   ├── thirty/                    寮三十与真蛇
 │   └── team/                      编队预设（部分由 team_preset 动态拼接）
-├── tests/                         pytest 用例（1009 个，纯逻辑不碰窗口）
+├── tests/                         pytest 用例（1039 个，纯逻辑不碰窗口）
 ├── logs/<YYYY-MM>/<YYYY-MM-DD>/run_<时间>_<kind>_<name>/   一次运行的统一运行包
 │   ├── run.log                    日志（GUI 控制台仍同步显示）
 │   ├── run.json                   结果、检查项、错误、图片数等机器可读数据
@@ -385,7 +385,7 @@ Single_operation(task_key, console_signal=None, *, shot_mode="off")  # 单任务
 | 登录 | `log_in` | 按 `Setting.yml.启动项` 拉起 MuMu，处理适龄提示 |
 | 窗口 | `ensure_window` | 按标题子串枚举可见窗口；找不到则 `log_in` 启动后再找（**会启动游戏**） |
 | 界面 | `itface_host` | 庭院兜底循环：每轮只截一帧，同帧按优先级判断主界面→一键返回庭院→拒绝协作→关闭→退出标志1→退出标志2；候选 `tried` 防重复，无未尝试候选才 Esc；`关闭` 阈值 `0.01 + 0.01 * round`，最多 30 轮，无递归 |
-| 界面 | `itface_quit` / `itface_scroll` / `itface_guild` / `itface_daily` / `itface_explore` | 退出界面、卷轴、阴阳寮、日常外显入口、探索/六道；`itface_scroll` 成功返回 1、失败返回 0 |
+| 界面 | `itface_quit` / `itface_scroll` / `itface_guild` / `itface_daily` / `itface_explore` | 退出界面、卷轴、阴阳寮、日常外显入口、探索/六道；`itface_scroll` 成功返回 1；`itface_guild` 成功返回 1 时已确认看到结界入口（已到寮界面），失败返回 0 |
 | 按键 | `press_esc` | 发送 Esc |
 | 编队 | `team_preset` | 式神录→预设编组→队伍→应用御魂预设 |
 
@@ -636,6 +636,10 @@ TaskRow.config_button（ui/widgets.py）
 | `Jiejieka(Hwnd, card_order)` | 太鼓分支写死在前，失败再走斗鱼 | 按 `Task_Lib.jiejie_card_order(优先结界卡)` 的顺序循环，页签路径取自 `Task_Lib.JIEJIE_CARD_LIST_PICS` |
 | `Yucheng(current_state, Hwnd, priority_cards)` | `card_handlers` 字典的字面顺序 | 按 `Task_Lib.jiejie_priority_cards(寄养优先级)` 遍历，命中即 `break` |
 | `Jiyang(current_state, Hwnd, priority_cards)` | 按优先级逐个调 `Jiyang`，每次重扫全表 | 一趟扫完，按档位记最优，再按优先级裁决（§5.9.1） |
+
+**子任务结果语义**：`app/Task_Jiejieyangcheng.py` 顶部定义 `Outcome`（`DONE` / `SKIP` / `FAILED`）与 `Result(outcome, detail="")`，6 个直接子任务 `Jiyangjiangli`、`Jiejiekajiangli`、`Tilishihe`、`Jinyanjiuhu`、`Jiejieka`、`Yucheng` 统一返回 `Result`；`TaskStopped` 与真实异常继续向上抛，`0 / 1` 只留在最外层 `Jiejieyangcheng` 交给 `run_accounts_task`。调用点只看 `outcome`：`Yucheng` 为 `FAILED` 立即异常退出；`Jinyanjiuhu` 仅 `DONE` 时再跑一次 `Yucheng`；`Jiejieka` 的 `DONE` / `SKIP` 都正常结束、`FAILED` 才异常退出；其余子任务的结果暂不阻塞。`Jiejieka` 开头会重新匹配 `结界卡运行中.png`，仍在运行返回 `SKIP`（不进卡页），所以第 1 步领过奖励后第 7 步仍会放卡，且运行中不再误判为异常退出；跨步的 `flag_Jiejieka` / `flag_yucheng` / `Finish` 已删除。
+
+**入口与收尾**：`itface_guild`（L3）负责庭院→寮界面的完整入口：打开卷轴、点阴阳寮，然后最多 10 轮等 `结界.png`（有弹窗就点关闭），成功返回 1 时已确认看到结界入口，失败返回 0；调用方不再重复轮询。任务层 `庭院界面` 只看它的返回值切 `寮界面` / `异常退出`；`寮界面` 先 `Work_Salary`，再点结界并最多 10 轮等 `式神育成.png` 作为到达标志。`异常退出` 只调一次 `itface_host` 并返回 0（其自身 30 轮兜底已包含退出按钮和 Esc）；`结束` 也返回 `itface_host` 的结果（成功 1，否则 0）。
 
 #### 5.9.1 寄养选卡：模板只做候选探测，收益数字定胜负
 

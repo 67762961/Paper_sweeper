@@ -214,23 +214,29 @@ def itface_scroll(hwnd):
 
 def itface_guild(hwnd):
     """
-    位于庭院时 进入阴阳寮界面
-    @param Hwnd:    窗口句柄
-    @return:        1正常0异常
+    庭院 → 寮界面。
+    返回 1 时已经看到结界入口（寮界面）；返回 0 表示没有进入。
     """
     check_stop()
-    # 确保卷轴打开
-    itface_scroll(hwnd)
-
-    # 进入阴阳寮
-    Range, Matchs = find_match_in_window(hwnd, "./pic/guild/阴阳寮.png", 0.05, 0)
-    if Range:
-        click(hwnd, Range, 1)
-        log_info("进入阴阳寮", score=Matchs)
-        _sleep_with_stop(1)
-        return 1
+    if itface_scroll(hwnd):
+        if find_and_click_window(hwnd, "./pic/guild/阴阳寮.png", 0.05, "进入阴阳寮", "未检测到阴阳寮入口"):
+            # find_and_click_window 内的 click 已等 1 秒
+            for _ in range(10):
+                check_stop()
+                Find, Matchs = find_match_in_window(hwnd, "./pic/guild/结界.png", 0.05, 0)
+                if Find:
+                    log_info("检测到结界入口 已经进入寮界面", score=Matchs)
+                    return 1
+                elif find_and_click_window(hwnd, "./pic/guild/关闭弹窗.png", 0.05, "点击关闭弹窗", "未检测到弹窗"):
+                    wait_and_dismiss(1)
+                else:
+                    wait_and_dismiss(1)
+            log_step("进入寮界面超时")
+            return 0
+        else:
+            return 0
     else:
-        log_info("进入阴阳寮失败", score=Matchs)
+        log_info("打开卷轴失败 无法进入寮界面")
         return 0
 
 

@@ -17,6 +17,9 @@ def _step_log_context():
 
 SCROLL = "./pic/courtyard/式神录.png"
 HIT = ([(0, 0), (10, 10)], 0.99)
+GUILD_ICON = "./pic/guild/阴阳寮.png"
+GUILD_ENTRY = "./pic/guild/结界.png"
+GUILD_CLOSE = "./pic/guild/关闭弹窗.png"
 
 MAIN = "./pic/courtyard/主界面.png"
 RETURN = "./pic/common/一键返回庭院.png"
@@ -100,6 +103,90 @@ def test_itface_scroll_卷轴已打开返回1(monkeypatch):
     assert host_calls == [1234]
     assert events == [SCROLL]
     assert clicks == []
+
+
+def _patch_guild(monkeypatch, scroll_result, click_results, match_results):
+    """替身 itface_guild 的依赖，记录卷轴、点击、匹配与等待的顺序。"""
+    events = []
+    clicks = iter(click_results)
+    matches = iter(match_results)
+
+    def fake_scroll(hwnd):
+        events.append(("scroll", hwnd))
+        return scroll_result
+
+    def fake_click(hwnd, path, threshold, message_ok, message_fail):
+        events.append(("click", path))
+        return next(clicks)
+
+    def fake_match(hwnd, path, threshold, show_flag):
+        events.append(("match", path))
+        return next(matches)
+
+    def fake_wait(seconds):
+        events.append(("wait", seconds))
+
+    monkeypatch.setattr(Step_Lib, "check_stop", lambda: None)
+    monkeypatch.setattr(Step_Lib, "itface_scroll", fake_scroll)
+    monkeypatch.setattr(Step_Lib, "find_and_click_window", fake_click)
+    monkeypatch.setattr(Step_Lib, "find_match_in_window", fake_match)
+    monkeypatch.setattr(Step_Lib, "wait_and_dismiss", fake_wait)
+    return events
+
+
+def test_itface_guild_卷轴打开失败返回0(monkeypatch):
+    events = _patch_guild(monkeypatch, 0, [], [])
+
+    assert Step_Lib.itface_guild(1234) == 0
+    assert events == [("scroll", 1234)]
+
+
+def test_itface_guild_进入阴阳寮后看到结界入口返回1(monkeypatch):
+    events = _patch_guild(monkeypatch, 1, [1], [HIT])
+
+    assert Step_Lib.itface_guild(1234) == 1
+    assert events == [
+        ("scroll", 1234),
+        ("click", GUILD_ICON),
+        ("match", GUILD_ENTRY),
+    ]
+
+
+def test_itface_guild_弹窗关闭后重试成功(monkeypatch):
+    events = _patch_guild(monkeypatch, 1, [1, 1], [(None, 0.1), HIT])
+
+    assert Step_Lib.itface_guild(1234) == 1
+    assert events == [
+        ("scroll", 1234),
+        ("click", GUILD_ICON),
+        ("match", GUILD_ENTRY),
+        ("click", GUILD_CLOSE),
+        ("wait", 1),
+        ("match", GUILD_ENTRY),
+    ]
+
+
+def test_itface_guild_阴阳寮入口未找到返回0(monkeypatch):
+    events = _patch_guild(monkeypatch, 1, [0], [])
+
+    assert Step_Lib.itface_guild(1234) == 0
+    assert events == [("scroll", 1234), ("click", GUILD_ICON)]
+
+
+def test_itface_guild_结界入口等待耗尽返回0(monkeypatch, capsys):
+    events = _patch_guild(
+        monkeypatch,
+        1,
+        [1] + [0] * 10,
+        [(None, 0.1)] * 10,
+    )
+
+    assert Step_Lib.itface_guild(1234) == 0
+    assert [event for event in events if event[0] == "match"] == [
+        ("match", GUILD_ENTRY)
+    ] * 10
+    assert [event for event in events if event[0] == "wait"] == [("wait", 1)] * 10
+    assert "进入寮界面超时" in capsys.readouterr().out
 
 
 class _HostHarness:

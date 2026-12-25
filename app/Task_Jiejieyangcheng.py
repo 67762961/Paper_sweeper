@@ -1,4 +1,6 @@
+from dataclasses import dataclass
 from datetime import datetime, timedelta
+from enum import Enum
 from libs.Task_Lib import (
     check_lasttime,
     run_accounts_task,
@@ -14,6 +16,7 @@ from libs.Log_Lib import log_info, log_step, log_wait
 from libs.Step_Lib import ensure_window, itface_host, itface_guild, press_esc
 from libs.Device_Lib import wait_and_dismiss, jiejie_read_yield
 from libs.Basic_Lib import (
+    check_stop,
     find_match_in_window,
     find_and_click_window,
     read_config,
@@ -27,6 +30,22 @@ from libs.Basic_Lib import (
     match_models_in_image_all,
     match_models_rows,
 )
+
+
+class Outcome(Enum):
+    """结界养成子任务的统一结局。"""
+
+    DONE = "done"       # 该做的做了，并确认成功
+    SKIP = "skip"       # 本来就不用做 / 没有对象（不是失败）
+    FAILED = "failed"   # 该做（或在尝试）但没做成
+
+
+@dataclass(frozen=True)
+class Result:
+    """子任务返回结果；detail 只给日志/诊断看，控制流只看 outcome。"""
+
+    outcome: Outcome
+    detail: str = ""
 
 
 def MainTask_Jiejieyangcheng():
@@ -94,73 +113,47 @@ def Jiejieyangcheng(current_state, Hwnd, Account=None):
     log_info("结界卡放置顺序 " + "→".join(card_order))
     log_info("寄养 " + "→".join(name for name, _ in priority_cards))
 
-    # 重置结束标记
-    Finish = 0
     log_step("从{First_state}开始".format(First_state=current_state))
     for step in range(30):
         match current_state:
             case "庭院界面":
-                # 先进入阴阳寮界面
-                log_info("尝试前往寮界面")
-                itface_guild(Hwnd)
-                for Wait in range(3):
-                    Find, Matchs = find_match_in_window(Hwnd, "./pic/guild/结界.png", 0.05, 0)
-                    if Find:
-                        log_info("检测到结界入口 已经进入寮界面", score=Matchs)
-                        log_step("跳转寮界面")
-                        current_state = "寮界面"
-                        break
-                    else:
-                        log_info("未检测到结界入口", score=Matchs)
-                        log_wait("等待进入寮界面 已等待 {waittime} 秒".format(waittime=Wait))
+                if itface_guild(Hwnd):
+                    log_step("跳转寮界面")
+                    current_state = "寮界面"
+                else:
+                    log_step("跳转异常退出界面")
+                    current_state = "异常退出"
+
+            case "寮界面":
+                Work_Salary(Hwnd)
+
+                if find_and_click_window(Hwnd, "./pic/guild/结界.png", 0.05, "点击进入结界", "未检测到结界图标"):
+                    for _ in range(10):
+                        check_stop()
+                        Find, Matchs = find_match_in_window(Hwnd, "./pic/guild/式神育成.png", 0.05, 0)
+                        if Find:
+                            break
                         wait_and_dismiss(1)
-                if not Find:
-                    Find = find_and_click_window(Hwnd, "./pic/guild/关闭弹窗.png", 0.05, "点击关闭弹窗", "未检测到弹窗")
+
                     if Find:
-                        wait_and_dismiss(1)
-                        log_step("跳转寮界面")
-                        current_state = "寮界面"
+                        log_step("跳转结界界面")
+                        current_state = "结界界面"
                     else:
                         log_step("跳转异常退出界面")
                         current_state = "异常退出"
-
-            case "寮界面":
-                for i in range(5):
-                    Find, Matchs = find_match_in_window(Hwnd, "./pic/guild/结界.png", 0.05, 0)
-                    if Find:
-                        log_info("检测到结界入口", score=Matchs)
-                        Work_Salary(Hwnd)
-                        Find = find_and_click_window(Hwnd, "./pic/guild/结界.png", 0.05, "点击进入结界", "未检测到结界图标")
-                        if Find:
-                            log_step("跳转结界界面")
-                            wait_and_dismiss(3)
-                            current_state = "结界界面"
-                            break
-                        else:
-                            log_step("跳转异常退出界面")
-                            current_state = "异常退出"
-                            break
-                    else:
-                        Find = find_and_click_window(Hwnd, "./pic/guild/关闭弹窗.png", 0.05, "点击关闭弹窗", "未检测到弹窗")
-                        if Find:
-                            wait_and_dismiss(1)
-                            log_step("跳转寮界面")
-                            current_state = "寮界面"
-                            break
-                        else:
-                            log_step("跳转异常退出界面")
-                            current_state = "异常退出"
-                            break
+                else:
+                    log_step("跳转异常退出界面")
+                    current_state = "异常退出"
 
             case "结界界面":
                 # 领取寄养
                 Jiyangjiangli(Hwnd)
 
-                # 领取结界卡奖励 领取后育成
-                flag_Jiejieka = Jiejiekajiangli(Hwnd)
+                # 领取结界卡奖励（没看到奖励时会顺手点运行中，第 7 步仍会复核）
+                Jiejiekajiangli(Hwnd)
 
-                flag_yucheng = Yucheng("结界界面", Hwnd, priority_cards)
-                if not flag_yucheng:
+                yucheng_result = Yucheng("结界界面", Hwnd, priority_cards)
+                if yucheng_result.outcome is Outcome.FAILED:
                     log_step("育成超时 跳转异常退出界面")
                     current_state = "异常退出"
                     continue
@@ -169,9 +162,9 @@ def Jiejieyangcheng(current_state, Hwnd, Account=None):
                 Tilishihe(Hwnd)
 
                 # 经验酒壶 领取后育成
-                if Jinyanjiuhu(Hwnd):
-                    flag_yucheng = Yucheng("结界界面", Hwnd, priority_cards)
-                    if not flag_yucheng:
+                if Jinyanjiuhu(Hwnd).outcome is Outcome.DONE:
+                    yucheng_result = Yucheng("结界界面", Hwnd, priority_cards)
+                    if yucheng_result.outcome is Outcome.FAILED:
                         log_step("育成超时 跳转异常退出界面")
                         current_state = "异常退出"
                         continue
@@ -179,41 +172,19 @@ def Jiejieyangcheng(current_state, Hwnd, Account=None):
                 # 领取体力食盒
                 Tilishihe(Hwnd)
 
-                if flag_Jiejieka:
-                    flag_Jiejieka = Jiejieka(Hwnd, card_order)
-                else:
-                    # 新增结界卡运行判据 防止一直不填结界卡
-                    Range, Matchs = find_match_in_window(Hwnd, "./pic/guild/结界卡运行中.png", 0.05, 0)
-                    if Range:
-                        log_info("结界卡依旧生效", score=Matchs)
-                    else:
-                        log_info("结界卡似乎已耗尽", score=Matchs)
-                        flag_Jiejieka = Jiejieka(Hwnd, card_order)
-
-                Finish = flag_yucheng and flag_Jiejieka
-                if Finish:
-                    log_step("跳转结束")
-                    current_state = "结束"
-                else:
+                # 放置结界卡：运行中由 Jiejieka 开头复核并返回 SKIP
+                jieka_result = Jiejieka(Hwnd, card_order)
+                if jieka_result.outcome is Outcome.FAILED:
                     log_step("跳转异常退出界面")
                     current_state = "异常退出"
+                else:
+                    log_step("跳转结束")
+                    current_state = "结束"
 
             case "结束":
-                itface_host(Hwnd)
-                return 1
+                return 1 if itface_host(Hwnd) else 0
 
             case "异常退出":
-                press_esc(Hwnd)
-                wait_and_dismiss(2)
-                for i in range(5):
-                    Find = find_and_click_window(Hwnd, "./pic/common/退出标志2.png", 0.05, "点击退出寮界面", "未检测到寮退出图标")
-                    if Find:
-                        wait_and_dismiss(1)
-                        break
-                    else:
-                        wait_and_dismiss(3)
-                        if i > 3:
-                            press_esc(Hwnd)
                 itface_host(Hwnd)
                 return 0
 
@@ -247,7 +218,7 @@ def Work_Salary(Hwnd):
     wait_and_dismiss(1)
 
 
-def Jiyangjiangli(Hwnd):
+def Jiyangjiangli(Hwnd) -> Result:
     # 检测寄养奖励
     for i in range(1):
         if not find_and_click_window(Hwnd, "./pic/guild/寄养经验.png", 0.05, "检测到寄养奖励", "未检测到寄养奖励"):
@@ -258,11 +229,14 @@ def Jiyangjiangli(Hwnd):
             wait_and_dismiss(1)
             press_esc(Hwnd)
             wait_and_dismiss(1)
+            return Result(Outcome.DONE, "寄养奖励领取成功")
         else:
             log_info("寄养奖励领取失败", score=Matchs)
+            return Result(Outcome.FAILED, "寄养奖励领取失败")
+    return Result(Outcome.SKIP, "未检测到寄养经验")
 
 
-def Tilishihe(Hwnd):
+def Tilishihe(Hwnd) -> Result:
     wait_and_dismiss(0.5)
     # 检测体力食盒
     for i in range(1):
@@ -278,26 +252,27 @@ def Tilishihe(Hwnd):
             wait_and_dismiss(1)
             press_esc(Hwnd)
             wait_and_dismiss(1)
-            return 1
+            return Result(Outcome.DONE, "体力食盒领取成功")
         else:
             log_info("体力食盒领取失败", score=Matchs)
             press_esc(Hwnd)
             wait_and_dismiss(1)
-            return 0
+            return Result(Outcome.FAILED, "体力食盒领取失败")
+    return Result(Outcome.SKIP, "未检测到体力食盒")
 
 
-def Jinyanjiuhu(Hwnd):
+def Jinyanjiuhu(Hwnd) -> Result:
     # 提取函数
-    def Tiqu(Range, Matchs):
+    def Tiqu(Range, Matchs) -> Result:
         if Range:
             press_esc(Hwnd)
             wait_and_dismiss(1)
             log_info("经验酒壶提取上限", score=Matchs)
-            return 0
+            return Result(Outcome.SKIP, "经验酒壶提取上限")
         else:
             log_info("经验酒壶提取未到上限", score=Matchs)
             find_and_click_window(Hwnd, "./pic/guild/确定.png", 0.05, "育成有满级式神 强行提取", "经验酒壶提取成功")
-            return 1
+            return Result(Outcome.DONE, "经验酒壶提取流程完成")
 
     wait_and_dismiss(1)
     # 满经验酒壶情况
@@ -312,27 +287,27 @@ def Jinyanjiuhu(Hwnd):
             Range, Matchs = find_match_in_window(Hwnd, "./pic/guild/提取.png", 0.05, 0)
             return Tiqu(Range, Matchs)
         else:
-            return 0
+            return Result(Outcome.FAILED, "未检测到经验酒壶")
 
 
-def Jiejiekajiangli(Hwnd):
+def Jiejiekajiangli(Hwnd) -> Result:
     wait_and_dismiss(1)
     # 检测结界卡奖励
-    for i in range(1):
-        if find_and_click_window(Hwnd, "./pic/guild/结界卡奖励.png", 0.05, "检测到结界卡奖励 点击领取", "未检测到结界卡结束奖励"):
-            wait_and_dismiss(0.5)
-            Find, Matchs = find_match_in_window(Hwnd, "./pic/common/获得奖励.png", 0.05, 0)
-            if Find:
-                log_info("结界卡奖励领取成功", score=Matchs)
-            else:
-                log_info("结界卡奖励领取失败", score=Matchs)
-            return 0
+    if find_and_click_window(Hwnd, "./pic/guild/结界卡奖励.png", 0.05, "检测到结界卡奖励 点击领取", "未检测到结界卡结束奖励"):
+        wait_and_dismiss(0.5)
+        Find, Matchs = find_match_in_window(Hwnd, "./pic/common/获得奖励.png", 0.05, 0)
+        if Find:
+            log_info("结界卡奖励领取成功", score=Matchs)
+            return Result(Outcome.DONE, "结界卡奖励领取成功")
         else:
-            find_and_click_window(Hwnd, "./pic/guild/结界卡运行中.png", 0.05, "检测到结界卡依旧运行 点击领取", "未检测到结界卡依旧运行")
-            return 1
+            log_info("结界卡奖励领取失败", score=Matchs)
+            return Result(Outcome.FAILED, "结界卡奖励领取失败")
+    if find_and_click_window(Hwnd, "./pic/guild/结界卡运行中.png", 0.05, "检测到结界卡依旧运行 点击领取", "未检测到结界卡依旧运行"):
+        return Result(Outcome.DONE, "已点击结界卡运行中，未确认获得奖励")
+    return Result(Outcome.SKIP, "未检测到结界卡奖励入口")
 
 
-def Jiejieka(Hwnd, card_order=("太鼓", "斗鱼")):
+def Jiejieka(Hwnd, card_order=("太鼓", "斗鱼")) -> Result:
     """
     放置结界卡
     :param Hwnd:        窗口句柄
@@ -340,6 +315,12 @@ def Jiejieka(Hwnd, card_order=("太鼓", "斗鱼")):
                         默认值与改动前一致（优先太鼓，耗尽再斗鱼）
     """
     wait_and_dismiss(1)
+    # 即使第 1 步刚点过「结界卡运行中」，这里仍按当前画面复核一次
+    Find, Matchs = find_match_in_window(Hwnd, "./pic/guild/结界卡运行中.png", 0.05, 0)
+    if Find:
+        log_info("结界卡运行中，无需放置", score=Matchs)
+        return Result(Outcome.SKIP, "结界卡运行中")
+
     # 进入结界卡界面
     for Wait in range(10):
         Find = find_and_click_window(Hwnd, "./pic/guild/结界卡.png", 0.07, "进入结界卡界面", "未进入结界卡界面")
@@ -350,7 +331,7 @@ def Jiejieka(Hwnd, card_order=("太鼓", "斗鱼")):
             wait_and_dismiss(1)
     else:
         log_step("进入结界卡界面超时 跳转异常退出界面")
-        return 0
+        return Result(Outcome.FAILED, "进入结界卡界面超时")
 
     wait_and_dismiss(1)
     # 放置结界卡
@@ -360,7 +341,7 @@ def Jiejieka(Hwnd, card_order=("太鼓", "斗鱼")):
             log_info("结界卡未耗尽", score=Matchs)
             press_esc(Hwnd)
             wait_and_dismiss(0.5)
-            return 1
+            return Result(Outcome.SKIP, "结界卡未耗尽")
         else:
             log_info("结界卡已经耗尽", score=Matchs)
 
@@ -388,23 +369,23 @@ def Jiejieka(Hwnd, card_order=("太鼓", "斗鱼")):
 
             if not placed:
                 log_info("配置的结界卡都没有库存 放弃放置")
-                return 0
+                return Result(Outcome.FAILED, "配置的结界卡都没有库存")
 
             if not find_and_click_window(Hwnd, "./pic/guild/激活.png", 0.05, "点击激活", "点击激活异常"):
-                return 0
+                return Result(Outcome.FAILED, "点击激活失败")
             Range, Matchs = find_match_in_window(Hwnd, "./pic/guild/邀请.png", 0.05, 0)
             if Range:
                 log_info("结界卡激活成功", score=Matchs)
                 wait_and_dismiss(1)
                 press_esc(Hwnd)
                 wait_and_dismiss(0.5)
-                return 1
+                return Result(Outcome.DONE, "结界卡激活成功")
             else:
                 log_info("结界卡激活失败", score=Matchs)
-                return 0
+                return Result(Outcome.FAILED, "结界卡激活失败")
 
 
-def Yucheng(current_state, Hwnd, priority_cards=None):
+def Yucheng(current_state, Hwnd, priority_cards=None) -> Result:
     """
     结界育成
     :param current_state:   起始界面状态
@@ -435,7 +416,7 @@ def Yucheng(current_state, Hwnd, priority_cards=None):
                 if not Range:
                     log_step("跳转异常退出界面")
                     wait_and_dismiss(1)
-                    return 0
+                    return Result(Outcome.FAILED, "进入育成界面超时")
 
             case "育成界面":
                 # 放出满级式神
@@ -469,7 +450,7 @@ def Yucheng(current_state, Hwnd, priority_cards=None):
                             scroll_wheel(Hwnd, -3)
                     else:
                         log_step("奉为达摩查找超时 跳转异常退出界面")
-                        return 0
+                        return Result(Outcome.FAILED, "奉为达摩查找超时")
                 else:
                     log_step("跳转寄养任务")
                     current_state = "寄养任务"
@@ -486,20 +467,20 @@ def Yucheng(current_state, Hwnd, priority_cards=None):
                         wait_and_dismiss(1)
                         press_esc(Hwnd)
                         wait_and_dismiss(1)
-                        return 1
+                        return Result(Outcome.DONE, "育成完成")
                     else:
                         log_step("跳转异常退出界面")
                         wait_and_dismiss(1)
-                        return 0
+                        return Result(Outcome.FAILED, "寄养失败")
                 else:
                     log_step("结束育成")
                     wait_and_dismiss(1)
                     press_esc(Hwnd)
                     wait_and_dismiss(1)
-                    return 1
+                    return Result(Outcome.DONE, "育成完成")
 
     log_step("状态机轮次耗尽")
-    return 0
+    return Result(Outcome.FAILED, "状态机轮次耗尽")
 
 
 def Jiyang_at_cap(Best, card_name):
