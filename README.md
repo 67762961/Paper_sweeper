@@ -290,7 +290,7 @@ python -m pytest
 python tools/check_pics.py
 ```
 
-`pytest` 只覆盖**不依赖真实游戏窗口**的纯逻辑，当前收集到 1028 个用例：
+`pytest` 只覆盖**不依赖真实游戏窗口**的纯逻辑，当前收集到 1039 个用例：
 
 > 新增/删除用例后跑 `python tools/check_test_counts.py`（`--fix` 回填）；文档数字对不上时 `pytest` 里的守卫也会直接红。
 
@@ -335,7 +335,7 @@ python tools/check_pics.py
 | `tests/test_task_lib_gating.py` | 11 | `Task_Lib` 准入策略与共享任务门禁 |
 | `tests/test_task_lib_state.py` | 18 | `Task_Lib` 账号任务状态流 |
 | `tests/test_task_thirty_accounts.py` | 12 | 真蛇与寮三十共用配置中的主副账号，而不是 `Last_times.yml` 的 key |
-| `tests/test_step_lib_recovery.py` | 18 | `Step_Lib` 庭院复位与卷轴返回值的纯逻辑 |
+| `tests/test_step_lib_recovery.py` | 23 | `Step_Lib` 庭院复位与卷轴返回值的纯逻辑 |
 | `tests/test_log_colors.py` | 5 | 日志区按新格式 TAG 着色及续行继承 |
 | `tests/test_log_format_reader.py` | 9 | 新格式日志读取端：坏行拒绝、旧格式兼容、混合日志对齐 |
 | `tests/test_log_lib.py` | 49 | `Log_Lib` 的列宽、折行、时间戳、格式与上下文 |
@@ -343,7 +343,7 @@ python tools/check_pics.py
 | `tests/test_main_logging.py` | 4 | `app.main` 两个入口经 `RunSession` 的生命周期日志：0 级新格式、跳过/中断日志、旧 `_log_stream` 已移除 |
 | `tests/test_task_lib_logging.py` | 6 | `Task_Lib` 模板日志的上下文归属与恢复 |
 | `tests/test_task_thirty_logging.py` | 7 | 寮三十/真蛇的日志上下文归属：真蛇 task 槽、账号切换、共享汇总 |
-| `tests/test_wait_loop_exhaustion.py` | 57 | 等待循环耗尽必须转异常退出、回庭院并返回失败，不能反复重进等待轮 |
+| `tests/test_wait_loop_exhaustion.py` | 63 | 等待循环耗尽必须转异常退出、回庭院并返回失败，不能反复重进等待轮 |
 | `tests/test_示例_教学用.py` | 10 | 教学示例（不计入上表的覆盖统计，但会被 `pytest` 一起跑） |
 
 > 新增任务时，先跑 `python -m pytest tests/test_task_registry.py` —— 忘记登记注册表或状态键写错会立刻失败。
@@ -562,7 +562,7 @@ python -m pytest --lf                         # 只重跑上次失败的
 - 鼠标点击、键盘输入
 - 界面渲染
 
-**不要为了凑覆盖率去测不该测的**。当前 1028 个用例覆盖的都是「改错了会静默出错」的地方，这才是测试的价值所在。
+**不要为了凑覆盖率去测不该测的**。当前 1039 个用例覆盖的都是「改错了会静默出错」的地方，这才是测试的价值所在。
 
 ---
 

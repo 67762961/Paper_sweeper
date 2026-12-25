@@ -16,6 +16,7 @@ from libs.Log_Lib import log_info, log_step, log_wait
 from libs.Step_Lib import ensure_window, itface_host, itface_guild, press_esc
 from libs.Device_Lib import wait_and_dismiss, jiejie_read_yield
 from libs.Basic_Lib import (
+    check_stop,
     find_match_in_window,
     find_and_click_window,
     read_config,
@@ -116,57 +117,33 @@ def Jiejieyangcheng(current_state, Hwnd, Account=None):
     for step in range(30):
         match current_state:
             case "庭院界面":
-                # 先进入阴阳寮界面
-                log_info("尝试前往寮界面")
-                itface_guild(Hwnd)
-                for Wait in range(3):
-                    Find, Matchs = find_match_in_window(Hwnd, "./pic/guild/结界.png", 0.05, 0)
-                    if Find:
-                        log_info("检测到结界入口 已经进入寮界面", score=Matchs)
-                        log_step("跳转寮界面")
-                        current_state = "寮界面"
-                        break
-                    else:
-                        log_info("未检测到结界入口", score=Matchs)
-                        log_wait("等待进入寮界面 已等待 {waittime} 秒".format(waittime=Wait))
+                if itface_guild(Hwnd):
+                    log_step("跳转寮界面")
+                    current_state = "寮界面"
+                else:
+                    log_step("跳转异常退出界面")
+                    current_state = "异常退出"
+
+            case "寮界面":
+                Work_Salary(Hwnd)
+
+                if find_and_click_window(Hwnd, "./pic/guild/结界.png", 0.05, "点击进入结界", "未检测到结界图标"):
+                    for _ in range(10):
+                        check_stop()
+                        Find, Matchs = find_match_in_window(Hwnd, "./pic/guild/式神育成.png", 0.05, 0)
+                        if Find:
+                            break
                         wait_and_dismiss(1)
-                if not Find:
-                    Find = find_and_click_window(Hwnd, "./pic/guild/关闭弹窗.png", 0.05, "点击关闭弹窗", "未检测到弹窗")
+
                     if Find:
-                        wait_and_dismiss(1)
-                        log_step("跳转寮界面")
-                        current_state = "寮界面"
+                        log_step("跳转结界界面")
+                        current_state = "结界界面"
                     else:
                         log_step("跳转异常退出界面")
                         current_state = "异常退出"
-
-            case "寮界面":
-                for i in range(5):
-                    Find, Matchs = find_match_in_window(Hwnd, "./pic/guild/结界.png", 0.05, 0)
-                    if Find:
-                        log_info("检测到结界入口", score=Matchs)
-                        Work_Salary(Hwnd)
-                        Find = find_and_click_window(Hwnd, "./pic/guild/结界.png", 0.05, "点击进入结界", "未检测到结界图标")
-                        if Find:
-                            log_step("跳转结界界面")
-                            wait_and_dismiss(3)
-                            current_state = "结界界面"
-                            break
-                        else:
-                            log_step("跳转异常退出界面")
-                            current_state = "异常退出"
-                            break
-                    else:
-                        Find = find_and_click_window(Hwnd, "./pic/guild/关闭弹窗.png", 0.05, "点击关闭弹窗", "未检测到弹窗")
-                        if Find:
-                            wait_and_dismiss(1)
-                            log_step("跳转寮界面")
-                            current_state = "寮界面"
-                            break
-                        else:
-                            log_step("跳转异常退出界面")
-                            current_state = "异常退出"
-                            break
+                else:
+                    log_step("跳转异常退出界面")
+                    current_state = "异常退出"
 
             case "结界界面":
                 # 领取寄养
@@ -205,21 +182,9 @@ def Jiejieyangcheng(current_state, Hwnd, Account=None):
                     current_state = "结束"
 
             case "结束":
-                itface_host(Hwnd)
-                return 1
+                return 1 if itface_host(Hwnd) else 0
 
             case "异常退出":
-                press_esc(Hwnd)
-                wait_and_dismiss(2)
-                for i in range(5):
-                    Find = find_and_click_window(Hwnd, "./pic/common/退出标志2.png", 0.05, "点击退出寮界面", "未检测到寮退出图标")
-                    if Find:
-                        wait_and_dismiss(1)
-                        break
-                    else:
-                        wait_and_dismiss(3)
-                        if i > 3:
-                            press_esc(Hwnd)
                 itface_host(Hwnd)
                 return 0
 

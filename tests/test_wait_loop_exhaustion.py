@@ -708,9 +708,11 @@ def _patch_jiejieyangcheng_main(monkeypatch, find_click, find_match):
     monkeypatch.setattr(Task_Jiejieyangcheng, "click", lambda *args: None)
     monkeypatch.setattr(Task_Jiejieyangcheng, "find_and_click_window", find_click)
     monkeypatch.setattr(Task_Jiejieyangcheng, "find_match_in_window", find_match)
-    monkeypatch.setattr(
-        Task_Jiejieyangcheng, "itface_host", lambda hwnd: host_calls.append(hwnd)
-    )
+    def fake_host(hwnd):
+        host_calls.append(hwnd)
+        return 1
+
+    monkeypatch.setattr(Task_Jiejieyangcheng, "itface_host", fake_host)
     return {"host_calls": host_calls, "calls": calls}
 
 
@@ -864,6 +866,176 @@ def test_jiejieyangcheng_calls_jiejieka_after_reward_and_uses_its_outcome(
         "Jiejieka",
     ]
     assert trace["host_calls"] == ["hwnd"]
+
+
+def test_jiejieyangcheng_courtyard_enters_guild_and_jiejie(monkeypatch):
+    """庭院经 itface_guild 到寮界面，领工资后点结界并等待式神育成。"""
+    click_paths = []
+
+    def find_click(hwnd, path, *args, **kwargs):
+        click_paths.append(path)
+        return True
+
+    def find_match(hwnd, path, *args, **kwargs):
+        if path.endswith("式神育成.png"):
+            return ([0, 0, 1, 1], 0.99)
+        return (None, 0.1)
+
+    trace = _patch_jiejieyangcheng_main(monkeypatch, find_click, find_match)
+
+    def fake_guild(hwnd):
+        trace["calls"].append("itface_guild")
+        return 1
+
+    def fake_salary(hwnd):
+        trace["calls"].append("Work_Salary")
+
+    def fake_yucheng(*args, **kwargs):
+        trace["calls"].append("Yucheng")
+        return Result(Outcome.DONE)
+
+    monkeypatch.setattr(Task_Jiejieyangcheng, "itface_guild", fake_guild)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Work_Salary", fake_salary)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Yucheng", fake_yucheng)
+
+    assert Task_Jiejieyangcheng.Jiejieyangcheng("庭院界面", "hwnd", None) == 1
+    assert trace["calls"] == [
+        "itface_guild",
+        "Work_Salary",
+        "Jiyangjiangli",
+        "Jiejiekajiangli",
+        "Yucheng",
+        "Tilishihe",
+        "Jinyanjiuhu",
+        "Tilishihe",
+        "Jiejieka",
+    ]
+    assert click_paths == ["./pic/guild/结界.png"]
+    assert trace["host_calls"] == ["hwnd"]
+
+
+def test_jiejieyangcheng_courtyard_guild_failure_exits_through_host(monkeypatch):
+    trace = _patch_jiejieyangcheng_main(
+        monkeypatch, lambda *args: True, lambda *args: (None, 0.1)
+    )
+    waits = []
+    presses = []
+    clicks = []
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng,
+        "itface_guild",
+        lambda hwnd: trace["calls"].append("itface_guild") or 0,
+    )
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "Work_Salary", lambda hwnd: pytest.fail("不应领工资")
+    )
+    monkeypatch.setattr(Task_Jiejieyangcheng, "wait_and_dismiss", waits.append)
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "press_esc", lambda *args: presses.append(args)
+    )
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng,
+        "find_and_click_window",
+        lambda hwnd, path, *args: clicks.append(path) or True,
+    )
+
+    assert Task_Jiejieyangcheng.Jiejieyangcheng("庭院界面", "hwnd", None) == 0
+    assert trace["calls"] == ["itface_guild"]
+    assert trace["host_calls"] == ["hwnd"]
+    assert waits == []
+    assert presses == []
+    assert clicks == []
+
+
+def test_jiejieyangcheng_guild_wait_exhausted_exits_through_host(monkeypatch):
+    trace = _patch_jiejieyangcheng_main(
+        monkeypatch, lambda *args: True, lambda *args: (None, 0.1)
+    )
+    click_paths = []
+    match_paths = []
+    waits = []
+    presses = []
+
+    def find_click(hwnd, path, *args, **kwargs):
+        click_paths.append(path)
+        return True
+
+    def find_match(hwnd, path, *args, **kwargs):
+        match_paths.append(path)
+        return (None, 0.1)
+
+    monkeypatch.setattr(Task_Jiejieyangcheng, "find_and_click_window", find_click)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "find_match_in_window", find_match)
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng,
+        "Work_Salary",
+        lambda hwnd: trace["calls"].append("Work_Salary"),
+    )
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng,
+        "Yucheng",
+        lambda *args: trace["calls"].append("Yucheng") or Result(Outcome.DONE),
+    )
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "wait_and_dismiss", lambda seconds: waits.append(seconds)
+    )
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "press_esc", lambda *args: presses.append(args)
+    )
+
+    assert Task_Jiejieyangcheng.Jiejieyangcheng("寮界面", "hwnd", None) == 0
+    assert click_paths == ["./pic/guild/结界.png"]
+    assert match_paths == ["./pic/guild/式神育成.png"] * 10
+    assert waits == [1] * 10
+    assert trace["calls"] == ["Work_Salary"]
+    assert trace["host_calls"] == ["hwnd"]
+    assert presses == []
+
+
+def test_jiejieyangcheng_abnormal_exit_only_calls_itface_host(monkeypatch):
+    trace = _patch_jiejieyangcheng_main(
+        monkeypatch, lambda *args: True, lambda *args: (None, 0.1)
+    )
+    clicks = []
+    waits = []
+    presses = []
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng,
+        "find_and_click_window",
+        lambda *args: clicks.append(args) or True,
+    )
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "wait_and_dismiss", lambda seconds: waits.append(seconds)
+    )
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "press_esc", lambda *args: presses.append(args)
+    )
+
+    assert Task_Jiejieyangcheng.Jiejieyangcheng("异常退出", "hwnd", None) == 0
+    assert trace["host_calls"] == ["hwnd"]
+    assert clicks == []
+    assert waits == []
+    assert presses == []
+    assert trace["calls"] == []
+
+
+@pytest.mark.parametrize("host_result", [0, 1])
+def test_jiejieyangcheng_end_returns_itface_host_result(monkeypatch, host_result):
+    trace = _patch_jiejieyangcheng_main(
+        monkeypatch, lambda *args: True, lambda *args: (None, 0.1)
+    )
+
+    def fake_host(hwnd):
+        trace["host_calls"].append(hwnd)
+        return host_result
+
+    monkeypatch.setattr(Task_Jiejieyangcheng, "itface_host", fake_host)
+
+    assert (
+        Task_Jiejieyangcheng.Jiejieyangcheng("结束", "hwnd", None) == host_result
+    )
+    assert trace["host_calls"] == ["hwnd"]
+    assert trace["calls"] == []
 
 
 def test_fengmo_initial_location_wait_exhausted_returns_false(monkeypatch):
