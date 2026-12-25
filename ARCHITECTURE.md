@@ -119,7 +119,7 @@ flowchart LR
 │   ├── hunt/                      狩猎战（麒麟/阴界之门）
 │   ├── thirty/                    寮三十与真蛇
 │   └── team/                      编队预设（部分由 team_preset 动态拼接）
-├── tests/                         pytest 用例（1020 个，纯逻辑不碰窗口）
+├── tests/                         pytest 用例（1028 个，纯逻辑不碰窗口）
 ├── logs/<YYYY-MM>/<YYYY-MM-DD>/run_<时间>_<kind>_<name>/   一次运行的统一运行包
 │   ├── run.log                    日志（GUI 控制台仍同步显示）
 │   ├── run.json                   结果、检查项、错误、图片数等机器可读数据
@@ -636,6 +636,8 @@ TaskRow.config_button（ui/widgets.py）
 | `Jiejieka(Hwnd, card_order)` | 太鼓分支写死在前，失败再走斗鱼 | 按 `Task_Lib.jiejie_card_order(优先结界卡)` 的顺序循环，页签路径取自 `Task_Lib.JIEJIE_CARD_LIST_PICS` |
 | `Yucheng(current_state, Hwnd, priority_cards)` | `card_handlers` 字典的字面顺序 | 按 `Task_Lib.jiejie_priority_cards(寄养优先级)` 遍历，命中即 `break` |
 | `Jiyang(current_state, Hwnd, priority_cards)` | 按优先级逐个调 `Jiyang`，每次重扫全表 | 一趟扫完，按档位记最优，再按优先级裁决（§5.9.1） |
+
+**子任务结果语义**：`app/Task_Jiejieyangcheng.py` 顶部定义 `Outcome`（`DONE` / `SKIP` / `FAILED`）与 `Result(outcome, detail="")`，6 个直接子任务 `Jiyangjiangli`、`Jiejiekajiangli`、`Tilishihe`、`Jinyanjiuhu`、`Jiejieka`、`Yucheng` 统一返回 `Result`；`TaskStopped` 与真实异常继续向上抛，`0 / 1` 只留在最外层 `Jiejieyangcheng` 交给 `run_accounts_task`。调用点只看 `outcome`：`Yucheng` 为 `FAILED` 立即异常退出；`Jinyanjiuhu` 仅 `DONE` 时再跑一次 `Yucheng`；`Jiejieka` 的 `DONE` / `SKIP` 都正常结束、`FAILED` 才异常退出；其余子任务的结果暂不阻塞。`Jiejieka` 开头会重新匹配 `结界卡运行中.png`，仍在运行返回 `SKIP`（不进卡页），所以第 1 步领过奖励后第 7 步仍会放卡，且运行中不再误判为异常退出；跨步的 `flag_Jiejieka` / `flag_yucheng` / `Finish` 已删除。
 
 #### 5.9.1 寄养选卡：模板只做候选探测，收益数字定胜负
 

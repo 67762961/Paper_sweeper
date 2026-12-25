@@ -112,8 +112,6 @@ def Jiejieyangcheng(current_state, Hwnd, Account=None):
     log_info("结界卡放置顺序 " + "→".join(card_order))
     log_info("寄养 " + "→".join(name for name, _ in priority_cards))
 
-    # 重置结束标记
-    Finish = 0
     log_step("从{First_state}开始".format(First_state=current_state))
     for step in range(30):
         match current_state:
@@ -174,8 +172,8 @@ def Jiejieyangcheng(current_state, Hwnd, Account=None):
                 # 领取寄养
                 Jiyangjiangli(Hwnd)
 
-                # 领取结界卡奖励 领取后育成
-                flag_Jiejieka = Jiejiekajiangli(Hwnd)
+                # 领取结界卡奖励（没看到奖励时会顺手点运行中，第 7 步仍会复核）
+                Jiejiekajiangli(Hwnd)
 
                 yucheng_result = Yucheng("结界界面", Hwnd, priority_cards)
                 if yucheng_result.outcome is Outcome.FAILED:
@@ -197,26 +195,14 @@ def Jiejieyangcheng(current_state, Hwnd, Account=None):
                 # 领取体力食盒
                 Tilishihe(Hwnd)
 
-                if flag_Jiejieka:
-                    jieka_result = Jiejieka(Hwnd, card_order)
-                    jieka_ok = jieka_result.outcome is not Outcome.FAILED
-                else:
-                    # 新增结界卡运行判据 防止一直不填结界卡
-                    Range, Matchs = find_match_in_window(Hwnd, "./pic/guild/结界卡运行中.png", 0.05, 0)
-                    if Range:
-                        log_info("结界卡依旧生效", score=Matchs)
-                        jieka_ok = False
-                    else:
-                        log_info("结界卡似乎已耗尽", score=Matchs)
-                        jieka_result = Jiejieka(Hwnd, card_order)
-                        jieka_ok = jieka_result.outcome is not Outcome.FAILED
-
-                if jieka_ok:
-                    log_step("跳转结束")
-                    current_state = "结束"
-                else:
+                # 放置结界卡：运行中由 Jiejieka 开头复核并返回 SKIP
+                jieka_result = Jiejieka(Hwnd, card_order)
+                if jieka_result.outcome is Outcome.FAILED:
                     log_step("跳转异常退出界面")
                     current_state = "异常退出"
+                else:
+                    log_step("跳转结束")
+                    current_state = "结束"
 
             case "结束":
                 itface_host(Hwnd)
@@ -339,21 +325,21 @@ def Jinyanjiuhu(Hwnd) -> Result:
             return Result(Outcome.FAILED, "未检测到经验酒壶")
 
 
-def Jiejiekajiangli(Hwnd):
+def Jiejiekajiangli(Hwnd) -> Result:
     wait_and_dismiss(1)
     # 检测结界卡奖励
-    for i in range(1):
-        if find_and_click_window(Hwnd, "./pic/guild/结界卡奖励.png", 0.05, "检测到结界卡奖励 点击领取", "未检测到结界卡结束奖励"):
-            wait_and_dismiss(0.5)
-            Find, Matchs = find_match_in_window(Hwnd, "./pic/common/获得奖励.png", 0.05, 0)
-            if Find:
-                log_info("结界卡奖励领取成功", score=Matchs)
-            else:
-                log_info("结界卡奖励领取失败", score=Matchs)
-            return 0
+    if find_and_click_window(Hwnd, "./pic/guild/结界卡奖励.png", 0.05, "检测到结界卡奖励 点击领取", "未检测到结界卡结束奖励"):
+        wait_and_dismiss(0.5)
+        Find, Matchs = find_match_in_window(Hwnd, "./pic/common/获得奖励.png", 0.05, 0)
+        if Find:
+            log_info("结界卡奖励领取成功", score=Matchs)
+            return Result(Outcome.DONE, "结界卡奖励领取成功")
         else:
-            find_and_click_window(Hwnd, "./pic/guild/结界卡运行中.png", 0.05, "检测到结界卡依旧运行 点击领取", "未检测到结界卡依旧运行")
-            return 1
+            log_info("结界卡奖励领取失败", score=Matchs)
+            return Result(Outcome.FAILED, "结界卡奖励领取失败")
+    if find_and_click_window(Hwnd, "./pic/guild/结界卡运行中.png", 0.05, "检测到结界卡依旧运行 点击领取", "未检测到结界卡依旧运行"):
+        return Result(Outcome.DONE, "已点击结界卡运行中，未确认获得奖励")
+    return Result(Outcome.SKIP, "未检测到结界卡奖励入口")
 
 
 def Jiejieka(Hwnd, card_order=("太鼓", "斗鱼")) -> Result:
@@ -364,6 +350,12 @@ def Jiejieka(Hwnd, card_order=("太鼓", "斗鱼")) -> Result:
                         默认值与改动前一致（优先太鼓，耗尽再斗鱼）
     """
     wait_and_dismiss(1)
+    # 即使第 1 步刚点过「结界卡运行中」，这里仍按当前画面复核一次
+    Find, Matchs = find_match_in_window(Hwnd, "./pic/guild/结界卡运行中.png", 0.05, 0)
+    if Find:
+        log_info("结界卡运行中，无需放置", score=Matchs)
+        return Result(Outcome.SKIP, "结界卡运行中")
+
     # 进入结界卡界面
     for Wait in range(10):
         Find = find_and_click_window(Hwnd, "./pic/guild/结界卡.png", 0.07, "进入结界卡界面", "未进入结界卡界面")

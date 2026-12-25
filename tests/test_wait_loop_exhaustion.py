@@ -362,6 +362,7 @@ def test_yuhun_last_wait_hit_returns_success(monkeypatch):
 
 def test_jiejieka_entry_wait_exhausted_returns_failed(monkeypatch):
     attempts = 0
+    running_checks = 0
 
     def find_click(hwnd, path, *args, **kwargs):
         nonlocal attempts
@@ -370,18 +371,26 @@ def test_jiejieka_entry_wait_exhausted_returns_failed(monkeypatch):
             return False
         return True
 
+    def find_match(hwnd, path, *args, **kwargs):
+        nonlocal running_checks
+        if path.endswith("/结界卡运行中.png"):
+            running_checks += 1
+            return (None, 0.1)
+        raise AssertionError("入口等待耗尽后不应继续后面的放置流程")
+
     def unexpected(*args, **kwargs):
         raise AssertionError("进入结界卡界面超时后不应继续后面的放置流程")
 
     monkeypatch.setattr(Task_Jiejieyangcheng, "wait_and_dismiss", lambda *args: None)
     monkeypatch.setattr(Task_Jiejieyangcheng, "find_and_click_window", find_click)
-    monkeypatch.setattr(Task_Jiejieyangcheng, "find_match_in_window", unexpected)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "find_match_in_window", find_match)
     monkeypatch.setattr(Task_Jiejieyangcheng, "press_esc", unexpected)
 
     result = Task_Jiejieyangcheng.Jiejieka("hwnd", ("太鼓",))
 
     assert result.outcome is Outcome.FAILED
     assert attempts == 10
+    assert running_checks == 1
 
 
 def test_jiejieka_entry_last_attempt_hit_continues_success(monkeypatch):
@@ -410,6 +419,35 @@ def test_jiejieka_entry_last_attempt_hit_continues_success(monkeypatch):
     assert attempts == 10
 
 
+def test_jiejieka_running_at_entry_returns_skip_without_entering(monkeypatch):
+    waits = []
+
+    def find_match(hwnd, path, *args, **kwargs):
+        if path.endswith("/结界卡运行中.png"):
+            return ([0, 0, 1, 1], 0.99)
+        raise AssertionError(path)
+
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "wait_and_dismiss", lambda seconds: waits.append(seconds)
+    )
+    monkeypatch.setattr(Task_Jiejieyangcheng, "find_match_in_window", find_match)
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng,
+        "find_and_click_window",
+        lambda *args, **kwargs: pytest.fail("运行中不应点击进入结界卡界面"),
+    )
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng,
+        "press_esc",
+        lambda *args, **kwargs: pytest.fail("运行中不应退出界面"),
+    )
+
+    result = Task_Jiejieyangcheng.Jiejieka("hwnd", ("太鼓",))
+
+    assert result.outcome is Outcome.SKIP
+    assert waits == [1]
+
+
 def test_jiejieka_slot_not_empty_returns_skip(monkeypatch):
     def find_click(hwnd, path, *args, **kwargs):
         return path.endswith("/结界卡.png")
@@ -424,6 +462,45 @@ def test_jiejieka_slot_not_empty_returns_skip(monkeypatch):
     result = Task_Jiejieyangcheng.Jiejieka("hwnd", ("太鼓",))
 
     assert result.outcome is Outcome.SKIP
+
+
+@pytest.mark.parametrize(
+    "mode, expected",
+    [
+        ("reward", Outcome.DONE),
+        ("reward_failed", Outcome.FAILED),
+        ("running", Outcome.DONE),
+        ("none", Outcome.SKIP),
+    ],
+)
+def test_jiejiekajiangli_outcomes(monkeypatch, mode, expected):
+    clicked = []
+
+    def find_click(hwnd, path, *args, **kwargs):
+        clicked.append(path)
+        if path.endswith("/结界卡奖励.png"):
+            return mode in ("reward", "reward_failed")
+        if path.endswith("/结界卡运行中.png"):
+            return mode == "running"
+        return False
+
+    def find_match(hwnd, path, *args, **kwargs):
+        if path.endswith("/获得奖励.png") and mode == "reward":
+            return ([0, 0, 1, 1], 0.99)
+        return (None, 0.1)
+
+    monkeypatch.setattr(Task_Jiejieyangcheng, "wait_and_dismiss", lambda *args: None)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "find_and_click_window", find_click)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "find_match_in_window", find_match)
+
+    result = Task_Jiejieyangcheng.Jiejiekajiangli("hwnd")
+
+    assert result.outcome is expected
+    assert clicked[0].endswith("/结界卡奖励.png")
+    if mode in ("reward", "reward_failed"):
+        assert len(clicked) == 1
+    if mode in ("running", "none"):
+        assert clicked[-1].endswith("/结界卡运行中.png")
 
 
 @pytest.mark.parametrize(
@@ -587,7 +664,7 @@ def test_jiyang_last_fuwei_hit_returns_to_recursive_flow(monkeypatch):
 
 
 def _patch_jiejieyangcheng_main(monkeypatch, find_click, find_match):
-    """只保留主流程的 Finish 分支和异常退出清理，其余界面操作桩掉并记录调用。"""
+    """只保留主流程的结果分支和异常退出清理，其余界面操作桩掉并记录调用。"""
     host_calls = []
     calls = []
 
@@ -611,7 +688,9 @@ def _patch_jiejieyangcheng_main(monkeypatch, find_click, find_match):
         record("Jiyangjiangli", Result(Outcome.SKIP)),
     )
     monkeypatch.setattr(
-        Task_Jiejieyangcheng, "Jiejiekajiangli", record("Jiejiekajiangli", True)
+        Task_Jiejieyangcheng,
+        "Jiejiekajiangli",
+        record("Jiejiekajiangli", Result(Outcome.DONE)),
     )
     monkeypatch.setattr(
         Task_Jiejieyangcheng, "Tilishihe", record("Tilishihe", Result(Outcome.SKIP))
@@ -743,6 +822,47 @@ def test_jiejieyangcheng_second_yucheng_timeout_stops_immediately(monkeypatch):
     assert trace["calls"].count("Tilishihe") == 1
     assert trace["calls"].count("Jinyanjiuhu") == 1
     assert "Jiejieka" not in trace["calls"]
+    assert trace["host_calls"] == ["hwnd"]
+
+
+@pytest.mark.parametrize(
+    "jieka_outcome, expected",
+    [(Outcome.DONE, 1), (Outcome.SKIP, 1), (Outcome.FAILED, 0)],
+)
+def test_jiejieyangcheng_calls_jiejieka_after_reward_and_uses_its_outcome(
+    monkeypatch, jieka_outcome, expected
+):
+    """第 1 步已领到奖励后第 7 步仍要放卡；SKIP/DONE 通过，FAILED 整趟失败。"""
+    trace = _patch_jiejieyangcheng_main(
+        monkeypatch, lambda *args: True, lambda *args: (None, 0.1)
+    )
+
+    def record_done(name, outcome=Outcome.DONE):
+        def stub(*args, **kwargs):
+            trace["calls"].append(name)
+            return Result(outcome)
+
+        return stub
+
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Yucheng", record_done("Yucheng"))
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Jinyanjiuhu", record_done("Jinyanjiuhu"))
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "Jiejieka", record_done("Jiejieka", jieka_outcome)
+    )
+
+    result = Task_Jiejieyangcheng.Jiejieyangcheng("结界界面", "hwnd", None)
+
+    assert result == expected
+    assert trace["calls"] == [
+        "Jiyangjiangli",
+        "Jiejiekajiangli",
+        "Yucheng",
+        "Tilishihe",
+        "Jinyanjiuhu",
+        "Yucheng",
+        "Tilishihe",
+        "Jiejieka",
+    ]
     assert trace["host_calls"] == ["hwnd"]
 
 
