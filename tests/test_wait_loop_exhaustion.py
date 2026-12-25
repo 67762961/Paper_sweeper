@@ -12,6 +12,7 @@ from app import (
     Task_SignIn,
     Task_Thirty,
 )
+from app.Task_Jiejieyangcheng import Outcome, Result
 from libs import Log_Lib
 
 
@@ -359,7 +360,7 @@ def test_yuhun_last_wait_hit_returns_success(monkeypatch):
     assert cancel_checks == 122
 
 
-def test_jiejieka_entry_wait_exhausted_returns_zero(monkeypatch):
+def test_jiejieka_entry_wait_exhausted_returns_failed(monkeypatch):
     attempts = 0
 
     def find_click(hwnd, path, *args, **kwargs):
@@ -377,7 +378,9 @@ def test_jiejieka_entry_wait_exhausted_returns_zero(monkeypatch):
     monkeypatch.setattr(Task_Jiejieyangcheng, "find_match_in_window", unexpected)
     monkeypatch.setattr(Task_Jiejieyangcheng, "press_esc", unexpected)
 
-    assert Task_Jiejieyangcheng.Jiejieka("hwnd", ("太鼓",)) == 0
+    result = Task_Jiejieyangcheng.Jiejieka("hwnd", ("太鼓",))
+
+    assert result.outcome is Outcome.FAILED
     assert attempts == 10
 
 
@@ -401,8 +404,113 @@ def test_jiejieka_entry_last_attempt_hit_continues_success(monkeypatch):
     monkeypatch.setattr(Task_Jiejieyangcheng, "find_match_in_window", find_match)
     monkeypatch.setattr(Task_Jiejieyangcheng, "press_esc", lambda *args: None)
 
-    assert Task_Jiejieyangcheng.Jiejieka("hwnd", ("太鼓",)) == 1
+    result = Task_Jiejieyangcheng.Jiejieka("hwnd", ("太鼓",))
+
+    assert result.outcome is Outcome.DONE
     assert attempts == 10
+
+
+def test_jiejieka_slot_not_empty_returns_skip(monkeypatch):
+    def find_click(hwnd, path, *args, **kwargs):
+        return path.endswith("/结界卡.png")
+
+    monkeypatch.setattr(Task_Jiejieyangcheng, "wait_and_dismiss", lambda *args: None)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "find_and_click_window", find_click)
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "find_match_in_window", lambda *args, **kwargs: (None, 0.1)
+    )
+    monkeypatch.setattr(Task_Jiejieyangcheng, "press_esc", lambda *args: None)
+
+    result = Task_Jiejieyangcheng.Jiejieka("hwnd", ("太鼓",))
+
+    assert result.outcome is Outcome.SKIP
+
+
+@pytest.mark.parametrize(
+    "clicked, rewarded, expected",
+    [
+        (False, False, Outcome.SKIP),
+        (True, True, Outcome.DONE),
+        (True, False, Outcome.FAILED),
+    ],
+)
+def test_jiyangjiangli_outcomes(monkeypatch, clicked, rewarded, expected):
+    def find_click(hwnd, path, *args, **kwargs):
+        return clicked and path.endswith("寄养经验.png")
+
+    def find_match(hwnd, path, *args, **kwargs):
+        if path.endswith("获得奖励.png") and rewarded:
+            return ([0, 0, 1, 1], 0.99)
+        return (None, 0.1)
+
+    monkeypatch.setattr(Task_Jiejieyangcheng, "wait_and_dismiss", lambda *args: None)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "find_and_click_window", find_click)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "find_match_in_window", find_match)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "press_esc", lambda *args: None)
+
+    result = Task_Jiejieyangcheng.Jiyangjiangli("hwnd")
+
+    assert result.outcome is expected
+
+
+@pytest.mark.parametrize(
+    "mode, expected",
+    [
+        ("skip", Outcome.SKIP),
+        ("done", Outcome.DONE),
+        ("failed", Outcome.FAILED),
+    ],
+)
+def test_tilishihe_outcomes(monkeypatch, mode, expected):
+    def find_click(hwnd, path, *args, **kwargs):
+        if path.endswith("体力食盒.png"):
+            return mode != "skip"
+        return path.endswith("取出.png")
+
+    def find_match(hwnd, path, *args, **kwargs):
+        if path.endswith("获得奖励.png") and mode == "done":
+            return ([0, 0, 1, 1], 0.99)
+        return (None, 0.1)
+
+    monkeypatch.setattr(Task_Jiejieyangcheng, "wait_and_dismiss", lambda *args: None)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "find_and_click_window", find_click)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "find_match_in_window", find_match)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "press_esc", lambda *args: None)
+
+    result = Task_Jiejieyangcheng.Tilishihe("hwnd")
+
+    assert result.outcome is expected
+
+
+@pytest.mark.parametrize(
+    "mode, expected",
+    [
+        ("cap", Outcome.SKIP),
+        ("done", Outcome.DONE),
+        ("no_jug", Outcome.FAILED),
+    ],
+)
+def test_jinyanjiuhu_outcomes(monkeypatch, mode, expected):
+    def find_click(hwnd, path, *args, **kwargs):
+        if path.endswith("经验酒壶满.png"):
+            return mode == "cap"
+        if path.endswith("经验酒壶.png"):
+            return mode == "done"
+        return path.endswith(("提取.png", "确定.png"))
+
+    def find_match(hwnd, path, *args, **kwargs):
+        if path.endswith("提取.png") and mode == "cap":
+            return ([0, 0, 1, 1], 0.99)
+        return (None, 0.1)
+
+    monkeypatch.setattr(Task_Jiejieyangcheng, "wait_and_dismiss", lambda *args: None)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "find_and_click_window", find_click)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "find_match_in_window", find_match)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "press_esc", lambda *args: None)
+
+    result = Task_Jiejieyangcheng.Jinyanjiuhu("hwnd")
+
+    assert result.outcome is expected
 
 
 def test_yucheng_last_fuwei_hit_continues_without_else(monkeypatch):
@@ -430,8 +538,29 @@ def test_yucheng_last_fuwei_hit_continues_without_else(monkeypatch):
 
     _patch_jiejieyangcheng_main(monkeypatch, find_click, find_match)
 
-    assert Task_Jiejieyangcheng.Yucheng("育成界面", "hwnd", ()) == 1
+    result = Task_Jiejieyangcheng.Yucheng("育成界面", "hwnd", ())
+
+    assert result.outcome is Outcome.DONE
     assert fuwei_checks == 10
+
+
+def test_yucheng_entry_timeout_returns_failed(monkeypatch):
+    checks = 0
+
+    def find_match(hwnd, path, *args, **kwargs):
+        nonlocal checks
+        if path.endswith("式神育成.png"):
+            checks += 1
+        return (None, 0.1)
+
+    monkeypatch.setattr(Task_Jiejieyangcheng, "wait_and_dismiss", lambda *args: None)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "find_and_click_window", lambda *args: False)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "find_match_in_window", find_match)
+
+    result = Task_Jiejieyangcheng.Yucheng("结界界面", "hwnd", ())
+
+    assert result.outcome is Outcome.FAILED
+    assert checks == 10
 
 
 def test_jiyang_last_fuwei_hit_returns_to_recursive_flow(monkeypatch):
@@ -476,14 +605,22 @@ def _patch_jiejieyangcheng_main(monkeypatch, find_click, find_match):
     )
     monkeypatch.setattr(Task_Jiejieyangcheng, "jiejie_card_order", lambda card: ("太鼓",))
     monkeypatch.setattr(Task_Jiejieyangcheng, "jiejie_priority_cards", lambda priority: ())
-    monkeypatch.setattr(Task_Jiejieyangcheng, "Jiyangjiangli", record("Jiyangjiangli", None))
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng,
+        "Jiyangjiangli",
+        record("Jiyangjiangli", Result(Outcome.SKIP)),
+    )
     monkeypatch.setattr(
         Task_Jiejieyangcheng, "Jiejiekajiangli", record("Jiejiekajiangli", True)
     )
-    monkeypatch.setattr(Task_Jiejieyangcheng, "Tilishihe", record("Tilishihe", None))
-    monkeypatch.setattr(Task_Jiejieyangcheng, "Jinyanjiuhu", record("Jinyanjiuhu", False))
     monkeypatch.setattr(
-        Task_Jiejieyangcheng, "Jiejieka", record("Jiejieka", True)
+        Task_Jiejieyangcheng, "Tilishihe", record("Tilishihe", Result(Outcome.SKIP))
+    )
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "Jinyanjiuhu", record("Jinyanjiuhu", Result(Outcome.SKIP))
+    )
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "Jiejieka", record("Jiejieka", Result(Outcome.DONE))
     )
     monkeypatch.setattr(Task_Jiejieyangcheng, "wait_and_dismiss", lambda *args: None)
     monkeypatch.setattr(Task_Jiejieyangcheng, "press_esc", lambda *args: None)
@@ -564,11 +701,11 @@ def test_jiejieyangcheng_first_yucheng_timeout_does_not_call_followups(monkeypat
     def fake_yucheng(*args, **kwargs):
         nonlocal yucheng_calls
         yucheng_calls += 1
-        return 0 if yucheng_calls == 1 else 1
+        return Result(Outcome.FAILED if yucheng_calls == 1 else Outcome.DONE)
 
     def jinyanjiuhu(hwnd):
         trace["calls"].append("Jinyanjiuhu")
-        return True
+        return Result(Outcome.DONE)
 
     monkeypatch.setattr(Task_Jiejieyangcheng, "Yucheng", fake_yucheng)
     monkeypatch.setattr(Task_Jiejieyangcheng, "Jinyanjiuhu", jinyanjiuhu)
@@ -590,11 +727,11 @@ def test_jiejieyangcheng_second_yucheng_timeout_stops_immediately(monkeypatch):
     def fake_yucheng(*args, **kwargs):
         nonlocal yucheng_calls
         yucheng_calls += 1
-        return 1 if yucheng_calls == 1 else 0
+        return Result(Outcome.DONE if yucheng_calls == 1 else Outcome.FAILED)
 
     def jinyanjiuhu(hwnd):
         trace["calls"].append("Jinyanjiuhu")
-        return True
+        return Result(Outcome.DONE)
 
     monkeypatch.setattr(Task_Jiejieyangcheng, "Yucheng", fake_yucheng)
     monkeypatch.setattr(Task_Jiejieyangcheng, "Jinyanjiuhu", jinyanjiuhu)
@@ -903,7 +1040,10 @@ def test_outer_state_machine_exhausted_with_unknown_state(
 ):
     result, host_calls, waits, steps = runner(monkeypatch)
 
-    assert result == 0
+    if isinstance(result, Result):
+        assert result.outcome is Outcome.FAILED
+    else:
+        assert result == 0
     assert host_calls == expected_hosts
     assert len(waits) == expected_wait_count
     assert steps[-1] == "状态机轮次耗尽"
