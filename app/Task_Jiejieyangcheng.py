@@ -193,29 +193,75 @@ def Jiejieyangcheng(current_state, Hwnd, Account=None):
     return 0
 
 
-def Work_Salary(Hwnd):
+# ===== 工资 Work_Salary =====
+def Work_Salary(Hwnd) -> Result:
     """
     阴阳寮工资和体力
     :param Hwnd:    窗口句柄
+    :return:        任一工资 FAILED → FAILED；否则有 DONE → DONE；两笔都 SKIP → SKIP
     """
-    # 领取工资奖励
-    if find_and_click_window(Hwnd, "./pic/guild/金币工资.png", 0.05, "点击工资", "未检测到工资"):
+    gold = Outcome.SKIP
+    stamina = Outcome.SKIP
 
+    # 金币工资：点工资入口 → 点领取 → 看到获得奖励才算成功
+    if find_and_click_window(Hwnd, "./pic/guild/金币工资.png", 0.05, "点击工资", "未检测到工资"):
         if find_and_click_window(Hwnd, "./pic/guild/领取.png", 0.05, "领取工资", "领取工资异常"):
             Find, Matchs = find_match_in_window(Hwnd, "./pic/common/获得奖励.png", 0.05, 0)
             if Find:
-                log_info("领取体力工资成功", score=Matchs)
+                log_info("领取金币工资成功", score=Matchs)
                 press_esc(Hwnd)
                 wait_and_dismiss(1)
+                gold = Outcome.DONE
+            else:
+                gold = Outcome.FAILED
+        else:
+            gold = Outcome.FAILED
 
+        # 领取失败就把画面拉回寮界面；恢复不了就直接收尾，不再试体力
+        if gold is Outcome.FAILED and not Salary_recover_guild(Hwnd):
+            return Result(Outcome.FAILED, "金币工资领取失败，未能回到寮界面")
+
+    # 体力工资：点完入口直接看获得奖励
     if find_and_click_window(Hwnd, "./pic/guild/体力工资.png", 0.05, "领取体力工资", "未检测到体力工资"):
         Find, Matchs = find_match_in_window(Hwnd, "./pic/common/获得奖励.png", 0.05, 0)
         if Find:
             log_info("领取体力工资成功", score=Matchs)
             press_esc(Hwnd)
             wait_and_dismiss(1)
+            stamina = Outcome.DONE
+        else:
+            stamina = Outcome.FAILED
+            if not Salary_recover_guild(Hwnd):
+                return Result(Outcome.FAILED, "体力工资领取失败，未能回到寮界面")
 
     wait_and_dismiss(1)
+
+    if gold is Outcome.FAILED or stamina is Outcome.FAILED:
+        return Result(Outcome.FAILED, "金币工资领取失败" if gold is Outcome.FAILED else "体力工资领取失败")
+    if gold is Outcome.DONE or stamina is Outcome.DONE:
+        return Result(Outcome.DONE, "工资领取完成")
+    return Result(Outcome.SKIP, "未检测到工资")
+
+
+# ---- 工资恢复辅助：Salary_in_guild → Salary_recover_guild ----
+def Salary_in_guild(Hwnd) -> bool:
+    """工资恢复用：和 itface_guild 的到达标志一致，看到结界入口就算在寮界面。"""
+    Find, _Matchs = find_match_in_window(Hwnd, "./pic/guild/结界.png", 0.05, 0)
+    return bool(Find)
+
+
+def Salary_recover_guild(Hwnd) -> bool:
+    """
+    工资领取 FAILED 后把画面拉回寮界面。
+    在寮界面就不动；不在就按一次 Esc 再看；还不在就回庭院重新进一次阴阳寮。
+    """
+    if Salary_in_guild(Hwnd):
+        return True
+    press_esc(Hwnd)
+    wait_and_dismiss(1)
+    if Salary_in_guild(Hwnd):
+        return True
+    return bool(itface_guild(Hwnd))
 
 
 def Jiyangjiangli(Hwnd) -> Result:

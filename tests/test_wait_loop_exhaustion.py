@@ -590,6 +590,188 @@ def test_jinyanjiuhu_outcomes(monkeypatch, mode, expected):
     assert result.outcome is expected
 
 
+def _patch_worksalary_scene(
+    monkeypatch,
+    *,
+    gold_entry=True,
+    claim_button=True,
+    gold_reward=False,
+    stamina_entry=False,
+    stamina_reward=False,
+    in_guild=False,
+    guild_after_esc=False,
+    itface_guild_ok=False,
+):
+    """把 Work_Salary 的底层原语换成可编排的假画面，返回 trace。"""
+    state = {"in_guild": in_guild}
+    trace = {"clicked": [], "esc": 0, "itface_guild": 0, "logs": []}
+
+    def find_click(hwnd, path, *args, **kwargs):
+        name = path.rsplit("/", 1)[-1]
+        trace["clicked"].append(name)
+        if name == "金币工资.png":
+            return gold_entry
+        if name == "领取.png":
+            return claim_button
+        if name == "体力工资.png":
+            return stamina_entry
+        return False
+
+    def find_match(hwnd, path, *args, **kwargs):
+        name = path.rsplit("/", 1)[-1]
+        if name == "结界.png":
+            return ([0, 0, 1, 1], 0.01) if state["in_guild"] else (None, 0.3)
+        if name == "获得奖励.png":
+            if trace["clicked"][-1] == "领取.png":
+                return ([0, 0, 1, 1], 0.01) if gold_reward else (None, 0.3)
+            if trace["clicked"][-1] == "体力工资.png":
+                return ([0, 0, 1, 1], 0.01) if stamina_reward else (None, 0.3)
+        return (None, 0.3)
+
+    def press_esc(hwnd):
+        trace["esc"] += 1
+        state["in_guild"] = guild_after_esc
+
+    def itface_guild(hwnd):
+        trace["itface_guild"] += 1
+        state["in_guild"] = bool(itface_guild_ok)
+        return 1 if itface_guild_ok else 0
+
+    monkeypatch.setattr(Task_Jiejieyangcheng, "find_and_click_window", find_click)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "find_match_in_window", find_match)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "press_esc", press_esc)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "itface_guild", itface_guild)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "wait_and_dismiss", lambda *args: None)
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng,
+        "log_info",
+        lambda message, **kwargs: trace["logs"].append(message),
+    )
+    return trace
+
+
+def test_work_salary_both_skip_returns_skip(monkeypatch):
+    trace = _patch_worksalary_scene(monkeypatch, gold_entry=False, stamina_entry=False)
+
+    result = Task_Jiejieyangcheng.Work_Salary("hwnd")
+
+    assert result.outcome is Outcome.SKIP
+    assert trace["clicked"] == ["金币工资.png", "体力工资.png"]
+    assert trace["esc"] == 0
+    assert trace["itface_guild"] == 0
+
+
+def test_work_salary_both_done_logs_gold_success(monkeypatch):
+    trace = _patch_worksalary_scene(
+        monkeypatch,
+        gold_reward=True,
+        stamina_entry=True,
+        stamina_reward=True,
+    )
+
+    result = Task_Jiejieyangcheng.Work_Salary("hwnd")
+
+    assert result.outcome is Outcome.DONE
+    assert trace["logs"] == ["领取金币工资成功", "领取体力工资成功"]
+    assert trace["esc"] == 2
+    assert trace["itface_guild"] == 0
+
+
+def test_work_salary_gold_done_stamina_skip_returns_done(monkeypatch):
+    trace = _patch_worksalary_scene(monkeypatch, gold_reward=True)
+
+    result = Task_Jiejieyangcheng.Work_Salary("hwnd")
+
+    assert result.outcome is Outcome.DONE
+    assert trace["logs"] == ["领取金币工资成功"]
+
+
+def test_work_salary_gold_claim_missing_fails_from_guild(monkeypatch):
+    trace = _patch_worksalary_scene(monkeypatch, claim_button=False, in_guild=True)
+
+    result = Task_Jiejieyangcheng.Work_Salary("hwnd")
+
+    assert result.outcome is Outcome.FAILED
+    assert trace["clicked"] == ["金币工资.png", "领取.png", "体力工资.png"]
+    assert trace["esc"] == 0
+    assert trace["itface_guild"] == 0
+
+
+def test_work_salary_gold_reward_missing_keeps_claiming_stamina(monkeypatch):
+    trace = _patch_worksalary_scene(
+        monkeypatch,
+        gold_reward=False,
+        stamina_entry=True,
+        stamina_reward=True,
+        in_guild=True,
+    )
+
+    result = Task_Jiejieyangcheng.Work_Salary("hwnd")
+
+    assert result.outcome is Outcome.FAILED
+    assert trace["logs"] == ["领取体力工资成功"]
+    assert trace["esc"] == 1
+    assert trace["itface_guild"] == 0
+
+
+def test_work_salary_recover_by_esc_then_continue(monkeypatch):
+    trace = _patch_worksalary_scene(monkeypatch, gold_reward=False, guild_after_esc=True)
+
+    result = Task_Jiejieyangcheng.Work_Salary("hwnd")
+
+    assert result.outcome is Outcome.FAILED
+    assert trace["clicked"] == ["金币工资.png", "领取.png", "体力工资.png"]
+    assert trace["esc"] == 1
+    assert trace["itface_guild"] == 0
+
+
+def test_work_salary_recover_by_itface_guild_then_continue(monkeypatch):
+    trace = _patch_worksalary_scene(
+        monkeypatch,
+        gold_reward=False,
+        stamina_entry=True,
+        stamina_reward=True,
+        itface_guild_ok=True,
+    )
+
+    result = Task_Jiejieyangcheng.Work_Salary("hwnd")
+
+    assert result.outcome is Outcome.FAILED
+    assert trace["logs"] == ["领取体力工资成功"]
+    assert trace["esc"] == 2
+    assert trace["itface_guild"] == 1
+
+
+def test_work_salary_recovery_failure_stops_before_stamina(monkeypatch):
+    trace = _patch_worksalary_scene(
+        monkeypatch, gold_reward=False, stamina_entry=True, stamina_reward=True
+    )
+
+    result = Task_Jiejieyangcheng.Work_Salary("hwnd")
+
+    assert result.outcome is Outcome.FAILED
+    assert "未能回到寮界面" in result.detail
+    assert trace["clicked"] == ["金币工资.png", "领取.png"]
+    assert trace["esc"] == 1
+    assert trace["itface_guild"] == 1
+
+
+def test_work_salary_stamina_reward_missing_fails(monkeypatch):
+    trace = _patch_worksalary_scene(
+        monkeypatch,
+        gold_reward=True,
+        stamina_entry=True,
+        stamina_reward=False,
+        guild_after_esc=True,
+    )
+
+    result = Task_Jiejieyangcheng.Work_Salary("hwnd")
+
+    assert result.outcome is Outcome.FAILED
+    assert trace["esc"] == 1
+    assert trace["itface_guild"] == 0
+
+
 def test_yucheng_last_fuwei_hit_continues_without_else(monkeypatch):
     fuwei_checks = 0
     hit = False
@@ -912,6 +1094,50 @@ def test_jiejieyangcheng_courtyard_enters_guild_and_jiejie(monkeypatch):
     ]
     assert click_paths == ["./pic/guild/结界.png"]
     assert trace["host_calls"] == ["hwnd"]
+
+
+def test_jiejieyangcheng_worksalary_failed_does_not_block_flow(monkeypatch):
+    """工资 FAILED 不阻塞主流程：调用点不读返回值，照常点结界进结界界面。"""
+
+    def find_click(hwnd, path, *args, **kwargs):
+        return path.endswith("结界.png")
+
+    def find_match(hwnd, path, *args, **kwargs):
+        if path.endswith("式神育成.png"):
+            return ([0, 0, 1, 1], 0.99)
+        return (None, 0.1)
+
+    trace = _patch_jiejieyangcheng_main(monkeypatch, find_click, find_match)
+
+    def fake_guild(hwnd):
+        trace["calls"].append("itface_guild")
+        return 1
+
+    monkeypatch.setattr(Task_Jiejieyangcheng, "itface_guild", fake_guild)
+
+    def fake_salary(hwnd):
+        trace["calls"].append("Work_Salary")
+        return Result(Outcome.FAILED, "金币工资领取失败")
+
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Work_Salary", fake_salary)
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng,
+        "Yucheng",
+        lambda *args, **kwargs: trace["calls"].append("Yucheng") or Result(Outcome.DONE),
+    )
+
+    assert Task_Jiejieyangcheng.Jiejieyangcheng("庭院界面", "hwnd", None) == 1
+    assert trace["calls"] == [
+        "itface_guild",
+        "Work_Salary",
+        "Jiyangjiangli",
+        "Jiejiekajiangli",
+        "Yucheng",
+        "Tilishihe",
+        "Jinyanjiuhu",
+        "Tilishihe",
+        "Jiejieka",
+    ]
 
 
 def test_jiejieyangcheng_courtyard_guild_failure_exits_through_host(monkeypatch):
