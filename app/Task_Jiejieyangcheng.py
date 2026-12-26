@@ -264,22 +264,35 @@ def Salary_recover_guild(Hwnd) -> bool:
     return bool(itface_guild(Hwnd))
 
 
+# ===== 寄养奖励 Jiyangjiangli =====
 def Jiyangjiangli(Hwnd) -> Result:
+    """
+    寄养奖励
+    :param Hwnd:    窗口句柄
+    :return:        没看到寄养经验 → SKIP；看到获得奖励 → DONE；否则 FAILED
+    """
     # 检测寄养奖励
-    for i in range(1):
-        if not find_and_click_window(Hwnd, "./pic/guild/寄养经验.png", 0.05, "检测到寄养奖励", "未检测到寄养奖励"):
-            break
-        Find, Matchs = find_match_in_window(Hwnd, "./pic/common/获得奖励.png", 0.05, 0)
-        if Find:
-            log_info("寄养奖励领取成功", score=Matchs)
-            wait_and_dismiss(1)
-            press_esc(Hwnd)
-            wait_and_dismiss(1)
-            return Result(Outcome.DONE, "寄养奖励领取成功")
-        else:
-            log_info("寄养奖励领取失败", score=Matchs)
-            return Result(Outcome.FAILED, "寄养奖励领取失败")
-    return Result(Outcome.SKIP, "未检测到寄养经验")
+    if not find_and_click_window(Hwnd, "./pic/guild/寄养经验.png", 0.05, "检测到寄养奖励", "未检测到寄养奖励"):
+        return Result(Outcome.SKIP, "未检测到寄养奖励")
+
+    Find, Matchs = find_match_in_window(Hwnd, "./pic/common/获得奖励.png", 0.05, 0)
+    if Find:
+        log_info("寄养奖励领取成功", score=Matchs)
+        wait_and_dismiss(1)
+        press_esc(Hwnd)
+        wait_and_dismiss(1)
+        return Result(Outcome.DONE, "寄养奖励领取成功")
+
+    log_info("寄养奖励领取失败", score=Matchs)
+    # 恢复：不在结界界面就按一次 Esc 再看；还不在就如实说恢复不了
+    Find, _Matchs = find_match_in_window(Hwnd, "./pic/guild/式神育成.png", 0.05, 0)
+    if not Find:
+        press_esc(Hwnd)
+        wait_and_dismiss(1)
+        Find, _Matchs = find_match_in_window(Hwnd, "./pic/guild/式神育成.png", 0.05, 0)
+    if not Find:
+        return Result(Outcome.FAILED, "寄养奖励领取失败，未能回到结界界面")
+    return Result(Outcome.FAILED, "寄养奖励领取失败")
 
 
 def Tilishihe(Hwnd) -> Result:

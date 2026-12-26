@@ -503,31 +503,101 @@ def test_jiejiekajiangli_outcomes(monkeypatch, mode, expected):
         assert clicked[-1].endswith("/结界卡运行中.png")
 
 
-@pytest.mark.parametrize(
-    "clicked, rewarded, expected",
-    [
-        (False, False, Outcome.SKIP),
-        (True, True, Outcome.DONE),
-        (True, False, Outcome.FAILED),
-    ],
-)
-def test_jiyangjiangli_outcomes(monkeypatch, clicked, rewarded, expected):
+def _patch_jiyangjiangli_scene(
+    monkeypatch,
+    *,
+    clicked=True,
+    rewarded=False,
+    in_jiejie=False,
+    jiejie_after_esc=False,
+):
+    """把 Jiyangjiangli 的底层原语换成可编排的假画面，返回 trace。"""
+    state = {"in_jiejie": in_jiejie}
+    trace = {"esc": 0, "logs": [], "match": []}
+
     def find_click(hwnd, path, *args, **kwargs):
         return clicked and path.endswith("寄养经验.png")
 
     def find_match(hwnd, path, *args, **kwargs):
-        if path.endswith("获得奖励.png") and rewarded:
-            return ([0, 0, 1, 1], 0.99)
-        return (None, 0.1)
+        name = path.rsplit("/", 1)[-1]
+        trace["match"].append(name)
+        if name == "获得奖励.png":
+            return ([0, 0, 1, 1], 0.01) if rewarded else (None, 0.3)
+        if name == "式神育成.png":
+            return ([0, 0, 1, 1], 0.01) if state["in_jiejie"] else (None, 0.3)
+        return (None, 0.3)
 
-    monkeypatch.setattr(Task_Jiejieyangcheng, "wait_and_dismiss", lambda *args: None)
+    def press_esc(hwnd):
+        trace["esc"] += 1
+        state["in_jiejie"] = jiejie_after_esc
+
     monkeypatch.setattr(Task_Jiejieyangcheng, "find_and_click_window", find_click)
     monkeypatch.setattr(Task_Jiejieyangcheng, "find_match_in_window", find_match)
-    monkeypatch.setattr(Task_Jiejieyangcheng, "press_esc", lambda *args: None)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "press_esc", press_esc)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "wait_and_dismiss", lambda *args: None)
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng,
+        "log_info",
+        lambda message, **kwargs: trace["logs"].append(message),
+    )
+    return trace
+
+
+def test_jiyangjiangli_entry_missing_returns_skip(monkeypatch):
+    trace = _patch_jiyangjiangli_scene(monkeypatch, clicked=False)
 
     result = Task_Jiejieyangcheng.Jiyangjiangli("hwnd")
 
-    assert result.outcome is expected
+    assert result.outcome is Outcome.SKIP
+    assert result.detail == "未检测到寄养奖励"
+    assert trace["match"] == []
+    assert trace["esc"] == 0
+
+
+def test_jiyangjiangli_reward_seen_returns_done(monkeypatch):
+    trace = _patch_jiyangjiangli_scene(monkeypatch, rewarded=True)
+
+    result = Task_Jiejieyangcheng.Jiyangjiangli("hwnd")
+
+    assert result.outcome is Outcome.DONE
+    assert result.detail == "寄养奖励领取成功"
+    assert trace["logs"] == ["寄养奖励领取成功"]
+    assert trace["match"] == ["获得奖励.png"]
+    assert trace["esc"] == 1
+
+
+def test_jiyangjiangli_reward_missing_in_jiejie_fails_without_esc(monkeypatch):
+    trace = _patch_jiyangjiangli_scene(monkeypatch, in_jiejie=True)
+
+    result = Task_Jiejieyangcheng.Jiyangjiangli("hwnd")
+
+    assert result.outcome is Outcome.FAILED
+    assert result.detail == "寄养奖励领取失败"
+    assert trace["logs"] == ["寄养奖励领取失败"]
+    assert trace["match"] == ["获得奖励.png", "式神育成.png"]
+    assert trace["esc"] == 0
+
+
+def test_jiyangjiangli_reward_missing_recovers_by_esc(monkeypatch):
+    trace = _patch_jiyangjiangli_scene(monkeypatch, jiejie_after_esc=True)
+
+    result = Task_Jiejieyangcheng.Jiyangjiangli("hwnd")
+
+    assert result.outcome is Outcome.FAILED
+    assert result.detail == "寄养奖励领取失败"
+    assert trace["match"] == ["获得奖励.png", "式神育成.png", "式神育成.png"]
+    assert trace["esc"] == 1
+
+
+def test_jiyangjiangli_reward_missing_recovery_failure_says_so(monkeypatch):
+    trace = _patch_jiyangjiangli_scene(monkeypatch)
+
+    result = Task_Jiejieyangcheng.Jiyangjiangli("hwnd")
+
+    assert result.outcome is Outcome.FAILED
+    assert "未能回到结界界面" in result.detail
+    assert trace["match"] == ["获得奖励.png", "式神育成.png", "式神育成.png"]
+    assert trace["esc"] == 1
 
 
 @pytest.mark.parametrize(
