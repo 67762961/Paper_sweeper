@@ -896,6 +896,57 @@ def test_yucheng_entry_timeout_returns_failed(monkeypatch):
     assert checks == 10
 
 
+def test_yucheng_entry_confirmed_by_all_button(monkeypatch):
+    """点了式神育成后认到「全部」按钮，才算确认进入了育成界面。"""
+    seen = []
+
+    def find_match(hwnd, path, *args, **kwargs):
+        seen.append(path)
+        if path.endswith(("式神育成.png", "全部.png")):
+            return ([0, 0, 1, 1], 0.99)
+        return (None, 0.1)
+
+    monkeypatch.setattr(Task_Jiejieyangcheng, "wait_and_dismiss", lambda *args: None)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "find_and_click_window", lambda *args: False)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "find_match_in_window", find_match)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "move_to_range", lambda *args: None)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "click", lambda *args: None)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "press_esc", lambda *args: None)
+
+    result = Task_Jiejieyangcheng.Yucheng("结界界面", "hwnd", ())
+
+    assert result.outcome is Outcome.DONE
+    assert any(path.endswith("全部.png") for path in seen)
+
+
+def test_yucheng_entry_click_not_confirmed_returns_failed(monkeypatch):
+    """点了式神育成但认不到「全部」按钮，不算进入育成界面，等满 10 次后 FAILED。"""
+    checks = 0
+    all_checks = 0
+
+    def find_match(hwnd, path, *args, **kwargs):
+        nonlocal checks, all_checks
+        if path.endswith("式神育成.png"):
+            checks += 1
+            return ([0, 0, 1, 1], 0.99)
+        if path.endswith("全部.png"):
+            all_checks += 1
+        return (None, 0.1)
+
+    monkeypatch.setattr(Task_Jiejieyangcheng, "wait_and_dismiss", lambda *args: None)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "find_and_click_window", lambda *args: False)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "find_match_in_window", find_match)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "move_to_range", lambda *args: None)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "click", lambda *args: None)
+
+    result = Task_Jiejieyangcheng.Yucheng("结界界面", "hwnd", ())
+
+    assert result.outcome is Outcome.FAILED
+    assert result.detail == "进入育成界面超时"
+    assert checks == 10
+    assert all_checks == 10
+
+
 def test_jiyang_last_fuwei_hit_returns_to_recursive_flow(monkeypatch):
     fuwei_checks = 0
 
@@ -1006,7 +1057,7 @@ def test_jiyang_fuwei_wait_exhausted_goes_through_main_cleanup(monkeypatch):
         return True
 
     def find_match(hwnd, path, *args, **kwargs):
-        if path.endswith(("式神育成.png", "育成列表框.png")):
+        if path.endswith(("式神育成.png", "全部.png", "育成列表框.png")):
             return ([0, 0, 1, 1], 0.99)
         return (None, 0.1)
 
@@ -1620,7 +1671,6 @@ def _run_real_snake_outer_exhausted(monkeypatch):
         pytest.param(
             _run_jiejieyangcheng_outer_exhausted, ["hwnd"], 0, id="jiejieyangcheng"
         ),
-        pytest.param(_run_yucheng_outer_exhausted, [], 1, id="yucheng"),
         pytest.param(_run_jiyang_outer_exhausted, [], 30, id="jiyang"),
         pytest.param(
             _run_real_snake_outer_exhausted, ["h0", "h1"], 30, id="real_snake"
@@ -1639,6 +1689,18 @@ def test_outer_state_machine_exhausted_with_unknown_state(
     assert host_calls == expected_hosts
     assert len(waits) == expected_wait_count
     assert steps[-1] == "状态机轮次耗尽"
+
+
+def test_yucheng_unknown_state_returns_failed_without_exhausting(monkeypatch):
+    """Yucheng 遇到不认识的状态直接 FAILED，不再空转 30 轮报「轮次耗尽」。"""
+    result, host_calls, waits, steps = _run_yucheng_outer_exhausted(monkeypatch)
+
+    assert isinstance(result, Result)
+    assert result.outcome is Outcome.FAILED
+    assert "未知状态" in result.detail
+    assert host_calls == []
+    assert len(waits) == 1
+    assert steps[-1] == "未知状态 " + _OUTER_UNKNOWN_STATE
 
 
 def _patch_single_outer_step(monkeypatch, module):

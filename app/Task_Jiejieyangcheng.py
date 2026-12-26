@@ -465,16 +465,18 @@ def Yucheng(current_state, Hwnd, priority_cards=None) -> Result:
                     if Range:
                         log_info("检测到结界育成界面", score=Matchs)
                         move_to_range(Hwnd, Range)
-                        click(Hwnd, Range, 1)
-                        log_step("跳转育成界面")
-                        current_state = "育成界面"
-                        break
-                    else:
-                        log_wait("等待育成界面检测 已等待 {waittime} 秒".format(waittime=Wait + 1))
-                        wait_and_dismiss(1)
-                if not Range:
-                    log_step("跳转异常退出界面")
+                        click(Hwnd, Range, 1)  # 点击内建点击后等待 1 秒
+                        # 认到式神列表的「全部」按钮，才算确认进入了育成界面
+                        Find, Matchs = find_match_in_window(Hwnd, "./pic/guild/全部.png", 0.05, 0)
+                        if Find:
+                            log_info("检测到式神列表全部按钮", score=Matchs)
+                            log_step("跳转育成界面")
+                            current_state = "育成界面"
+                            break
+                    log_wait("等待育成界面检测 已等待 {waittime} 秒".format(waittime=Wait + 1))
                     wait_and_dismiss(1)
+                else:
+                    log_step("跳转异常退出界面")
                     return Result(Outcome.FAILED, "进入育成界面超时")
 
             case "育成界面":
@@ -537,6 +539,10 @@ def Yucheng(current_state, Hwnd, priority_cards=None) -> Result:
                     press_esc(Hwnd)
                     wait_and_dismiss(1)
                     return Result(Outcome.DONE, "育成完成")
+
+            case _:
+                log_step("未知状态 {state}".format(state=current_state))
+                return Result(Outcome.FAILED, "未知状态：{state}".format(state=current_state))
 
     log_step("状态机轮次耗尽")
     return Result(Outcome.FAILED, "状态机轮次耗尽")
