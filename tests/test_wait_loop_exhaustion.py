@@ -465,28 +465,28 @@ def test_jiejieka_slot_not_empty_returns_skip(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "mode, expected",
+    "mode, expected, expected_detail",
     [
-        ("reward", Outcome.DONE),
-        ("reward_failed", Outcome.FAILED),
-        ("running", Outcome.DONE),
-        ("none", Outcome.SKIP),
+        ("reward", Outcome.DONE, "结界卡奖励领取成功"),
+        ("running", Outcome.DONE, "已点击结界卡运行中"),
+        ("none", Outcome.SKIP, "未检测到结界卡奖励入口"),
     ],
 )
-def test_jiejiekajiangli_outcomes(monkeypatch, mode, expected):
+def test_jiejiekajiangli_outcomes(monkeypatch, mode, expected, expected_detail):
+    """两种可点状态点到哪个都算 DONE，不再用「获得奖励」做确认；都没看到才 SKIP。"""
     clicked = []
+    matched = []
 
     def find_click(hwnd, path, *args, **kwargs):
         clicked.append(path)
         if path.endswith("/结界卡奖励.png"):
-            return mode in ("reward", "reward_failed")
+            return mode == "reward"
         if path.endswith("/结界卡运行中.png"):
             return mode == "running"
         return False
 
     def find_match(hwnd, path, *args, **kwargs):
-        if path.endswith("/获得奖励.png") and mode == "reward":
-            return ([0, 0, 1, 1], 0.99)
+        matched.append(path)
         return (None, 0.1)
 
     monkeypatch.setattr(Task_Jiejieyangcheng, "wait_and_dismiss", lambda *args: None)
@@ -496,11 +496,15 @@ def test_jiejiekajiangli_outcomes(monkeypatch, mode, expected):
     result = Task_Jiejieyangcheng.Jiejiekajiangli("hwnd")
 
     assert result.outcome is expected
+    assert result.detail == expected_detail
+    assert matched == []  # 不再等「获得奖励」确认
     assert clicked[0].endswith("/结界卡奖励.png")
-    if mode in ("reward", "reward_failed"):
+    if mode == "reward":
         assert len(clicked) == 1
     if mode in ("running", "none"):
         assert clicked[-1].endswith("/结界卡运行中.png")
+    if mode == "none":
+        assert len(clicked) == 2
 
 
 def _patch_jiyangjiangli_scene(

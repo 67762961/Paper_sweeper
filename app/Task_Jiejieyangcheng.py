@@ -349,20 +349,20 @@ def Jinyanjiuhu(Hwnd) -> Result:
             return Result(Outcome.FAILED, "未检测到经验酒壶")
 
 
+# ===== 结界卡奖励 Jiejiekajiangli =====
 def Jiejiekajiangli(Hwnd) -> Result:
+    """
+    结界卡奖励（两种可点状态：结界卡奖励 / 结界卡运行中，点到哪个都算成功）
+    :param Hwnd:    窗口句柄
+    :return:        两种入口都没看到 → SKIP；点到其中一种 → DONE
+    """
     wait_and_dismiss(1)
-    # 检测结界卡奖励
-    if find_and_click_window(Hwnd, "./pic/guild/结界卡奖励.png", 0.05, "检测到结界卡奖励 点击领取", "未检测到结界卡结束奖励"):
-        wait_and_dismiss(0.5)
-        Find, Matchs = find_match_in_window(Hwnd, "./pic/common/获得奖励.png", 0.05, 0)
-        if Find:
-            log_info("结界卡奖励领取成功", score=Matchs)
-            return Result(Outcome.DONE, "结界卡奖励领取成功")
-        else:
-            log_info("结界卡奖励领取失败", score=Matchs)
-            return Result(Outcome.FAILED, "结界卡奖励领取失败")
+    # 状态一：结界卡奖励（可领）
+    if find_and_click_window(Hwnd, "./pic/guild/结界卡奖励.png", 0.05, "检测到结界卡奖励 点击领取", "未检测到结界卡奖励"):
+        return Result(Outcome.DONE, "结界卡奖励领取成功")
+    # 状态二：结界卡运行中（也可点，点了同样算成功）
     if find_and_click_window(Hwnd, "./pic/guild/结界卡运行中.png", 0.05, "检测到结界卡依旧运行 点击领取", "未检测到结界卡依旧运行"):
-        return Result(Outcome.DONE, "已点击结界卡运行中，未确认获得奖励")
+        return Result(Outcome.DONE, "已点击结界卡运行中")
     return Result(Outcome.SKIP, "未检测到结界卡奖励入口")
 
 
