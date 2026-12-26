@@ -1,6 +1,9 @@
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import Enum
+
+import numpy as np
+
 from libs.Task_Lib import (
     check_lasttime,
     run_accounts_task,
@@ -444,6 +447,85 @@ def Jiejieka(Hwnd, card_order=("太鼓", "斗鱼")) -> Result:
                 return Result(Outcome.FAILED, "结界卡激活失败")
 
 
+# ---- 素材列表选卡：脸模板定位 + 「育」/「满」角标 + 星级 ----
+# 整卡模板带等级数字、右上花、绿经验条和勾玉，换一张卡这些都不一样，
+# 所以定位只用「脸」这一块（160×145，由 208×216 的整卡模板裁出）：
+# 同一张脸不管几级、几星、有没有「育」/「满」都能认出来。
+DAMO_FACE_PIC = "./pic/guild/奉为达摩_脸.png"
+DAMO_FACE_THRESHOLD = 0.15  # 实测真卡 0.02~0.07；寄养中的暗卡 0.24，进不了候选
+DAMO_LIST_TOP = 0.66        # 素材列表在窗口下部；上面是育成池里的卡，不能一起搜
+DAMO_GOLD_MIN = 50          # 左上角金色像素数 → 有「满」字（普通卡 0~2，满卡 100+）
+DAMO_CYAN_MIN = 500         # 右侧青色像素数 → 有「育」字（普通卡 0，育卡约 3900）
+DAMO_STAR_MIN = 0.15        # 勾玉槽蓝色占比 → 这一颗是亮的（亮 0.52~0.54，暗 0）
+DAMO_STAR_SLOTS = tuple((36 + i * 22, 58 + i * 22) for i in range(6))  # 卡底 6 个勾玉槽（相对卡左）
+DAMO_FACE_OFFSET = (25, 60)  # 脸框左上角相对卡框左上角的偏移（来自裁切时的 FX0/FY0）
+
+
+def judge_damo_card(img, box):
+    """判一张奉为达摩候选卡能不能放：有「满」/「育」不行，星级必须是 2 或 3
+
+    :param img: 窗口截图（cv2 BGR）
+    :param box: 脸模板框 [[左上x, 左上y], [右下x, 右下y]]
+    :return: dict(stars=, gold=, cyan=, ok=)
+    """
+    H, W = img.shape[:2]
+    Card_l = box[0][0] - DAMO_FACE_OFFSET[0]
+    Card_t = box[0][1] - DAMO_FACE_OFFSET[1]
+
+    def region(y0, y1, x0, x1):
+        """按卡框相对坐标裁一块 ROI，越界自动夹到图内"""
+        return img[max(0, Card_t + y0):min(H, Card_t + y1),
+                   max(0, Card_l + x0):min(W, Card_l + x1)].astype(int)
+
+    # 「满」：左上角金色字
+    Roi = region(0, 62, 0, 100)
+    R, G, B = Roi[:, :, 2], Roi[:, :, 1], Roi[:, :, 0]
+    Gold = int(((R > 180) & (G > 130) & (B < 110)).sum())
+
+    # 「育」：右侧中部青色字。下界收到 190，避开卡底「经验」两个青色小字
+    Roi = region(70, 190, 100, 208)
+    R, G, B = Roi[:, :, 2], Roi[:, :, 1], Roi[:, :, 0]
+    Cyan = int(((np.minimum(G, B) - R) > 70).sum())
+
+    # 星级：卡底 6 个勾玉槽逐个看蓝色占比（相邻勾玉会粘在一起，不能数连通域）
+    Stars = 0
+    for X0, X1 in DAMO_STAR_SLOTS:
+        Roi = region(242, 268, X0, X1)
+        if Roi.size == 0:
+            continue
+        R, B = Roi[:, :, 2], Roi[:, :, 0]
+        if float(((B > 120) & (B - R > 40)).mean()) > DAMO_STAR_MIN:
+            Stars += 1
+
+    return {
+        "stars": Stars,
+        "gold": Gold,
+        "cyan": Cyan,
+        "ok": Stars in (2, 3) and Gold <= DAMO_GOLD_MIN and Cyan <= DAMO_CYAN_MIN,
+    }
+
+
+def pick_damo_candidate(hwnd):
+    """在素材列表里挑第一张能放的奉为达摩（2/3 星、没有「育」、没有「满」）
+
+    一帧只截一次图：脸模板找出所有候选 → 逐张判角标和星级 → 从左到右取第一张合格的。
+    :return: (Range, info)；没有合格候选时返回 (None, None)
+    """
+    Img = screenshot_window(hwnd)
+    Top = int(Img.shape[0] * DAMO_LIST_TOP)
+    Boxes = match_models_in_image_all(Img[Top:, :], DAMO_FACE_PIC, DAMO_FACE_THRESHOLD, 16)
+    # match_models_in_image_all 按 y 排；同一行的候选再按 x 排，从左到右取第一张
+    Boxes = [[[x0, y0 + Top], [x1, y1 + Top]] for (x0, y0), (x1, y1) in Boxes]
+    Boxes.sort(key=lambda box: (box[0][1], box[0][0]))
+    for Box in Boxes:
+        Info = judge_damo_card(Img, Box)
+        if Info["ok"]:
+            return Box, Info
+        log_info("跳过奉为达摩 {stars}星 满{gold} 育{cyan}".format(
+            stars=Info["stars"], gold=Info["gold"], cyan=Info["cyan"]))
+    return None, None
+
+
 def Yucheng(current_state, Hwnd, priority_cards=None) -> Result:
     """
     结界育成
@@ -497,14 +579,14 @@ def Yucheng(current_state, Hwnd, priority_cards=None) -> Result:
 
                     for j in range(10):
                         wait_and_dismiss(0.5)
-                        Range, Matchs = find_match_in_window(Hwnd, "./pic/guild/奉为达摩.png", 0.07, 0)
+                        Range, Info = pick_damo_candidate(Hwnd)
                         if Range:
-                            log_info("放上去一个奉为达摩", score=Matchs)
+                            log_info("放上去一个{stars}星奉为达摩".format(stars=Info["stars"]))
                             move_to_range(Hwnd, Range)
                             click(Hwnd, Range, 1)
                             break
                         else:
-                            log_info("未找到奉为达摩", score=Matchs)
+                            log_info("没有符合条件的奉为达摩")
                             Range, Matchs = find_match_in_window(Hwnd, "./pic/guild/育成列表框.png", 0.05, 0)
                             log_info("进入翻页区域", score=Matchs)
                             move_to_range(Hwnd, Range)
@@ -1087,12 +1169,17 @@ def Jiyang(current_state, Hwnd, priority_cards):
                         find_and_click_window(Hwnd, "./pic/guild/素材.png", 0.05, "选择素材列表", "选择素材列表异常")
 
                     for j in range(10):
-                        if not find_and_click_window(Hwnd, "./pic/guild/奉为达摩.png", 0.07, "放上去一个奉为达摩", "未检测到达摩素材"):
+                        Range, Info = pick_damo_candidate(Hwnd)
+                        if not Range:
+                            log_info("没有符合条件的奉为达摩")
                             Range, Matchs = find_match_in_window(Hwnd, "./pic/guild/育成列表框.png", 0.05, 0)
                             log_info("进入翻页区域", score=Matchs)
                             move_to_range(Hwnd, Range)
                             scroll_wheel(Hwnd, -3)
                         else:
+                            log_info("放上去一个{stars}星奉为达摩".format(stars=Info["stars"]))
+                            move_to_range(Hwnd, Range)
+                            click(Hwnd, Range, 1)
                             find_and_click_window(Hwnd, "./pic/guild/确定.png", 0.05, "点击确定", "点击确定异常")
                             press_esc(Hwnd)
                             wait_and_dismiss(2)

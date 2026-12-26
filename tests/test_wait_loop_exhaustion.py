@@ -860,16 +860,18 @@ def test_yucheng_last_fuwei_hit_continues_without_else(monkeypatch):
         return True
 
     def find_match(hwnd, path, *args, **kwargs):
-        nonlocal fuwei_checks, hit
-        if path.endswith("奉为达摩.png"):
-            fuwei_checks += 1
-            if fuwei_checks == 10:
-                hit = True
-                return ([0, 0, 1, 1], 0.99)
-            return (None, 0.1)
         return ([0, 0, 1, 1], 0.99)
 
+    def pick(hwnd):
+        nonlocal fuwei_checks, hit
+        fuwei_checks += 1
+        if fuwei_checks == 10:
+            hit = True
+            return ([[0, 0], [1, 1]], {"stars": 2})
+        return (None, None)
+
     _patch_jiejieyangcheng_main(monkeypatch, find_click, find_match)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "pick_damo_candidate", pick)
 
     result = Task_Jiejieyangcheng.Yucheng("育成界面", "hwnd", ())
 
@@ -951,10 +953,6 @@ def test_jiyang_last_fuwei_hit_returns_to_recursive_flow(monkeypatch):
     fuwei_checks = 0
 
     def find_click(hwnd, path, *args, **kwargs):
-        nonlocal fuwei_checks
-        if path.endswith("奉为达摩.png"):
-            fuwei_checks += 1
-            return fuwei_checks == 10
         return True
 
     def find_match(hwnd, path, *args, **kwargs):
@@ -962,7 +960,15 @@ def test_jiyang_last_fuwei_hit_returns_to_recursive_flow(monkeypatch):
             return ([0, 0, 1, 1], 0.99)
         return (None, 0.1)
 
+    def pick(hwnd):
+        nonlocal fuwei_checks
+        fuwei_checks += 1
+        if fuwei_checks == 10:
+            return ([[0, 0], [1, 1]], {"stars": 2})
+        return (None, None)
+
     _patch_jiejieyangcheng_main(monkeypatch, find_click, find_match)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "pick_damo_candidate", pick)
     real_jiyang = Task_Jiejieyangcheng.Jiyang
     monkeypatch.setattr(Task_Jiejieyangcheng, "Jiyang", lambda *args: "继续递归")
 
@@ -1027,15 +1033,17 @@ def test_yucheng_fuwei_wait_exhausted_goes_through_main_cleanup(monkeypatch):
     fuwei_checks = 0
 
     def find_match(hwnd, path, *args, **kwargs):
-        nonlocal fuwei_checks
-        if path.endswith("奉为达摩.png"):
-            fuwei_checks += 1
-            return (None, 0.1)
         return ([0, 0, 1, 1], 0.99)
+
+    def pick(hwnd):
+        nonlocal fuwei_checks
+        fuwei_checks += 1
+        return (None, None)
 
     trace = _patch_jiejieyangcheng_main(
         monkeypatch, lambda *args: True, find_match
     )
+    monkeypatch.setattr(Task_Jiejieyangcheng, "pick_damo_candidate", pick)
 
     result = Task_Jiejieyangcheng.Jiejieyangcheng("结界界面", "hwnd", None)
 
@@ -1049,10 +1057,7 @@ def test_jiyang_fuwei_wait_exhausted_goes_through_main_cleanup(monkeypatch):
     fuwei_checks = 0
 
     def find_click(hwnd, path, *args, **kwargs):
-        nonlocal fuwei_checks
-        if path.endswith(("满级达摩.png", "放入式神.png", "奉为达摩.png")):
-            if path.endswith("奉为达摩.png"):
-                fuwei_checks += 1
+        if path.endswith(("满级达摩.png", "放入式神.png")):
             return False
         return True
 
@@ -1061,7 +1066,13 @@ def test_jiyang_fuwei_wait_exhausted_goes_through_main_cleanup(monkeypatch):
             return ([0, 0, 1, 1], 0.99)
         return (None, 0.1)
 
+    def pick(hwnd):
+        nonlocal fuwei_checks
+        fuwei_checks += 1
+        return (None, None)
+
     trace = _patch_jiejieyangcheng_main(monkeypatch, find_click, find_match)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "pick_damo_candidate", pick)
     real_jiyang = Task_Jiejieyangcheng.Jiyang
     jiyang_states = []
 
@@ -1078,6 +1089,40 @@ def test_jiyang_fuwei_wait_exhausted_goes_through_main_cleanup(monkeypatch):
     assert jiyang_states == ["寄养列表"]
     assert trace["host_calls"] == ["hwnd"]
     assert not ({"Tilishihe", "Jinyanjiuhu", "Jiejieka"} & set(trace["calls"]))
+
+
+def test_yucheng_clicks_picked_damo_box(monkeypatch):
+    """育成选素材：pick_damo_candidate 返回哪张卡，就点那张卡的框。"""
+    picked_box = [[10, 20], [170, 165]]
+    clicks = []
+    state = {"placed": False}
+
+    def find_click(hwnd, path, *args, **kwargs):
+        if path.endswith("满级达摩.png"):
+            return False
+        if path.endswith("放入式神.png"):
+            return not state["placed"]
+        if path.endswith("寄养入口.png"):
+            return False
+        return True
+
+    def find_match(hwnd, path, *args, **kwargs):
+        return ([0, 0, 1, 1], 0.99)
+
+    def pick(hwnd):
+        state["placed"] = True
+        return (picked_box, {"stars": 3})
+
+    _patch_jiejieyangcheng_main(monkeypatch, find_click, find_match)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "pick_damo_candidate", pick)
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "click", lambda hwnd, loc, wait: clicks.append(loc) or 1
+    )
+
+    result = Task_Jiejieyangcheng.Yucheng("育成界面", "hwnd", ())
+
+    assert result.outcome is Outcome.DONE
+    assert clicks == [picked_box]
 
 
 def test_jiejieyangcheng_first_yucheng_timeout_does_not_call_followups(monkeypatch):

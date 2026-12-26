@@ -31,7 +31,7 @@ pic/
 | `确定.png` | 确认按钮 | `Step_Lib`、`Task_JiejieFight`、`Task_Shouliezhan`、`Task_SignIn`、`Task_Thirty` |
 | `获得奖励.png` | 奖励获得弹窗 | `Task_Fengmo`、`Task_Jiejieyangcheng`、`Task_SignIn` |
 | `退出标志1.png` | 界面退出标志 | `Step_Lib` |
-| `退出标志2.png` | 界面退出标志 | `Step_Lib`、`Task_Jiejieyangcheng` |
+| `退出标志2.png` | 界面退出标志 | `Step_Lib` |
 | `适龄提示标.png` | 适龄提示 | `Step_Lib` |
 
 ## `courtyard/`（15 张）
@@ -100,10 +100,10 @@ pic/
 | `全部.png` | 全部列表 | `Task_Jiejieyangcheng` |
 | `六星太鼓.png` | 太鼓结界卡 | `Task_Lib` |
 | `六星斗鱼.png` | 斗鱼结界卡 | `Task_Lib` |
-| `关闭弹窗.png` | 关闭按钮（×） | `Task_Jiejieyangcheng` |
+| `关闭弹窗.png` | 关闭按钮（×） | `Step_Lib` |
 | `取出.png` | 取出按钮 | `Task_Jiejieyangcheng` |
 | `太鼓列表.png` | 太鼓列表 | `Task_Lib` |
-| `奉为达摩.png` | 达摩素材 | `Task_Jiejieyangcheng` |
+| `奉为达摩_脸.png` | 达摩素材 | `Task_Jiejieyangcheng` |
 | `好友.png` | 好友界面 | `Task_Jiejieyangcheng` |
 | `寄养入口.png` | 庭院功能入口 | `Task_Jiejieyangcheng` |
 | `寄养列表.png` | 寄养 | `Task_Jiejieyangcheng` |
@@ -131,7 +131,7 @@ pic/
 | `素材.png` | 素材列表 | `Task_Jiejieyangcheng` |
 | `经验酒壶.png` | 经验酒壶 | `Task_Jiejieyangcheng` |
 | `经验酒壶满.png` | 经验酒壶 | `Task_Jiejieyangcheng` |
-| `结界.png` |  | `Task_Jiejieyangcheng` |
+| `结界.png` |  | `Step_Lib`、`Task_Jiejieyangcheng` |
 | `结界卡.png` | 结界卡 | `Task_Jiejieyangcheng` |
 | `结界卡列表.png` | 结界卡 | `Task_Jiejieyangcheng` |
 | `结界卡奖励.png` | 结界卡 | `Task_Jiejieyangcheng` |
