@@ -119,7 +119,7 @@ flowchart LR
 │   ├── hunt/                      狩猎战（麒麟/阴界之门）
 │   ├── thirty/                    寮三十与真蛇
 │   └── team/                      编队预设（部分由 team_preset 动态拼接）
-├── tests/                         pytest 用例（1081 个，纯逻辑不碰窗口）
+├── tests/                         pytest 用例（1089 个，纯逻辑不碰窗口）
 ├── logs/<YYYY-MM>/<YYYY-MM-DD>/run_<时间>_<kind>_<name>/   一次运行的统一运行包
 │   ├── run.log                    日志（GUI 控制台仍同步显示）
 │   ├── run.json                   结果、检查项、错误、图片数等机器可读数据
@@ -779,6 +779,7 @@ TaskRow.config_button（ui/widgets.py）
    - `judge_ncard(img, box)` 按锚点相对坐标取 ROI：槽 1、2 亮、槽 3 暗，且**前一个槽是暗的**（`NCARD_STAR_MIN = 0.15`，实测亮槽 0.39~0.46）→ 正好 2 星。前槽这条不能省：6 星卡最后两个亮槽 + 后面一格暗槽也凑得出「亮亮暗」，真机截图里偏移锚点（1501,280）就骗过了前 3 槽判据。「育」右侧中部青色像素 `NCARD_CYAN_MIN = 500`（实测 4500+，普通 0~137）；「满」左上角金色像素 `NCARD_GOLD_MIN = 60`，ROI 为 `(−239..−205) × (−20..29)`（真机 N 卡列表实测：普通 20~23，满卡 272~279；ROI 不能放大，否则扫到卡框金光，普通 2 星卡也到 146 被误杀）。`ok = 2 星 and gold <= 60 and cyan <= 500`。
    - `pick_ncard_candidate(hwnd)` 取最左合格锚点框；`pick_ncard_fallback` 翻 10 轮（滚轮 -3）仍没有 → 原失败路径（育成 `Result(FAILED, "奉为达摩查找超时")` / 寄养 `return 0`）；命中 → 与达摩同一条 `move_to_range` + `click(..., 1)`，寄养照旧 确定 → Esc×2 → 递归 `Jiyang("结界界面")`。
    - N 卡保护：`Yucheng` 第一次空位里奉为达摩 10 轮没合格就置 `Ncard_Mode`，之后**每次**检测到空位都直接找 N 卡，不再回头找奉为达摩。`Ncard_List` 记录筛选是否已切到 N 卡——切过之后左下角按钮显示「N」，`素材按钮.png` 找不到，所以只有第一次走 `pick_ncard_fallback`（点素材按钮 → 点 N 图标），后续空位直接 `scan_ncard_list(hwnd)` 扫当前 N 卡列表；它内部同样翻 10 轮（滚轮 -3）。所有素材列表翻页锚点统一用 `pic/guild/翻页锚点.png`（62×24，只保留列表底部六边形的上半部分——整块模板时随机落点到下半会失去翻页效果，`TM_SQDIFF_NORMED < 0.05`，实测列表态 0.004~0.017）。
+   - N 卡保护跨任务透传：`Jiyang(current_state, Hwnd, priority_cards, Ncard_Mode=False)` 新增第 4 个参数，`Ncard_Mode=True` 时入口打一条 `log_info("N卡保护已开启 跳过奉为达摩直接找N卡")`（每次带 True 的调用/递归都会打），`Yucheng` 调用时把自己的 `Ncard_Mode` 传进去。寄养结界里 `if Ncard_Mode:` 不再先点 `全部.png` 再点 `素材.png` 进素材列表，而是直接点筛选按钮 `全部.png`（全部态）打开下拉 → 点 `N卡.png` → 等 0.5 秒 → `scan_ncard_list`；筛选按钮没找到打 `未检测到筛选按钮 跳转异常退出界面`、N 卡图标没找到打 `未检测到N卡图标 跳转异常退出界面` 并 `return 0`（不误报奉为达摩超时）；N 卡列表翻 10 轮没合格卡才打 `奉为达摩查找超时 跳转异常退出界面`。未开保护时保持原有「全部 → 素材 → 奉为达摩 10 轮 → 没找到再 `pick_ncard_fallback`」兜底。`Yucheng` 的「育成界面」对 `放入式神.png`、寄养结界对 `有寄养位.png` 都只用 `find_match_in_window` 检测、不点击也不等 1 秒，命中打 `log_info(…, score=…)`；前者没命中记「育成池已经放满」后转寄养任务，后者没命中按「结界已被占用」Esc 退出并递归 `Jiyang("结界界面", ..., Ncard_Mode)`，放置成功后回结界界面的递归同样透传 `Ncard_Mode`。
 
 「寄」标卡（寄养中整卡变暗，右下角橙色「寄」）没单独做角标判断：它的脸模板分 0.242 过不了 0.15，自然落选。真机三张截图的判定结果见 `tests/test_jiejie_damo_pick.py` 的合成用例与 `.dsh-scratch/20261226-jiejie-l3-refine/` 下的原型标注图；N 卡锚点/槽占比/育标像素的量测脚本是 `.dsh-scratch/20261226-jiejie-l3-refine/session-logs/n_list_twolit_probe.py`、`n_list_roi_verify.py`。
 
