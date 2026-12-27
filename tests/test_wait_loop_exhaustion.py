@@ -995,10 +995,9 @@ def _patch_jiejieyangcheng_main(monkeypatch, find_click, find_match):
     monkeypatch.setattr(
         Task_Jiejieyangcheng,
         "load_jiejie_settings",
-        lambda account: {"warnings": [], "card": "太鼓", "priority": "默认"},
+        lambda account: {"warnings": [], "card": "太鼓", "priority": None},
     )
     monkeypatch.setattr(Task_Jiejieyangcheng, "jiejie_card_order", lambda card: ("太鼓",))
-    monkeypatch.setattr(Task_Jiejieyangcheng, "jiejie_priority_cards", lambda priority: ())
     monkeypatch.setattr(
         Task_Jiejieyangcheng,
         "Jiyangjiangli",
@@ -1082,9 +1081,9 @@ def test_jiyang_fuwei_wait_exhausted_goes_through_main_cleanup(monkeypatch):
     real_jiyang = Task_Jiejieyangcheng.Jiyang
     jiyang_states = []
 
-    def jiyang_from_shelter(state, hwnd, priority_cards, Ncard_Mode=False):
+    def jiyang_from_shelter(state, hwnd, priority_items, Ncard_Mode=False):
         jiyang_states.append(state)
-        return real_jiyang("寄养结界", hwnd, priority_cards, Ncard_Mode)
+        return real_jiyang("寄养结界", hwnd, priority_items, Ncard_Mode)
 
     monkeypatch.setattr(Task_Jiejieyangcheng, "Jiyang", jiyang_from_shelter)
 
@@ -1404,7 +1403,7 @@ def test_jiyang_missing_shelter_slot_icon_continues_loop_with_ncard_flag(monkeyp
             return ([0, 0, 1, 1], 0.99)
         return (None, 0.1)
 
-    def scan_list(hwnd, priority_cards):
+    def scan_list(hwnd, priority_items, retry_budget=None):
         nonlocal scan_list_calls
         scan_list_calls += 1
         return {"name": "六星太鼓", "value": "67"}
@@ -1459,7 +1458,7 @@ def test_jiyang_loop_uses_single_thirty_round_budget_across_state_transitions(mo
         shelter_checks += 1
         return (None, 0.1)
 
-    def scan_list(hwnd, priority_cards):
+    def scan_list(hwnd, priority_items, retry_budget=None):
         nonlocal scan_list_calls
         scan_list_calls += 1
         return {"name": "六星太鼓", "value": "67"}
@@ -2425,13 +2424,15 @@ def test_jiyang_no_available_card_returns_failed_result(monkeypatch):
         monkeypatch, lambda *args: True, lambda *args: (None, 0.1)
     )
     monkeypatch.setattr(
-        Task_Jiejieyangcheng, "Jiyang_scan_list", lambda hwnd, priority_cards: None
+        Task_Jiejieyangcheng,
+        "Jiyang_scan_list",
+        lambda hwnd, priority_items, retry_budget=None: None,
     )
 
     result = Task_Jiejieyangcheng.Jiyang("育成界面", "hwnd", ())
 
     assert result.outcome is Outcome.FAILED
-    assert result.detail == "四个优先级都没有可用结界卡"
+    assert result.detail == "当前寄养顺序没有可用结界卡"
 
 
 def test_jiyang_refresh_failure_returns_failed_result(monkeypatch):
@@ -2442,7 +2443,10 @@ def test_jiyang_refresh_failure_returns_failed_result(monkeypatch):
     monkeypatch.setattr(
         Task_Jiejieyangcheng,
         "Jiyang_scan_list",
-        lambda hwnd, priority_cards: {"name": "六星太鼓", "value": "67"},
+        lambda hwnd, priority_items, retry_budget=None: {
+            "name": "六星太鼓",
+            "value": "67",
+        },
     )
     monkeypatch.setattr(Task_Jiejieyangcheng, "Jiyang_goto", lambda *args: False)
     monkeypatch.setattr(Task_Jiejieyangcheng, "Jiyang_refresh", lambda *args: False)
@@ -2460,7 +2464,7 @@ def test_jiyang_rescan_no_card_returns_failed_result(monkeypatch):
     )
     scan_calls = 0
 
-    def scan(hwnd, priority_cards):
+    def scan(hwnd, priority_items, retry_budget=None):
         nonlocal scan_calls
         scan_calls += 1
         if scan_calls == 1:
@@ -2486,7 +2490,10 @@ def test_jiyang_rescan_unlocatable_returns_failed_result(monkeypatch):
     monkeypatch.setattr(
         Task_Jiejieyangcheng,
         "Jiyang_scan_list",
-        lambda hwnd, priority_cards: {"name": "六星太鼓", "value": "67"},
+        lambda hwnd, priority_items, retry_budget=None: {
+            "name": "六星太鼓",
+            "value": "67",
+        },
     )
     monkeypatch.setattr(Task_Jiejieyangcheng, "Jiyang_goto", lambda *args: False)
     monkeypatch.setattr(Task_Jiejieyangcheng, "Jiyang_refresh", lambda *args: True)
@@ -2507,7 +2514,10 @@ def test_jiyang_enter_shelter_click_failure_returns_failed_result(monkeypatch):
     monkeypatch.setattr(
         Task_Jiejieyangcheng,
         "Jiyang_scan_list",
-        lambda hwnd, priority_cards: {"name": "六星太鼓", "value": "67"},
+        lambda hwnd, priority_items, retry_budget=None: {
+            "name": "六星太鼓",
+            "value": "67",
+        },
     )
     monkeypatch.setattr(Task_Jiejieyangcheng, "Jiyang_goto", lambda *args: True)
 

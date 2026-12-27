@@ -9,11 +9,15 @@ from libs.Task_Lib import (
     run_accounts_task,
     ready_after,
     load_jiejie_settings,
+    normalize_jiejie_priority,
     jiejie_card_order,
-    jiejie_priority_cards,
     JIEJIE_CARD_LIST_PICS,
-    jiejie_yield_cap,
+    JIEJIE_TEMPLATES,
+    JIEJIE_TEMPLATE_PICS,
     jiejie_card_type,
+    jiejie_card_yields,
+    jiejie_item_type,
+    jiejie_item_templates,
 )
 from libs.Log_Lib import log_info, log_step, log_wait
 from libs.Step_Lib import ensure_window, itface_host, itface_guild, press_esc
@@ -97,6 +101,9 @@ JIEJIE_CLICK_TIMES = 2
 # 结束，留 0.5 秒既够第二次点中，也不至于白等。
 JIEJIE_CLICK_WAIT = 0.5
 
+# 六张精确星级卡面：扫描与复核共用同一份模型
+JIEJIE_MODELS = tuple((name, JIEJIE_TEMPLATE_PICS[name]) for name in JIEJIE_TEMPLATES)
+
 
 def Jiejieyangcheng(current_state, Hwnd, Account=None):
     """
@@ -112,9 +119,10 @@ def Jiejieyangcheng(current_state, Hwnd, Account=None):
     for warning in settings["warnings"]:
         log_info(f"结界养成配置 {warning}")
     card_order = jiejie_card_order(settings["card"])
-    priority_cards = jiejie_priority_cards(settings["priority"])
+    priority_items = normalize_jiejie_priority(settings["priority"])
     log_info("结界卡放置顺序 " + "→".join(card_order))
-    log_info("寄养 " + "→".join(name for name, _ in priority_cards))
+    for start in range(0, len(priority_items), 3):
+        log_info("寄养 " + "→".join(priority_items[start:start + 3]))
 
     log_step("从{First_state}开始".format(First_state=current_state))
     for step in range(30):
@@ -156,7 +164,7 @@ def Jiejieyangcheng(current_state, Hwnd, Account=None):
                 # 领取结界卡奖励（没看到奖励时会顺手点运行中，第 7 步仍会复核）
                 Jiejiekajiangli(Hwnd)
 
-                yucheng_result = Yucheng("结界界面", Hwnd, priority_cards)
+                yucheng_result = Yucheng("结界界面", Hwnd, priority_items)
                 if yucheng_result.outcome is Outcome.FAILED:
                     log_step("育成超时 跳转异常退出界面")
                     current_state = "异常退出"
@@ -167,7 +175,7 @@ def Jiejieyangcheng(current_state, Hwnd, Account=None):
 
                 # 经验酒壶 领取后育成
                 if Jinyanjiuhu(Hwnd).outcome is Outcome.DONE:
-                    yucheng_result = Yucheng("结界界面", Hwnd, priority_cards)
+                    yucheng_result = Yucheng("结界界面", Hwnd, priority_items)
                     if yucheng_result.outcome is Outcome.FAILED:
                         log_step("育成超时 跳转异常退出界面")
                         current_state = "异常退出"
@@ -646,16 +654,15 @@ def pick_ncard_fallback(hwnd):
     return scan_ncard_list(hwnd)
 
 
-def Yucheng(current_state, Hwnd, priority_cards=None) -> Result:
+def Yucheng(current_state, Hwnd, priority_items=None) -> Result:
     """
     结界育成
     :param current_state:   起始界面状态
     :param Hwnd:            窗口句柄
-    :param priority_cards:  寄养优先级，``((卡名, 模板路径), ...)``，
-                            来自配置「寄养优先级」；None 表示用默认顺序
+    :param priority_items:  寄养 12 项完整顺序；None 表示用默认顺序
     """
-    if priority_cards is None:
-        priority_cards = jiejie_priority_cards(None)
+    if priority_items is None:
+        priority_items = normalize_jiejie_priority(None)
     wait_and_dismiss(1)
     # 进入结界育成
     log_step("从{First_state}开始育成任务".format(First_state=current_state))
@@ -743,9 +750,9 @@ def Yucheng(current_state, Hwnd, priority_cards=None) -> Result:
             case "寄养任务":
                 Find = find_and_click_window(Hwnd, "./pic/guild/寄养入口.png", 0.05, "检测到寄养空位", "已经有寄养")
                 if Find:
-                    # 四档优先级在 Jiyang 内部一趟扫完再统一裁决，
+                    # 12 项寄养顺序在 Jiyang 内部一趟扫完再统一裁决，
                     # 所以这里只调一次，不再按优先级逐个重扫全表。
-                    jiyang_result = Jiyang("寄养列表", Hwnd, priority_cards, Ncard_Mode)
+                    jiyang_result = Jiyang("寄养列表", Hwnd, priority_items, Ncard_Mode)
 
                     if jiyang_result.outcome is Outcome.DONE:
                         log_step("结束育成")
@@ -775,81 +782,45 @@ def Yucheng(current_state, Hwnd, priority_cards=None) -> Result:
     return Result(Outcome.FAILED, "状态机轮次耗尽")
 
 
-def Jiyang_at_cap(Best, card_name):
-    """本档是否已经读到该档的上限（读到就不必再点这一档剩下的行）
+def Jiyang_template_rank(card_name, priority_items):
+    """该模板在当前顺序里可能取得的最靠前名次（0 起）；未知模板返回 None"""
+    card_type = jiejie_card_type(card_name)
+    if not card_type:
+        return None
+    allowed = {f"{card_type}{value}" for value in jiejie_card_yields(card_name)}
+    ranks = [index for index, item in enumerate(priority_items) if item in allowed]
+    return min(ranks) if ranks else None
 
-    上限按**档位**取，不是按类型：六星斗鱼能到 151，五星斗鱼最高只到 134。
-    按类型记的话，五星斗鱼读到 134 也够不到斗鱼的 151，这一档的剩余行
-    会被白点一遍。
+
+def Jiyang_pruned(Best, card_name, priority_items):
+    """已有候选是否已不劣于该模板的最好可能名次
+
+    只要 Best 里存在名次 <= 该模板最好可能名次的候选，这张模板剩下的行
+    就不必再点——它不可能赢过已有候选。类型无关：顺序本身就是唯一裁判。
     """
-    Cap = jiejie_yield_cap(card_name)
-    Found = Best.get(card_name)
-    if Cap is None or Found is None or Found["value"] is None:
+    best_rank = Jiyang_template_rank(card_name, priority_items)
+    if best_rank is None or not Best:
         return False
-    return Found["value"] >= Cap
-
-
-def Jiyang_outranked(Best, card_name, priority_cards):
-    """本档是否已被同类型的更高档压住（压住了就不必再点本档的行）
-
-    判据是「更高档的数值 >= 本档上限」，不是「更高档有没有数字」：
-    六星斗鱼最低 118，而五星斗鱼最高能到 134，所以 118 压不住五星，
-    要 134 才压得住。太鼓那边六星最低 67 = 五星上限 67，相接也算压住
-    （同值按优先级取靠前的六星），于是「有六星太鼓就不点五星太鼓」
-    天然成立。
-
-    跨类型不适用：勾玉与体力单位不同，六星太鼓有货并不影响六星斗鱼。
-
-    :param Best:          已读到的档位 -> 最优记录
-    :param card_name:     当前档位名（六星太鼓 / 五星太鼓 / ...）
-    :param priority_cards: 全部档位，用来判断谁排在谁前面
-    :return:              True 表示本档已被更高档压住
-    """
-    Type = jiejie_card_type(card_name)
-    Cap = jiejie_yield_cap(card_name)
-    if not Type or Cap is None:
-        return False
-    for Other, _Other_pic in priority_cards:
-        if Other == card_name:
-            break  # 只往前看：排在后面的档位压不住本档
-        if jiejie_card_type(Other) != Type:
-            continue  # 跨类型不比
-        Found = Best.get(Other)
-        if Found is not None and Found["value"] is not None and Found["value"] >= Cap:
+    for item in Best:
+        try:
+            rank = priority_items.index(item)
+        except ValueError:
+            continue
+        if rank <= best_rank:
             return True
     return False
-
-
-def Jiyang_top_capped(Best, priority_cards):
-    """首选档位是否已经读到封顶值（读到了就整表收工，不必再往下翻）
-
-    首选档位排在所有档位最前面，所以它一旦拿到本类型的封顶值，
-    后面无论扫出什么都不可能比它更优先——「六星太鼓 76」已经是
-    六星太鼓的最高收益，比它更靠后的档位按优先级也赢不了。
-    这时继续往下翻纯属浪费。
-
-    注意只对**首选档位**成立。第二、三、四位读到封顶不能收工：
-    首选档位可能还在后面的屏里没出现。
-
-    :return: True 表示可以收工
-    """
-    if not priority_cards:
-        return False
-    First, _First_pic = priority_cards[0]
-    return Jiyang_at_cap(Best, First)
 
 
 def Jiyang_type_best(Best, card_name):
     """同类型里已经读到的最好成绩，一个都没有则返回 None
 
-    为什么不看全部档位：勾玉与体力单位不同，跨类型比大小没有意义。
-    同类型内星级是单调的，所以「同类型目前最高」才是这张卡能不能
-    胜出的真正参照。
+    Best 的键现在是收益项 ID（如 ``斗鱼134``），这里只用于日志展示；
+    真正的裁决看 ``priority_items`` 的显式顺序。
     """
-    Type = jiejie_card_type(card_name)
+    card_type = jiejie_card_type(card_name)
     Top = None
-    for Other, Found in Best.items():
-        if Type and jiejie_card_type(Other) != Type:
+    for item, Found in Best.items():
+        if card_type and jiejie_item_type(item) != card_type:
             continue
         if Found["value"] is None:
             continue
@@ -858,20 +829,19 @@ def Jiyang_type_best(Best, card_name):
     return Top
 
 
-def Jiyang_pick(Best, Fallback, priority_cards):
-    """按优先级裁决：取第一个有结果的档位
+def Jiyang_pick(Best, Fallback, priority_items):
+    """按 12 项显式顺序取第一个可用候选
 
-    勾玉与体力单位不同，不互比大小，所以「六星太鼓 67」胜过
-    「六星斗鱼 151」——因为前者排在前面。
-
-    :return: (选中记录 或 None, 是否走了兜底)
+    先按顺序找有数字的 Best；都没有数字时，再把每个模板命中映射到它在当前
+    顺序里最靠前的允许收益项，取第一个命中的模板。
     """
-    for card_name, _card_pic in priority_cards:
-        if card_name in Best:
-            return Best[card_name], False
-    for card_name, _card_pic in priority_cards:
-        if card_name in Fallback:
-            return Fallback[card_name], True
+    for item in priority_items:
+        if item in Best:
+            return Best[item], False
+    for item in priority_items:
+        for card_name in jiejie_item_templates(item):
+            if card_name in Fallback:
+                return Fallback[card_name], True
     return None, False
 
 
@@ -906,10 +876,10 @@ def Jiyang_after_scroll(Hwnd):
     return screenshot_window(Hwnd)
 
 
-def Jiyang_row_type(Img, row, priority_cards):
+def Jiyang_row_type(Img, row):
     """在原来那一行原地重新判一次卡面类型
 
-    只裁这一行附近（外扩 `JIEJIE_RECHECK_MARGIN` 像素），四张模板一起送进
+    只裁这一行附近（外扩 `JIEJIE_RECHECK_MARGIN` 像素），六张模板一起送进
     `match_models_rows` 做行内裁决，与扫描时用的是同一把尺子。
     裁得窄有两个好处：一是快，二是不会把右侧详情面板里那张放大卡面
     也当成列表里的一行。
@@ -925,7 +895,7 @@ def Jiyang_row_type(Img, row, priority_cards):
     if X1 - X0 < 8 or Y1 - Y0 < 8:
         return None
 
-    Models = [(card_name, card_pic) for card_name, card_pic in priority_cards]
+    Models = list(JIEJIE_MODELS)
     # 传 (X0, Y0)：这一帧是裁过的，调试截图要靠这个偏移知道它在整屏的哪里
     Found = match_models_rows(Img[Y0:Y1, X0:X1], Models, 0.05, max_matches=8, origin_offset=(X0, Y0))
     if not Found:
@@ -964,22 +934,27 @@ def Jiyang_click_row(Hwnd, row):
         click(Hwnd, row, JIEJIE_CLICK_WAIT)
 
 
-def Jiyang_scan_list(Hwnd, priority_cards):
-    """一趟扫完全表：每屏同时试四张模板，点开读数，按档位记录最优
+def Jiyang_scan_list(Hwnd, priority_items, retry_budget=None):
+    """一趟扫完全表：每屏同时试六张模板，点开读数，按 12 项显式顺序择优
 
-    为什么是一趟而不是四趟：四张模板可以吃同一帧截图，
-    扫四趟等于把同样的滚动与截图做四遍，白白多出三倍时间，
-    而且每多一趟就多一次「扫描期间列表被改动」的机会。
-
-    :return: {"name", "value", "scrolls", "row", "pic"} 或 None
+    :param retry_budget: 可选 ``{"refresh": bool}``，与调用方共享一次刷新重扫预算；
+                         直接调用时不传，则本次调用自带一次预算。
+    :return: {"name", "value", "scrolls", "row", "pic", "back"} 或 None
              scrolls 是从列表顶部向下滚了几次，row 是该行的匹配框
     """
-    Best = {}  # 档位 -> 最优（数字读得出）
-    Fallback = {}  # 档位 -> 第一个命中（数字全都读不出时的兜底）
+    priority_items = normalize_jiejie_priority(priority_items)
+    if retry_budget is None:
+        retry_budget = {"refresh": True}
+
+    Best = {}       # 收益项 ID -> 最优候选（数字读得出且在该模板允许范围内）
+    Fallback = {}   # 模板名 -> 第一个命中（数字读不出时的兜底）
+    Out_of_table = {}  # 类型 -> 读到的表外最高值
     Scrolls = 0
     # 滚完之后的那一帧由 Jiyang_after_scroll 交回来，下一屏直接用它，
     # 省掉一次重复截图。
     Img = None
+    Models = list(JIEJIE_MODELS)
+    Pic_of = {card_name: card_pic for card_name, card_pic in Models}
 
     # 100 次是兜底，不是「预计要扫 100 屏」：万一到底判定失效，
     # 也不会变成死循环。与改动前的轮次上限一致。
@@ -989,22 +964,13 @@ def Jiyang_scan_list(Hwnd, priority_cards):
 
         Clicked_here = False
         Redone = 0
+        Stop = False
         # 复核发现这一屏的卡面在点开时还在变，就把这一屏重新识别一遍。
         # 正常情况下这里只会跑一轮。
         while True:
-            # 本屏四档一起找：同一帧上把四张模板一起送进 match_models_rows，
-            # 由它按行聚类、在行内比分数裁决类型。
-            #
-            # 为什么不能逐张模板各找各的：四张结界卡共用同一个金色托盘与同一排橙色星点，
-            # 一张斗鱼卡在太鼓模板上换个滑窗位置也可能过阈值。逐模板独立搜索时，
-            # 同一行会被两张模板各报一次 → 点两次、记两次账，
-            # 斗鱼的 101 记到「五星太鼓」名下，101 又大于太鼓封顶 76，误触发「已达封顶」。
-            #
-            # 四张模板必须一起参与裁决（哪怕本档已封顶或被压制）：
-            # 少送一张，行内的竞争就不公平，剩下的模板可能把这张卡认成别的类型。
-            # 该不该点这一行，由下面的 at_cap / outranked 判断，与类型识别分开。
-            Models = [(card_name, card_pic) for card_name, card_pic in priority_cards]
-            Pic_of = {card_name: card_pic for card_name, card_pic in Models}
+            # 六张模板一起送进 match_models_rows，由它按行聚类、行内比分数裁决。
+            # 必须一起参与裁决：少送一张，行内竞争就不公平，剩下的模板可能
+            # 把这张卡认成别的类型。
             Rows = []
             for card_name, row, _score in match_models_rows(Img, Models, 0.05, max_matches=8):
                 Rows.append((row[0][1], card_name, Pic_of[card_name], row))
@@ -1014,9 +980,8 @@ def Jiyang_scan_list(Hwnd, priority_cards):
 
             Redo = False
             for _y, card_name, card_pic, row in Rows:
-                # 本档已封顶、或已被同类型更高档压住：这一档剩下的行不必再点。
-                # Rows 是本屏一次性收集的，收集时还没发生，所以要在点击前再判一次。
-                if Jiyang_at_cap(Best, card_name) or Jiyang_outranked(Best, card_name, priority_cards):
+                # 已有候选的名次不劣于该模板的最好可能名次：剩下的行不必再点。
+                if Jiyang_pruned(Best, card_name, priority_items):
                     continue
 
                 # 连点两次：重绘那一瞬的点击会被吞掉，而且落空不报错
@@ -1025,10 +990,7 @@ def Jiyang_scan_list(Hwnd, priority_cards):
                 Clicked_here = True
 
                 # 点开之后、读右侧数字之前，在原地再认一次这一行是什么卡。
-                # 滚轮翻页会让游戏重绘整列列表，同一行的结界卡可能被刷新成
-                # 另一种（太鼓 ↔ 斗鱼）；扫描用的那一帧若是重绘中间态，
-                # 类型就记错了。这里用点开之后的实时画面复核，比干等重绘更快。
-                Now = Jiyang_row_type(screenshot_window(Hwnd), row, priority_cards)
+                Now = Jiyang_row_type(screenshot_window(Hwnd), row)
                 if Now != card_name:
                     if Redone < JIEJIE_RECHECK_TRIES:
                         log_info("第{n}屏 {old}→{new} 重新识别".format(n=screen + 1, old=card_name, new=Now or "认不出"))
@@ -1042,57 +1004,58 @@ def Jiyang_scan_list(Hwnd, priority_cards):
                     card_name = Now
                     card_pic = Pic_of.get(Now, card_pic)
 
-                # 兜底记录放在复核之后：万一这张卡的数字读不出，
-                # 至少还知道「这一档在这个位置有一张」，可以回滚过来点它。
-                Fallback.setdefault(
-                    card_name,
-                    {"name": card_name, "value": None, "scrolls": Scrolls, "row": row, "pic": card_pic},
-                )
-
                 Value = Jiyang_read_panel(Hwnd)
                 if Value is None:
+                    # 只有「读不出」才进入兜底；表外数字是明确读到了但不属于这张模板。
+                    Fallback.setdefault(
+                        card_name,
+                        {"name": card_name, "value": None, "scrolls": Scrolls, "row": row, "pic": card_pic},
+                    )
                     log_info("第 {n} 屏 {name} 收益读不出，跳过".format(n=screen + 1, name=card_name))
                     continue
 
-                # 收益相同时记住后发现的这一张：扫完要往回翻到目标行，
-                # 后发现的离列表底部更近，回滚的步数更少。
-                # 用 >= 而不是 >，就是为了让后来者顶掉同分的前者。
-                if card_name not in Best or Value >= Best[card_name]["value"]:
-                    Best[card_name] = {
-                        "name": card_name,
-                        "value": Value,
-                        "scrolls": Scrolls,
-                        "row": row,
-                        "pic": card_pic,
-                    }
+                card_type = jiejie_card_type(card_name)
+                if Value not in jiejie_card_yields(card_name):
+                    if card_type:
+                        Out_of_table[card_type] = max(Out_of_table.get(card_type, -1), Value)
+                    log_info("第 {n} 屏 {name} 收益 {v} 不在允许范围，按未识别处理".format(
+                        n=screen + 1, name=card_name, v=Value))
+                    continue
+
+                item = f"{card_type}{Value}"
+                # 同一收益项来自多张模板时保留后发现的候选：离列表底部更近，
+                # 回滚步数更少。不同收益项各记各的，最终按顺序裁决。
+                Best[item] = {
+                    "name": card_name,
+                    "value": Value,
+                    "scrolls": Scrolls,
+                    "row": row,
+                    "pic": card_pic,
+                }
 
                 # 报一下同类型目前最高，方便对着日志判断这张卡有没有希望胜出。
-                # 只跟同类型比：勾玉与体力单位不同，混在一起看没有意义。
                 Top = Jiyang_type_best(Best, card_name)
                 if Top is None:
                     log_info("第 {n} 屏 {name} 收益 {v}".format(n=screen + 1, name=card_name, v=Value))
                 else:
-                    log_info("第{n}屏 {name} 收益 {v} 最高{top}".format(n=screen + 1, name=card_name, v=Value, top=Top["value"]))
+                    log_info("第{n}屏 {name} 收益 {v} 最高{top}".format(
+                        n=screen + 1, name=card_name, v=Value, top=Top["value"]))
 
-                if Jiyang_at_cap(Best, card_name):
-                    # 首选档位封顶会紧接着报一次「收工」，这里就不重复报了
-                    if not Jiyang_top_capped(Best, priority_cards):
-                        log_info("{name} 已达封顶 {v}，本档剩余行跳过".format(name=card_name, v=Value))
+                if priority_items[0] in Best:
+                    log_info("{item} 已拿到顺序第 1 项，收工".format(item=priority_items[0]))
+                    Stop = True
+                    break
 
+            if Stop:
+                break
             if not Redo:
                 break
             # 这一屏还在刷，重新截一张再认一遍。重识别期间点过的行会重新匹配，
-            # 但 Best / Fallback 里已经记下的结果不受影响（同分取后发现的）。
+            # 但 Best / Fallback 里已经记下的结果不受影响。
             Redone += 1
             Img = screenshot_window(Hwnd)
 
-        # 首选档位已经拿到封顶值，整表收工：它排在所有档位最前面，
-        # 后面扫出什么都不可能比它更优先，继续往下翻纯属浪费。
-        # 放在处理完本屏候选之后，这样同一屏里排在它后面的行不会被漏掉
-        # （虽然那些行按优先级也赢不了，但少一次误判的余地）。
-        if Jiyang_top_capped(Best, priority_cards):
-            First = priority_cards[0][0]
-            log_info("{name} 已封顶 {v}，首选档位拿满，收工".format(name=First, v=Best[First]["value"]))
+        if Stop:
             break
 
         # 到底判定：寄养列表末尾.png 命中的是「有头像但没有结界卡图」的空白格子，
@@ -1105,26 +1068,36 @@ def Jiyang_scan_list(Hwnd, priority_cards):
 
         # 滚动前要保证鼠标落在列表上：pyautogui.scroll 是发给鼠标位置的，
         # 鼠标若停在页签或详情面板上，滚轮不会作用到列表，画面不动会被误当成「到底」。
-        #
-        # 本屏点过卡的话，鼠标刚刚就落在列表里的某一行上，直接滚就行，
-        # 不必再找一次列表位置。只有整屏一张卡都没点（鼠标还停在上一屏
-        # 的某处，或者停在点过的卡上但那一行已经滚出视窗）时，才把鼠标
-        # 放回列表上。这既省掉一次匹配，也避免了「找不到列表就滚不动」。
         if not Clicked_here:
             List_hit = match_models_in_image(Img, [("列表", "./pic/guild/寄养列表.png")], 0.05)
             if List_hit:
                 move_to_range(Hwnd, List_hit[0][1])
 
         scroll_wheel(Hwnd, -JIEJIE_SCROLL_STEP)
-        # 滚完只等一下滚轮生效，不等列表重绘：重绘慢时干等太拖时间。
-        # 重绘途中若把某一行换了卡面，点开之后的原地复核会把它纠回来。
-        # 交回来的那一帧就是下一屏要用的画面，不必再截一次。
+        # 滚完只等一下滚轮生效，不等列表重绘：重绘途中若把某一行换了卡面，
+        # 点开之后的原地复核会把它纠回来。交回来的那一帧就是下一屏要用的画面。
         Img = Jiyang_after_scroll(Hwnd)
         Scrolls += 1
 
-    # 档间按优先级取第一个有结果的档位：勾玉与体力单位不同，不互比大小，
-    # 所以「六星太鼓 67」胜过「六星斗鱼 151」——因为前者排在前面。
-    Selected, Fell_back = Jiyang_pick(Best, Fallback, priority_cards)
+    # 表外值处理：只有同类型表外最高值高于该类型当前表内候选（或该类型还
+    # 没有表内候选）才值得刷新重扫。与回滚失败共用 retry_budget 的一次预算。
+    Trigger = False
+    for card_type, max_out in Out_of_table.items():
+        in_values = [
+            rec["value"] for item, rec in Best.items()
+            if jiejie_item_type(item) == card_type and rec.get("value") is not None
+        ]
+        if not in_values or max_out > max(in_values):
+            Trigger = True
+            break
+    if Trigger and retry_budget.get("refresh", False):
+        retry_budget["refresh"] = False
+        log_info("出现高于同类型表内候选的表外收益，刷新列表后重扫一次")
+        if Jiyang_refresh(Hwnd):
+            return Jiyang_scan_list(Hwnd, priority_items, retry_budget)
+        log_info("刷新列表失败，继续按已有表内候选选择")
+
+    Selected, Fell_back = Jiyang_pick(Best, Fallback, priority_items)
     if Selected is None:
         return None
 
@@ -1138,21 +1111,18 @@ def Jiyang_scan_list(Hwnd, priority_cards):
         log_info("{name} 一个数字都没读出 回退成第一个命中".format(name=Selected["name"]))
 
     # 扫完停在底部，回滚要向上滚「总次数 - 目标那一屏的次数」次。
-    # 这里算好存进去，免得 Jiyang_goto 还要知道扫描总共滚了多少。
     Selected["back"] = max(0, Scrolls - Selected["scrolls"])
     return Selected
 
 
-def Jiyang_goto(Hwnd, Target, priority_cards=None):
+def Jiyang_goto(Hwnd, Target):
     """从列表底部向上滚回目标那一屏，复核类型与数字后再确认
 
     扫描时从顶部一路向下滚，滚到目标那一屏时记下了当时滚了几次（scrolls）。
     扫完停在底部，所以要向上滚「总次数 - 目标次数」次才能回到目标屏。
     落点不靠绝对坐标，靠模板重新定位。
 
-    :param priority_cards: 四档模板。复核类型时四张一起参与裁决，
-                           少送几张的话，别的卡可能在目标模板上蒙混过关。
-                           传 None 时退化成只用目标自己那张（仅供测试用）。
+    类型复核固定使用全部六张模板一起参与裁决，避免别的卡在目标模板上蒙混过关。
     :return: True 表示已经点中目标行；False 表示回滚后对不上
     """
     Steps = Target.get("back", 0)
@@ -1186,8 +1156,7 @@ def Jiyang_goto(Hwnd, Target, priority_cards=None):
         # 重绘没做完时，定位到的这一行可能已经不是目标卡了。
         # 点开之后先认一次类型，类型对不上就不必再读数字，
         # 继续试下一个候选行（不直接放弃：候选可能不止一行）。
-        Models = list(priority_cards) if priority_cards else [(Target["name"], Target["pic"])]
-        Now = Jiyang_row_type(screenshot_window(Hwnd), row, Models)
+        Now = Jiyang_row_type(screenshot_window(Hwnd), row)
         if Now != Target["name"]:
             continue
         Value = Jiyang_read_panel(Hwnd)
@@ -1222,7 +1191,7 @@ def Jiyang_refresh(Hwnd):
     return True
 
 
-def Jiyang(current_state, Hwnd, priority_cards, Ncard_Mode=False) -> Result:
+def Jiyang(current_state, Hwnd, priority_items, Ncard_Mode=False) -> Result:
     log_step("从{First_state}开始寄养任务".format(First_state=current_state))
     if Ncard_Mode:
         log_info("N卡保护已开启 跳过奉为达摩直接找N卡")
@@ -1258,26 +1227,32 @@ def Jiyang(current_state, Hwnd, priority_cards, Ncard_Mode=False) -> Result:
                 # 所以不需要再点「跨区」→「好友」刷新一次：那一步只是为了
                 # 让列表回到顶部，而这里没有「回到顶部」的需求。
                 # 少点两次，也就少一次「刷新导致列表内容变化、扫描位置对不上」的机会。
-                Selected = Jiyang_scan_list(Hwnd, priority_cards)
+                # 表外值重扫与回滚复核失败重扫共用这一次刷新预算，最多刷新一次。
+                Retry = {"refresh": True}
+                Selected = Jiyang_scan_list(Hwnd, priority_items, Retry)
                 if Selected is None:
-                    log_info("四个优先级都没有可用结界卡")
-                    return Result(Outcome.FAILED, "四个优先级都没有可用结界卡")
+                    log_info("当前寄养顺序没有可用结界卡")
+                    return Result(Outcome.FAILED, "当前寄养顺序没有可用结界卡")
 
                 # 回滚到选中那一行并进入。回滚后必须复核类型与数字，
                 # 因为扫描期间列表可能被好友改动（撤掉结界卡 / 新加入）。
-                if not Jiyang_goto(Hwnd, Selected, priority_cards):
+                if not Jiyang_goto(Hwnd, Selected):
+                    if not Retry["refresh"]:
+                        log_info("回滚复核失败，刷新重试已用完，放弃本次寄养")
+                        return Result(Outcome.FAILED, "回滚复核失败，刷新重试已用完，放弃本次寄养")
                     # 复核失败说明列表在扫描期间被改动过，而扫描已经停在底部。
                     # 直接重扫等于从半中间开始，所以先点「跨区」→「好友」：
                     # 既刷新内容，也把列表带回顶部，重扫才有意义。
+                    Retry["refresh"] = False
                     log_info("回滚复核失败，刷新列表后重扫一次")
                     if not Jiyang_refresh(Hwnd):
                         log_info("刷新列表失败，放弃本次寄养")
                         return Result(Outcome.FAILED, "刷新列表失败，放弃本次寄养")
-                    Selected = Jiyang_scan_list(Hwnd, priority_cards)
+                    Selected = Jiyang_scan_list(Hwnd, priority_items, Retry)
                     if Selected is None:
                         log_info("重扫后仍没有可用结界卡")
                         return Result(Outcome.FAILED, "重扫后仍没有可用结界卡")
-                    if not Jiyang_goto(Hwnd, Selected, priority_cards):
+                    if not Jiyang_goto(Hwnd, Selected):
                         log_info("重扫后仍无法定位，放弃本次寄养")
                         return Result(Outcome.FAILED, "重扫后仍无法定位，放弃本次寄养")
 
