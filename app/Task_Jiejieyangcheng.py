@@ -1297,7 +1297,8 @@ def Jiyang(current_state, Hwnd, priority_cards, Ncard_Mode=False):
                     wait_and_dismiss(0.5)
                     press_esc(Hwnd)
                     wait_and_dismiss(2)
-                    return Jiyang("结界界面", Hwnd, priority_cards, Ncard_Mode)
+                    current_state = "结界界面"
+                    continue
                 else:
                     log_info("有寄养位", score=Matchs)
                     Range, Info = None, None
@@ -1349,7 +1350,8 @@ def Jiyang(current_state, Hwnd, priority_cards, Ncard_Mode=False):
                     wait_and_dismiss(2)
                     press_esc(Hwnd)
                     wait_and_dismiss(2)
-                    return Jiyang("结界界面", Hwnd, priority_cards, Ncard_Mode)
+                    current_state = "结界界面"
+                    continue
 
     log_step("状态机轮次耗尽")
     return 0

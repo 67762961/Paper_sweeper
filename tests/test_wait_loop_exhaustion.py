@@ -949,11 +949,11 @@ def test_yucheng_entry_click_not_confirmed_returns_failed(monkeypatch):
     assert all_checks == 10
 
 
-def test_jiyang_last_fuwei_hit_returns_to_recursive_flow(monkeypatch):
+def test_jiyang_last_fuwei_hit_continues_same_loop(monkeypatch):
     fuwei_checks = 0
 
     def find_click(hwnd, path, *args, **kwargs):
-        return True
+        return not path.endswith("寄养入口.png")
 
     def find_match(hwnd, path, *args, **kwargs):
         if path.endswith(("翻页锚点.png", "有寄养位.png")):
@@ -970,9 +970,11 @@ def test_jiyang_last_fuwei_hit_returns_to_recursive_flow(monkeypatch):
     _patch_jiejieyangcheng_main(monkeypatch, find_click, find_match)
     monkeypatch.setattr(Task_Jiejieyangcheng, "pick_damo_candidate", pick)
     real_jiyang = Task_Jiejieyangcheng.Jiyang
-    monkeypatch.setattr(Task_Jiejieyangcheng, "Jiyang", lambda *args: "继续递归")
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "Jiyang", lambda *args: pytest.fail("不应递归调用 Jiyang")
+    )
 
-    assert real_jiyang("寄养结界", "hwnd", ()) == "继续递归"
+    assert real_jiyang("寄养结界", "hwnd", ()) == 1
     assert fuwei_checks == 10
 
 
@@ -1287,7 +1289,7 @@ def test_jiyang_ncard_fallback_clicks_ncard_box_after_ten_damo_misses(monkeypatc
     fallback_calls = 0
 
     def find_click(hwnd, path, *args, **kwargs):
-        return True
+        return not path.endswith("寄养入口.png")
 
     def find_match(hwnd, path, *args, **kwargs):
         if path.endswith(("翻页锚点.png", "有寄养位.png")):
@@ -1311,9 +1313,11 @@ def test_jiyang_ncard_fallback_clicks_ncard_box_after_ten_damo_misses(monkeypatc
         Task_Jiejieyangcheng, "click", lambda hwnd, loc, wait: clicks.append(loc) or 1
     )
     real_jiyang = Task_Jiejieyangcheng.Jiyang
-    monkeypatch.setattr(Task_Jiejieyangcheng, "Jiyang", lambda *args: "继续递归")
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "Jiyang", lambda *args: pytest.fail("不应递归调用 Jiyang")
+    )
 
-    assert real_jiyang("寄养结界", "hwnd", ()) == "继续递归"
+    assert real_jiyang("寄养结界", "hwnd", ()) == 1
     assert damo_calls == 10
     assert fallback_calls == 1
     assert clicks == [ncard_box]
@@ -1346,7 +1350,7 @@ def test_jiyang_has_shelter_slot_icon_checked_without_click(monkeypatch):
 
     def find_click(hwnd, path, *args, **kwargs):
         find_click_paths.append(path)
-        return False
+        return path.endswith("式神育成.png")
 
     def find_match(hwnd, path, *args, **kwargs):
         if path.endswith("有寄养位.png"):
@@ -1362,34 +1366,109 @@ def test_jiyang_has_shelter_slot_icon_checked_without_click(monkeypatch):
         Task_Jiejieyangcheng, "click", lambda hwnd, loc, wait: clicks.append((loc, wait)) or 1
     )
     real_jiyang = Task_Jiejieyangcheng.Jiyang
-    monkeypatch.setattr(Task_Jiejieyangcheng, "Jiyang", lambda *args: "继续递归")
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "Jiyang", lambda *args: pytest.fail("不应递归调用 Jiyang")
+    )
 
-    assert real_jiyang("寄养结界", "hwnd", ()) == "继续递归"
+    assert real_jiyang("寄养结界", "hwnd", ()) == 1
     assert "./pic/guild/有寄养位.png" not in find_click_paths
     assert clicks == [([[0, 0], [1, 1]], 1)]
 
 
-def test_jiyang_missing_shelter_slot_icon_recurses_with_flag(monkeypatch):
-    """有寄养位没检测到 → 按结界已被占用退出，不点击任何图标，递归透传 Ncard_Mode。"""
+def test_jiyang_missing_shelter_slot_icon_continues_loop_with_ncard_flag(monkeypatch):
+    """有寄养位没检测到 → 回结界界面继续同一循环，Ncard_Mode 不会丢。"""
     find_click_paths = []
-    jiyang_calls = []
+    shelter_checks = 0
+    scan_list_calls = 0
+    scan_ncard_calls = 0
+    damo_calls = 0
 
     def find_click(hwnd, path, *args, **kwargs):
         find_click_paths.append(path)
         return True
 
     def find_match(hwnd, path, *args, **kwargs):
+        nonlocal shelter_checks
+        if path.endswith("有寄养位.png"):
+            shelter_checks += 1
+            if shelter_checks == 1:
+                return (None, 0.1)
+            return ([0, 0, 1, 1], 0.99)
         return (None, 0.1)
 
+    def scan_list(hwnd, priority_cards):
+        nonlocal scan_list_calls
+        scan_list_calls += 1
+        return {"name": "六星太鼓", "value": "67"}
+
+    def scan_ncard(hwnd):
+        nonlocal scan_ncard_calls
+        scan_ncard_calls += 1
+        return (None, None)
+
+    def pick_damo(hwnd):
+        nonlocal damo_calls
+        damo_calls += 1
+        return (None, None)
+
     _patch_jiejieyangcheng_main(monkeypatch, find_click, find_match)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Jiyang_scan_list", scan_list)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Jiyang_goto", lambda *args: True)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "scan_ncard_list", scan_ncard)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "pick_damo_candidate", pick_damo)
     real_jiyang = Task_Jiejieyangcheng.Jiyang
     monkeypatch.setattr(
-        Task_Jiejieyangcheng, "Jiyang", lambda *args: jiyang_calls.append(args) or "回到结界界面"
+        Task_Jiejieyangcheng, "Jiyang", lambda *args: pytest.fail("不应递归调用 Jiyang")
     )
 
-    assert real_jiyang("寄养结界", "hwnd", (), True) == "回到结界界面"
-    assert find_click_paths == []
-    assert jiyang_calls == [("结界界面", "hwnd", (), True)]
+    assert real_jiyang("寄养结界", "hwnd", (), True) == 0
+    assert find_click_paths == [
+        "./pic/guild/式神育成.png",
+        "./pic/guild/寄养入口.png",
+        "./pic/guild/进入结界.png",
+        "./pic/guild/全部.png",
+        "./pic/guild/N卡.png",
+    ]
+    assert shelter_checks == 2
+    assert scan_list_calls == 1
+    assert scan_ncard_calls == 1
+    assert damo_calls == 0
+
+
+def test_jiyang_loop_uses_single_thirty_round_budget_across_state_transitions(monkeypatch):
+    """寄养中途回结界界面不重开 30 轮：整趟共享同一个循环预算。"""
+    waits = []
+    shelter_checks = 0
+    scan_list_calls = 0
+
+    def find_click(hwnd, path, *args, **kwargs):
+        return True
+
+    def find_match(hwnd, path, *args, **kwargs):
+        nonlocal shelter_checks
+        shelter_checks += 1
+        return (None, 0.1)
+
+    def scan_list(hwnd, priority_cards):
+        nonlocal scan_list_calls
+        scan_list_calls += 1
+        return {"name": "六星太鼓", "value": "67"}
+
+    _patch_jiejieyangcheng_main(monkeypatch, find_click, find_match)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Jiyang_scan_list", scan_list)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Jiyang_goto", lambda *args: True)
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "wait_and_dismiss", lambda seconds: waits.append(seconds)
+    )
+    real_jiyang = Task_Jiejieyangcheng.Jiyang
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "Jiyang", lambda *args: pytest.fail("不应递归调用 Jiyang")
+    )
+
+    assert real_jiyang("寄养结界", "hwnd", ()) == 0
+    assert waits.count(1) == 30
+    assert shelter_checks == 8
+    assert scan_list_calls == 7
 
 
 def test_yucheng_passes_ncard_flag_to_jiyang_after_damo_search_failed(monkeypatch):
@@ -1443,19 +1522,18 @@ def test_yucheng_passes_ncard_flag_to_jiyang_after_damo_search_failed(monkeypatc
     assert jiyang_calls[0][3] is True
 
 
-def test_jiyang_ncard_flag_skips_damo_and_recurses_with_flag(monkeypatch):
-    """寄养结界带 Ncard_Mode=True：不找奉为达摩，直接 全部 → N卡 → 扫 N 卡列表并透传递归。"""
+def test_jiyang_ncard_flag_skips_damo_and_keeps_flag_in_loop(monkeypatch):
+    """寄养结界带 Ncard_Mode=True：不找奉为达摩，直接 全部 → N卡 → 扫 N 卡列表；放好后继续同一循环。"""
     ncard_box = [[30, 700], [92, 738]]
     clicks = []
     click_paths = []
     damo_calls = 0
     fallback_calls = 0
     scan_calls = 0
-    jiyang_calls = []
 
     def find_click(hwnd, path, *args, **kwargs):
         click_paths.append(path)
-        return True
+        return not path.endswith("寄养入口.png")
 
     def find_match(hwnd, path, *args, **kwargs):
         if path.endswith("有寄养位.png"):
@@ -1477,10 +1555,6 @@ def test_jiyang_ncard_flag_skips_damo_and_recurses_with_flag(monkeypatch):
         scan_calls += 1
         return (ncard_box, {"stars": 2})
 
-    def fake_jiyang(*args):
-        jiyang_calls.append(args)
-        return "继续递归"
-
     _patch_jiejieyangcheng_main(monkeypatch, find_click, find_match)
     monkeypatch.setattr(Task_Jiejieyangcheng, "pick_damo_candidate", pick_damo)
     monkeypatch.setattr(Task_Jiejieyangcheng, "pick_ncard_fallback", pick_ncard)
@@ -1489,16 +1563,23 @@ def test_jiyang_ncard_flag_skips_damo_and_recurses_with_flag(monkeypatch):
         Task_Jiejieyangcheng, "click", lambda hwnd, loc, wait: clicks.append(loc) or 1
     )
     real_jiyang = Task_Jiejieyangcheng.Jiyang
-    monkeypatch.setattr(Task_Jiejieyangcheng, "Jiyang", fake_jiyang)
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "Jiyang", lambda *args: pytest.fail("不应递归调用 Jiyang")
+    )
 
-    assert real_jiyang("寄养结界", "hwnd", (), True) == "继续递归"
+    assert real_jiyang("寄养结界", "hwnd", (), True) == 1
     assert damo_calls == 0
     assert fallback_calls == 0
     assert scan_calls == 1
     assert clicks == [ncard_box]
-    # 直接 全部 → N卡，不再经素材.png / 素材按钮.png；放好后正常点确定
-    assert click_paths == ["./pic/guild/全部.png", "./pic/guild/N卡.png", "./pic/guild/确定.png"]
-    assert jiyang_calls == [("结界界面", "hwnd", (), True)]
+    # 直接 全部 → N卡，不再经素材.png / 素材按钮.png；放好后正常点确定并回到结界界面
+    assert click_paths == [
+        "./pic/guild/全部.png",
+        "./pic/guild/N卡.png",
+        "./pic/guild/确定.png",
+        "./pic/guild/式神育成.png",
+        "./pic/guild/寄养入口.png",
+    ]
 
 
 def test_jiyang_ncard_flag_filter_button_missing_logs_real_reason(monkeypatch):
@@ -1589,15 +1670,21 @@ def test_jiyang_logs_ncard_protection_only_when_flag_passed(monkeypatch):
         "log_info",
         lambda message, *args, **kwargs: logs.append(message),
     )
-    _patch_jiejieyangcheng_main(monkeypatch, lambda *args: True, lambda *args: (None, 0.1))
+    _patch_jiejieyangcheng_main(
+        monkeypatch,
+        lambda hwnd, path, *args, **kwargs: not path.endswith("寄养入口.png"),
+        lambda *args: (None, 0.1),
+    )
     real_jiyang = Task_Jiejieyangcheng.Jiyang
-    monkeypatch.setattr(Task_Jiejieyangcheng, "Jiyang", lambda *args: None)
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "Jiyang", lambda *args: pytest.fail("不应递归调用 Jiyang")
+    )
 
-    real_jiyang("寄养结界", "hwnd", (), True)
-    assert "N卡保护已开启 跳过奉为达摩直接找N卡" in logs
+    assert real_jiyang("寄养结界", "hwnd", (), True) == 1
+    assert logs.count("N卡保护已开启 跳过奉为达摩直接找N卡") == 1
 
     logs.clear()
-    real_jiyang("寄养结界", "hwnd", ())
+    assert real_jiyang("寄养结界", "hwnd", ()) == 1
     assert not any("N卡保护" in message for message in logs)
 
 
