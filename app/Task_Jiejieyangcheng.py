@@ -131,6 +131,7 @@ def Jiejieyangcheng(current_state, Hwnd, Account=None):
                 Work_Salary(Hwnd)
 
                 if find_and_click_window(Hwnd, "./pic/guild/结界.png", 0.05, "点击进入结界", "未检测到结界图标"):
+                    wait_and_dismiss(2)  # 结界界面加载稍慢，点击后额外再等 2 秒
                     for _ in range(10):
                         check_stop()
                         Find, Matchs = find_match_in_window(Hwnd, "./pic/guild/式神育成.png", 0.05, 0)
@@ -203,6 +204,8 @@ def Work_Salary(Hwnd) -> Result:
     :param Hwnd:    窗口句柄
     :return:        任一工资 FAILED → FAILED；否则有 DONE → DONE；两笔都 SKIP → SKIP
     """
+    wait_and_dismiss(2)  # 刚进寮界面时工资入口还没加载出来，先等 2 秒
+
     gold = Outcome.SKIP
     stamina = Outcome.SKIP
 

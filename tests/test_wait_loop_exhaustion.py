@@ -1568,7 +1568,7 @@ def test_jiejieyangcheng_guild_wait_exhausted_exits_through_host(monkeypatch):
     assert Task_Jiejieyangcheng.Jiejieyangcheng("寮界面", "hwnd", None) == 0
     assert click_paths == ["./pic/guild/结界.png"]
     assert match_paths == ["./pic/guild/式神育成.png"] * 10
-    assert waits == [1] * 10
+    assert waits == [2] + [1] * 10
     assert trace["calls"] == ["Work_Salary"]
     assert trace["host_calls"] == ["hwnd"]
     assert presses == []
