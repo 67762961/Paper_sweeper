@@ -290,7 +290,7 @@ python -m pytest
 python tools/check_pics.py
 ```
 
-`pytest` 只覆盖**不依赖真实游戏窗口**的纯逻辑，当前收集到 1063 个用例：
+`pytest` 只覆盖**不依赖真实游戏窗口**的纯逻辑，当前收集到 1081 个用例：
 
 > 新增/删除用例后跑 `python tools/check_test_counts.py`（`--fix` 回填）；文档数字对不上时 `pytest` 里的守卫也会直接红。
 
@@ -320,6 +320,7 @@ python tools/check_pics.py
 | `tests/test_jiejie_yield.py` | 24 | 寄养收益计算：各星级/时长组合、非法输入、边界值 |
 | `tests/test_jiejie_yield_scan.py` | 66 | 寄养列表扫描：纵向聚类成行、`match_models_rows` 的裁剪偏移、行内取最像、复核轮 |
 | `tests/test_jiejie_damo_pick.py` | 10 | 育成/寄养选奉为达摩：脸模板多候选、育/满角标与星级判定、取最左合格 |
+| `tests/test_jiejie_ncard_pick.py` | 13 | N 卡兜底：两颗亮勾玉锚点、2 星判定（槽 1/2 亮且槽 3 暗）、育/满角标跳过、取最左合格、切 N 列表 10 轮翻页 |
 | `tests/test_lib_match_multi.py` | 31 | 多目标/多命中匹配原语：`match_models_in_image` 取最像、`match_models_in_image_all` 黑块迭代、`match_models_rows` 聚行 |
 | `tests/test_shots.py` | 14 | **RunSession 自动匹配截图**：`off` 不存自动图但照常出报告、`miss` 只存未命中、`all` 每次判定一张；四个匹配原语经 `set_shot_sink` / `_report_shot` 上报、未命中记最像分数、`models_all` 保留原始帧、裁剪偏移；会话结束恢复接收器，无会话时空操作，`TaskStopped` 不被吞；GUI 按 `shot_mode` 传参 |
 | `tests/test_lib_layers.py` | 12 | **`libs/` 六层依赖方向守卫**：L0 `Log_Lib` 只依赖标准库；L1 只依赖 L0；L2 只依赖 L0/L1；L3 只依赖 L0/L1/L2；L4 只依赖 L0/L1；L5 `Run_Lib` 只依赖 L0/L1；`libs/Lib.py` 门面不存在且无人 import；`libs/__init__.py` 不做 re-export；公共 API 归属层正确；只读 `find_window` 与会启动游戏的 `ensure_window` 分层隔离 |
@@ -344,7 +345,7 @@ python tools/check_pics.py
 | `tests/test_main_logging.py` | 4 | `app.main` 两个入口经 `RunSession` 的生命周期日志：0 级新格式、跳过/中断日志、旧 `_log_stream` 已移除 |
 | `tests/test_task_lib_logging.py` | 6 | `Task_Lib` 模板日志的上下文归属与恢复 |
 | `tests/test_task_thirty_logging.py` | 7 | 寮三十/真蛇的日志上下文归属：真蛇 task 槽、账号切换、共享汇总 |
-| `tests/test_wait_loop_exhaustion.py` | 77 | 等待循环耗尽必须转异常退出、回庭院并返回失败，不能反复重进等待轮 |
+| `tests/test_wait_loop_exhaustion.py` | 82 | 等待循环耗尽必须转异常退出、回庭院并返回失败，不能反复重进等待轮 |
 | `tests/test_示例_教学用.py` | 10 | 教学示例（不计入上表的覆盖统计，但会被 `pytest` 一起跑） |
 
 > 新增任务时，先跑 `python -m pytest tests/test_task_registry.py` —— 忘记登记注册表或状态键写错会立刻失败。
@@ -563,7 +564,7 @@ python -m pytest --lf                         # 只重跑上次失败的
 - 鼠标点击、键盘输入
 - 界面渲染
 
-**不要为了凑覆盖率去测不该测的**。当前 1063 个用例覆盖的都是「改错了会静默出错」的地方，这才是测试的价值所在。
+**不要为了凑覆盖率去测不该测的**。当前 1081 个用例覆盖的都是「改错了会静默出错」的地方，这才是测试的价值所在。
 
 ---
 

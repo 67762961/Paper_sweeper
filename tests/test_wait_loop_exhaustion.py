@@ -956,7 +956,7 @@ def test_jiyang_last_fuwei_hit_returns_to_recursive_flow(monkeypatch):
         return True
 
     def find_match(hwnd, path, *args, **kwargs):
-        if path.endswith("育成列表框.png"):
+        if path.endswith("翻页锚点.png"):
             return ([0, 0, 1, 1], 0.99)
         return (None, 0.1)
 
@@ -1021,6 +1021,8 @@ def _patch_jiejieyangcheng_main(monkeypatch, find_click, find_match):
     monkeypatch.setattr(Task_Jiejieyangcheng, "click", lambda *args: None)
     monkeypatch.setattr(Task_Jiejieyangcheng, "find_and_click_window", find_click)
     monkeypatch.setattr(Task_Jiejieyangcheng, "find_match_in_window", find_match)
+    # 奉为达摩 10 轮没找到会走 N 卡兜底；这里默认兜底也找不到，个别用例自己再覆盖
+    monkeypatch.setattr(Task_Jiejieyangcheng, "pick_ncard_fallback", lambda hwnd: (None, None))
     def fake_host(hwnd):
         host_calls.append(hwnd)
         return 1
@@ -1062,7 +1064,7 @@ def test_jiyang_fuwei_wait_exhausted_goes_through_main_cleanup(monkeypatch):
         return True
 
     def find_match(hwnd, path, *args, **kwargs):
-        if path.endswith(("式神育成.png", "全部.png", "育成列表框.png")):
+        if path.endswith(("式神育成.png", "全部.png", "翻页锚点.png")):
             return ([0, 0, 1, 1], 0.99)
         return (None, 0.1)
 
@@ -1123,6 +1125,190 @@ def test_yucheng_clicks_picked_damo_box(monkeypatch):
 
     assert result.outcome is Outcome.DONE
     assert clicks == [picked_box]
+
+
+def test_yucheng_ncard_fallback_clicks_ncard_box_after_ten_damo_misses(monkeypatch):
+    """育成：奉为达摩 10 轮没合格 → 走 N 卡兜底，点的是 N 卡锚点框。"""
+    ncard_box = [[30, 700], [92, 738]]
+    clicks = []
+    state = {"placed": False}
+    damo_calls = 0
+    fallback_calls = 0
+
+    def find_click(hwnd, path, *args, **kwargs):
+        if path.endswith("满级达摩.png"):
+            return False
+        if path.endswith("放入式神.png"):
+            return not state["placed"]
+        if path.endswith("寄养入口.png"):
+            return False
+        return True
+
+    def find_match(hwnd, path, *args, **kwargs):
+        return ([0, 0, 1, 1], 0.99)
+
+    def pick_damo(hwnd):
+        nonlocal damo_calls
+        damo_calls += 1
+        return (None, None)
+
+    def pick_ncard(hwnd):
+        nonlocal fallback_calls
+        fallback_calls += 1
+        state["placed"] = True
+        return (ncard_box, {"stars": 2})
+
+    _patch_jiejieyangcheng_main(monkeypatch, find_click, find_match)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "pick_damo_candidate", pick_damo)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "pick_ncard_fallback", pick_ncard)
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "click", lambda hwnd, loc, wait: clicks.append(loc) or 1
+    )
+
+    result = Task_Jiejieyangcheng.Yucheng("育成界面", "hwnd", ())
+
+    assert result.outcome is Outcome.DONE
+    assert damo_calls == 10
+    assert fallback_calls == 1
+    assert clicks == [ncard_box]
+
+
+def test_yucheng_ncard_protection_skips_damo_and_rescans_ncard_list(monkeypatch):
+    """育成：进了 N 卡保护后又有空位 → 不再找奉为达摩，直接扫当前 N 卡列表。"""
+    ncard_box = [[30, 700], [92, 738]]
+    clicks = []
+    state = {"placed": 0}
+    damo_calls = 0
+    fallback_calls = 0
+    scan_calls = 0
+
+    def find_click(hwnd, path, *args, **kwargs):
+        if path.endswith("满级达摩.png"):
+            return False
+        if path.endswith("放入式神.png"):
+            return state["placed"] < 2
+        if path.endswith("寄养入口.png"):
+            return False
+        return True
+
+    def pick_damo(hwnd):
+        nonlocal damo_calls
+        damo_calls += 1
+        return (None, None)
+
+    def pick_ncard(hwnd):
+        nonlocal fallback_calls
+        fallback_calls += 1
+        state["placed"] += 1
+        return (ncard_box, {"stars": 2})
+
+    def scan_ncard(hwnd):
+        nonlocal scan_calls
+        scan_calls += 1
+        state["placed"] += 1
+        return (ncard_box, {"stars": 2})
+
+    _patch_jiejieyangcheng_main(
+        monkeypatch, find_click, lambda *args, **kwargs: ([0, 0, 1, 1], 0.99)
+    )
+    monkeypatch.setattr(Task_Jiejieyangcheng, "pick_damo_candidate", pick_damo)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "pick_ncard_fallback", pick_ncard)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "scan_ncard_list", scan_ncard)
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "click", lambda hwnd, loc, wait: clicks.append(loc) or 1
+    )
+
+    result = Task_Jiejieyangcheng.Yucheng("育成界面", "hwnd", ())
+
+    assert result.outcome is Outcome.DONE
+    assert damo_calls == 10  # 只在第一次空位找过达摩
+    assert fallback_calls == 1  # 只在第一次从素材切到 N 卡
+    assert scan_calls == 1  # 第二个空位直接扫 N 卡列表
+    assert clicks == [ncard_box, ncard_box]
+
+
+def test_yucheng_ncard_fallback_failure_returns_timeout(monkeypatch):
+    """育成：奉为达摩没有，N 卡兜底也没有 → FAILED「奉为达摩查找超时」。"""
+    clicks = []
+
+    def find_click(hwnd, path, *args, **kwargs):
+        return not path.endswith("满级达摩.png")
+
+    _patch_jiejieyangcheng_main(
+        monkeypatch, find_click, lambda *args, **kwargs: ([0, 0, 1, 1], 0.99)
+    )
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "pick_damo_candidate", lambda hwnd: (None, None)
+    )
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "click", lambda hwnd, loc, wait: clicks.append(loc) or 1
+    )
+
+    result = Task_Jiejieyangcheng.Yucheng("育成界面", "hwnd", ())
+
+    assert result.outcome is Outcome.FAILED
+    assert result.detail == "奉为达摩查找超时"
+    assert clicks == []
+
+
+def test_jiyang_ncard_fallback_clicks_ncard_box_after_ten_damo_misses(monkeypatch):
+    """寄养结界：奉为达摩 10 轮没合格 → 走 N 卡兜底，点的是 N 卡锚点框。"""
+    ncard_box = [[30, 700], [92, 738]]
+    clicks = []
+    damo_calls = 0
+    fallback_calls = 0
+
+    def find_click(hwnd, path, *args, **kwargs):
+        return True
+
+    def find_match(hwnd, path, *args, **kwargs):
+        if path.endswith("翻页锚点.png"):
+            return ([0, 0, 1, 1], 0.99)
+        return (None, 0.1)
+
+    def pick_damo(hwnd):
+        nonlocal damo_calls
+        damo_calls += 1
+        return (None, None)
+
+    def pick_ncard(hwnd):
+        nonlocal fallback_calls
+        fallback_calls += 1
+        return (ncard_box, {"stars": 2})
+
+    _patch_jiejieyangcheng_main(monkeypatch, find_click, find_match)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "pick_damo_candidate", pick_damo)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "pick_ncard_fallback", pick_ncard)
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "click", lambda hwnd, loc, wait: clicks.append(loc) or 1
+    )
+    real_jiyang = Task_Jiejieyangcheng.Jiyang
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Jiyang", lambda *args: "继续递归")
+
+    assert real_jiyang("寄养结界", "hwnd", ()) == "继续递归"
+    assert damo_calls == 10
+    assert fallback_calls == 1
+    assert clicks == [ncard_box]
+
+
+def test_jiyang_ncard_fallback_failure_returns_zero(monkeypatch):
+    """寄养结界：奉为达摩没有，N 卡兜底也没有 → 返回 0。"""
+    clicks = []
+
+    _patch_jiejieyangcheng_main(
+        monkeypatch, lambda *args: True, lambda *args, **kwargs: ([0, 0, 1, 1], 0.99)
+    )
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "pick_damo_candidate", lambda hwnd: (None, None)
+    )
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "click", lambda hwnd, loc, wait: clicks.append(loc) or 1
+    )
+    real_jiyang = Task_Jiejieyangcheng.Jiyang
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Jiyang", lambda *args: "不该走到这")
+
+    assert real_jiyang("寄养结界", "hwnd", ()) == 0
+    assert clicks == []
 
 
 def test_jiejieyangcheng_first_yucheng_timeout_does_not_call_followups(monkeypatch):

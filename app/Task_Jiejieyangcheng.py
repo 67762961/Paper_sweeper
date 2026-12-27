@@ -526,6 +526,127 @@ def pick_damo_candidate(hwnd):
     return None, None
 
 
+# ---- N 卡兜底：素材列表 10 轮翻不到合格奉为达摩时，切到 N 卡列表找 2 星未满的 N 卡 ----
+# N 卡的脸各不相同，不能拿脸当模板；但每张卡底部都有同样的勾玉星级条，
+# 而且卡是互相叠着排的，只露左边 4 个槽 —— 所以拿「最左两颗亮勾玉」当锚点。
+NCARD_ICON_PIC = "./pic/guild/N卡.png"
+NCARD_ICON_THRESHOLD = 0.15       # 实测 N 列表左下角 N 图标 0.103，次优 0.31
+NCARD_BAR_PIC = "./pic/guild/N卡星级条.png"
+NCARD_BAR_THRESHOLD = 0.18        # 实测真卡 0.00~0.09；同一张卡的灰槽错配 0.12~0.15
+NCARD_STAR_MIN = 0.15             # 勾玉槽蓝色占比：亮 0.39~0.46，暗 0
+NCARD_STAR_SLOTS = tuple((5 + i * 22, 23 + i * 22) for i in range(3))  # 锚点框内前 3 个槽的 x 范围
+NCARD_GOLD_MIN = 60               # 左上角金色像素 → 「满」（真机实测普通 N 卡 20~23，满卡 272~279）
+NCARD_CYAN_MIN = 500              # 右侧青色像素 → 「育」（普通 0~137，育卡 4500+）
+
+
+def judge_ncard(img, box):
+    """判一张 N 卡候选能不能放：必须 2 星、没有「育」、没有「满」
+
+    :param img: 窗口截图（cv2 BGR）
+    :param box: 「两颗亮勾玉」模板框 [[左上x, 左上y], [右下x, 右下y]]
+    :return: dict(stars=, gold=, cyan=, ok=)
+    """
+    H, W = img.shape[:2]
+    Anchor_l, Anchor_t = box[0][0], box[0][1]
+
+    def region(y0, y1, x0, x1):
+        """按锚点相对坐标裁一块 ROI，越界自动夹到图内"""
+        return img[max(0, Anchor_t + y0):min(H, Anchor_t + y1),
+                   max(0, Anchor_l + x0):min(W, Anchor_l + x1)].astype(int)
+
+    # 「满」：左上角金色字（相对锚点 −239..−205 × −20..29）
+    # 真机 N 卡列表实测：普通卡 20~23，满卡 272~279。ROI 不能往上/往左扩，
+    # 否则会扫到上一张卡的金字（普通 2 星卡也能量到 146，被误判成「满」）
+    Roi = region(-239, -205, -20, 29)
+    R, G, B = Roi[:, :, 2], Roi[:, :, 1], Roi[:, :, 0]
+    Gold = int(((R > 180) & (G > 130) & (B < 110)).sum())
+
+    # 「育」：右侧中部青色字（右界收到 165，避开隔壁卡的育标）
+    Roi = region(-129, -30, 70, 165)
+    R, G, B = Roi[:, :, 2], Roi[:, :, 1], Roi[:, :, 0]
+    Cyan = int(((np.minimum(G, B) - R) > 70).sum())
+
+    # 星级：只数前 3 个槽（后面被下一张卡盖住）。槽 1、2 亮、槽 3 暗 → 正好 2 星
+    Lit = []
+    for X0, X1 in NCARD_STAR_SLOTS:
+        Roi = region(8, 34, X0, X1)
+        if Roi.size == 0:
+            Lit.append(False)
+            continue
+        R, B = Roi[:, :, 2], Roi[:, :, 0]
+        Lit.append(float(((B > 120) & (B - R > 40)).mean()) > NCARD_STAR_MIN)
+    # 锚点必须是这一排的第一个槽：左边的槽（若有）必须暗。
+    # 6 星卡最后两个亮槽 + 后面一格暗槽也会凑出「亮亮暗」，不加这条会把偏移锚点误当 2 星
+    Roi = region(8, 34, NCARD_STAR_SLOTS[0][0] - 22, NCARD_STAR_SLOTS[0][1] - 22)
+    if Roi.size:
+        R, B = Roi[:, :, 2], Roi[:, :, 0]
+        Prev_lit = float(((B > 120) & (B - R > 40)).mean()) > NCARD_STAR_MIN
+    else:
+        Prev_lit = False
+    Two_star = Lit[0] and Lit[1] and not Lit[2] and not Prev_lit
+
+    return {
+        "stars": sum(Lit),
+        "gold": Gold,
+        "cyan": Cyan,
+        "ok": Two_star and Gold <= NCARD_GOLD_MIN and Cyan <= NCARD_CYAN_MIN,
+    }
+
+
+def pick_ncard_candidate(hwnd):
+    """在 N 卡列表里挑第一张能放的 N 卡（2 星、没有「育」、没有「满」）
+
+    一帧只截一次图：星级条模板找出所有候选 → 逐张复核前 3 个勾玉槽和角标 → 从左到右取第一张。
+    :return: (Range, info)；没有合格候选时返回 (None, None)
+    """
+    Img = screenshot_window(hwnd)
+    Top = int(Img.shape[0] * DAMO_LIST_TOP)
+    Boxes = match_models_in_image_all(Img[Top:, :], NCARD_BAR_PIC, NCARD_BAR_THRESHOLD, 32)
+    Boxes = [[[x0, y0 + Top], [x1, y1 + Top]] for (x0, y0), (x1, y1) in Boxes]
+    Boxes.sort(key=lambda box: (box[0][1], box[0][0]))
+    for Box in Boxes:
+        Info = judge_ncard(Img, Box)
+        if Info["ok"]:
+            return Box, Info
+        log_info("跳过N卡 {stars}星 满{gold} 育{cyan}".format(
+            stars=Info["stars"], gold=Info["gold"], cyan=Info["cyan"]))
+    return None, None
+
+
+def scan_ncard_list(hwnd):
+    """在当前已筛选为 N 卡的素材列表里翻 10 轮，找 2 星未满的 N 卡
+
+    进入 N 卡保护后筛选一直停在 N 卡，再点「素材按钮」就找不到了，所以后续轮次直接扫当前列表。
+    :return: (Range, info)；没有合格 N 卡时返回 (None, None)
+    """
+    for j in range(10):
+        wait_and_dismiss(0.5)
+        Range, Info = pick_ncard_candidate(hwnd)
+        if Range:
+            return Range, Info
+        log_info("没有符合条件的N卡")
+        Scroll_Range, Matchs = find_match_in_window(hwnd, "./pic/guild/翻页锚点.png", 0.05, 0)
+        log_info("进入翻页区域", score=Matchs)
+        move_to_range(hwnd, Scroll_Range)
+        scroll_wheel(hwnd, -3)
+    return None, None
+
+
+def pick_ncard_fallback(hwnd):
+    """素材列表 10 轮没找到合格奉为达摩 → 切到 N 卡列表，翻 10 轮找 2 星未满的 N 卡
+
+    进入方式：点左下角筛选按钮（素材态）打开下拉 → 点 N 图标 → 等 0.5 秒。
+    :return: (Range, info)；没有合格 N 卡时返回 (None, None)
+    """
+    if not find_and_click_window(hwnd, "./pic/guild/素材按钮.png", 0.05, "点开筛选菜单", "未检测到筛选按钮"):
+        return None, None
+    wait_and_dismiss(0.5)
+    if not find_and_click_window(hwnd, NCARD_ICON_PIC, NCARD_ICON_THRESHOLD, "切换到N卡列表", "未检测到N卡图标"):
+        return None, None
+    wait_and_dismiss(0.5)
+    return scan_ncard_list(hwnd)
+
+
 def Yucheng(current_state, Hwnd, priority_cards=None) -> Result:
     """
     结界育成
@@ -539,6 +660,9 @@ def Yucheng(current_state, Hwnd, priority_cards=None) -> Result:
     wait_and_dismiss(1)
     # 进入结界育成
     log_step("从{First_state}开始育成任务".format(First_state=current_state))
+    # 奉为达摩 10 轮找不到就进 N 卡保护：之后有空位直接找 N 卡，不再回头找奉为达摩
+    Ncard_Mode = False
+    Ncard_List = False
     for step in range(30):
         match current_state:
             case "结界界面":
@@ -572,28 +696,44 @@ def Yucheng(current_state, Hwnd, priority_cards=None) -> Result:
 
                 Find = find_and_click_window(Hwnd, "./pic/guild/放入式神.png", 0.05, "检测到有空位", "育成池已经放满")
                 if Find:
-                    # 进入素材列表
-                    if find_and_click_window(Hwnd, "./pic/guild/全部.png", 0.05, "进入全部式神列表", "正处在素材列表中"):
-                        wait_and_dismiss(0.5)
-                        find_and_click_window(Hwnd, "./pic/guild/素材.png", 0.05, "选择素材列表", "选择素材列表异常")
+                    Range, Info = None, None
+                    if not Ncard_Mode:
+                        # 进入素材列表
+                        if find_and_click_window(Hwnd, "./pic/guild/全部.png", 0.05, "进入全部式神列表", "正处在素材列表中"):
+                            wait_and_dismiss(0.5)
+                            find_and_click_window(Hwnd, "./pic/guild/素材.png", 0.05, "选择素材列表", "选择素材列表异常")
 
-                    for j in range(10):
-                        wait_and_dismiss(0.5)
-                        Range, Info = pick_damo_candidate(Hwnd)
+                        for j in range(10):
+                            wait_and_dismiss(0.5)
+                            Range, Info = pick_damo_candidate(Hwnd)
+                            if Range:
+                                break
+                            log_info("没有符合条件的奉为达摩")
+                            Scroll_Range, Matchs = find_match_in_window(Hwnd, "./pic/guild/翻页锚点.png", 0.05, 0)
+                            log_info("进入翻页区域", score=Matchs)
+                            move_to_range(Hwnd, Scroll_Range)
+                            scroll_wheel(Hwnd, -3)
+
                         if Range:
                             log_info("放上去一个{stars}星奉为达摩".format(stars=Info["stars"]))
-                            move_to_range(Hwnd, Range)
-                            click(Hwnd, Range, 1)
-                            break
                         else:
-                            log_info("没有符合条件的奉为达摩")
-                            Range, Matchs = find_match_in_window(Hwnd, "./pic/guild/育成列表框.png", 0.05, 0)
-                            log_info("进入翻页区域", score=Matchs)
-                            move_to_range(Hwnd, Range)
-                            scroll_wheel(Hwnd, -3)
-                    else:
-                        log_step("奉为达摩查找超时 跳转异常退出界面")
-                        return Result(Outcome.FAILED, "奉为达摩查找超时")
+                            # 10 轮翻完都没有合格奉为达摩 → 进 N 卡保护，后面不再找达摩
+                            Ncard_Mode = True
+
+                    if not Range:
+                        # N 卡保护：第一次从素材列表点筛选切到 N 卡列表；
+                        # 切过之后筛选一直停在 N 卡，后续轮次直接扫当前列表
+                        if Ncard_List:
+                            Range, Info = scan_ncard_list(Hwnd)
+                        else:
+                            Range, Info = pick_ncard_fallback(Hwnd)
+                            Ncard_List = bool(Range)
+                        if not Range:
+                            log_step("奉为达摩查找超时 跳转异常退出界面")
+                            return Result(Outcome.FAILED, "奉为达摩查找超时")
+                        log_info("放上去一个{stars}星N卡".format(stars=Info["stars"]))
+                    move_to_range(Hwnd, Range)
+                    click(Hwnd, Range, 1)
                 else:
                     log_step("跳转寄养任务")
                     current_state = "寄养任务"
@@ -1168,27 +1308,34 @@ def Jiyang(current_state, Hwnd, priority_cards):
                         wait_and_dismiss(0.5)
                         find_and_click_window(Hwnd, "./pic/guild/素材.png", 0.05, "选择素材列表", "选择素材列表异常")
 
+                    Range, Info = None, None
                     for j in range(10):
                         Range, Info = pick_damo_candidate(Hwnd)
-                        if not Range:
-                            log_info("没有符合条件的奉为达摩")
-                            Range, Matchs = find_match_in_window(Hwnd, "./pic/guild/育成列表框.png", 0.05, 0)
-                            log_info("进入翻页区域", score=Matchs)
-                            move_to_range(Hwnd, Range)
-                            scroll_wheel(Hwnd, -3)
-                        else:
-                            log_info("放上去一个{stars}星奉为达摩".format(stars=Info["stars"]))
-                            move_to_range(Hwnd, Range)
-                            click(Hwnd, Range, 1)
-                            find_and_click_window(Hwnd, "./pic/guild/确定.png", 0.05, "点击确定", "点击确定异常")
-                            press_esc(Hwnd)
-                            wait_and_dismiss(2)
-                            press_esc(Hwnd)
-                            wait_and_dismiss(2)
-                            return Jiyang("结界界面", Hwnd, priority_cards)
+                        if Range:
+                            break
+                        log_info("没有符合条件的奉为达摩")
+                        Scroll_Range, Matchs = find_match_in_window(Hwnd, "./pic/guild/翻页锚点.png", 0.05, 0)
+                        log_info("进入翻页区域", score=Matchs)
+                        move_to_range(Hwnd, Scroll_Range)
+                        scroll_wheel(Hwnd, -3)
+
+                    if Range:
+                        log_info("放上去一个{stars}星奉为达摩".format(stars=Info["stars"]))
                     else:
-                        log_step("奉为达摩查找超时 跳转异常退出界面")
-                        return 0
+                        # 10 轮翻完都没有合格奉为达摩 → 切到 N 卡列表兜底
+                        Range, Info = pick_ncard_fallback(Hwnd)
+                        if not Range:
+                            log_step("奉为达摩查找超时 跳转异常退出界面")
+                            return 0
+                        log_info("放上去一个{stars}星N卡".format(stars=Info["stars"]))
+                    move_to_range(Hwnd, Range)
+                    click(Hwnd, Range, 1)
+                    find_and_click_window(Hwnd, "./pic/guild/确定.png", 0.05, "点击确定", "点击确定异常")
+                    press_esc(Hwnd)
+                    wait_and_dismiss(2)
+                    press_esc(Hwnd)
+                    wait_and_dismiss(2)
+                    return Jiyang("结界界面", Hwnd, priority_cards)
 
     log_step("状态机轮次耗尽")
     return 0
