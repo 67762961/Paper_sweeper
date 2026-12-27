@@ -335,11 +335,12 @@ def test_同类型无表内候选时表外值也触发刷新(fake, monkeypatch):
 # ------------------------------------------------------------ 复核与滚动
 
 
-def test_点开时卡面变了会重识别整屏(fake):
+def test_点开时卡面变了按单行复核结果继续(fake):
     env = fake([[("六星太鼓", 118)]], flip={(0, 0): ["六星斗鱼"]})
-    # 复核第一次返回斗鱼；重识别后这一行还是太鼓→又翻成斗鱼；重试次数内最终按复核结果记
+    # 只做一次单行复核：不重新匹配整屏，直接按复核到的斗鱼继续读数。
     got = Task.Jiyang_scan_list("H", TAIKO)
     assert got["name"] == "六星斗鱼" and got["value"] == 118
+    assert len(env.seen_models) == 1
 
 
 def test_复核认不出时跳过该行(fake):
@@ -450,3 +451,25 @@ def test_startup_logs_list_twelve_priority_items(monkeypatch):
 
     assert expected_order in messages
     assert [message for message in messages if message.startswith("寄养 ")] == expected_priorities
+
+
+def test_每屏日志的屏号空格保持一致(fake, monkeypatch):
+    messages = []
+
+    def capture(message, **_kwargs):
+        messages.append(message)
+
+    monkeypatch.setattr(Task, "log_info", capture)
+    fake(
+        [[("五星斗鱼", 134), ("三星太鼓", None), ("六星斗鱼", 99)]],
+        flip={(0, 0): ["六星斗鱼"]},
+    )
+
+    Task.Jiyang_scan_list("H", TAIKO)
+
+    screen_logs = [message for message in messages if "屏" in message]
+    assert any("按复核结果记" in message for message in screen_logs)
+    assert any("收益读不出" in message for message in screen_logs)
+    assert any("不在允许范围" in message for message in screen_logs)
+    assert any("最高" in message for message in screen_logs)
+    assert all(message.startswith("第 1 屏 ") for message in screen_logs), messages

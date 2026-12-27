@@ -67,26 +67,21 @@ def MainTask_Jiejieyangcheng():
 
 
 # 寄养列表每次滚动的档位（scroll_wheel 的单位是「滚轮格」，一屏约 4 行）。
-# 取 6 而不是 3：3 格时相邻两屏有较大重叠，同一行会被反复匹配、重复点开，
-# 既慢又浪费。6 格能保证每行都完整经过一次视窗，重叠又比 5 格少。
-JIEJIE_SCROLL_STEP = 6
+# 取 4 格：比 6 格滚动幅度更小，相邻两屏仍有重叠。
+JIEJIE_SCROLL_STEP = 4
 
 # 滚完列表后等多久再截图。滚轮翻页之后游戏会重绘整列列表，
 # 同一行的结界卡有可能被刷新成另一种（太鼓 ↔ 斗鱼）。
 #
 # 这里只等「滚轮生效」的时间，不等重绘完成：重绘慢的时候干等太拖时间
 # （整趟下来要白等好几秒）。正确性改由「点开之后、读右侧数字之前
-# 在原地复核一次类型」来保证（见 Jiyang_row_type）——重绘没完就把
-# 这一屏重新识别一遍，比闷头等更准，也更快。
+# 在原地复核一次类型」来保证（见 Jiyang_row_type）——复核发现卡面变了，
+# 就按复核到的类型继续，不再整屏重新识别。
 JIEJIE_SCROLL_WAIT = 0.2
 
 # 点开一行之后、读右侧数字之前，在原地复核卡面类型时的裁切外扩像素。
 # 稍外扩一点，容忍点击时列表的轻微位移。
 JIEJIE_RECHECK_MARGIN = 12
-
-# 同一屏最多重新识别几次。复核不一致说明这一屏还没刷完，
-# 重新识别一遍即可；但要有上限，否则一直不一致就会卡在同一屏。
-JIEJIE_RECHECK_TRIES = 2
 
 # 点开列表里的一行要连点几次。
 #
@@ -867,8 +862,8 @@ def Jiyang_after_scroll(Hwnd):
     滚轮翻页之后游戏会重绘整列列表，同一行有可能被刷新成另一种卡面
     （太鼓 ↔ 斗鱼）。这里**不等重绘做完**——重绘慢的时候干等太拖时间
     （整趟下来白等好几秒）。正确性交给「点开之后、读数字之前
-    在原地复核一次类型」（见 Jiyang_row_type）：重绘没完就把这一屏
-    重新识别一遍，比闷头等更准，也更快。
+    在原地复核一次类型」（见 Jiyang_row_type）：复核发现卡面变了，
+    就按复核到的类型继续，不再整屏重新识别。
 
     :return: 滚动之后的整窗截图（调用方直接用它，不必再截一次）
     """
@@ -963,97 +958,79 @@ def Jiyang_scan_list(Hwnd, priority_items, retry_budget=None):
             Img = screenshot_window(Hwnd)
 
         Clicked_here = False
-        Redone = 0
         Stop = False
-        # 复核发现这一屏的卡面在点开时还在变，就把这一屏重新识别一遍。
-        # 正常情况下这里只会跑一轮。
-        while True:
-            # 六张模板一起送进 match_models_rows，由它按行聚类、行内比分数裁决。
-            # 必须一起参与裁决：少送一张，行内竞争就不公平，剩下的模板可能
-            # 把这张卡认成别的类型。
-            Rows = []
-            for card_name, row, _score in match_models_rows(Img, Models, 0.05, max_matches=8):
-                Rows.append((row[0][1], card_name, Pic_of[card_name], row))
+        # 六张模板一起送进 match_models_rows，由它按行聚类、行内比分数裁决。
+        # 必须一起参与裁决：少送一张，行内竞争就不公平，剩下的模板可能
+        # 把这张卡认成别的类型。
+        Rows = []
+        for card_name, row, _score in match_models_rows(Img, Models, 0.05, max_matches=8):
+            Rows.append((row[0][1], card_name, Pic_of[card_name], row))
 
-            # 从上到下依次点，与人的阅读顺序一致，也避免上下反复跳
-            Rows.sort(key=lambda item: item[0])
+        # 从上到下依次点，与人的阅读顺序一致，也避免上下反复跳
+        Rows.sort(key=lambda item: item[0])
 
-            Redo = False
-            for _y, card_name, card_pic, row in Rows:
-                # 已有候选的名次不劣于该模板的最好可能名次：剩下的行不必再点。
-                if Jiyang_pruned(Best, card_name, priority_items):
+        for _y, card_name, card_pic, row in Rows:
+            # 已有候选的名次不劣于该模板的最好可能名次：剩下的行不必再点。
+            if Jiyang_pruned(Best, card_name, priority_items):
+                continue
+
+            # 连点两次：重绘那一瞬的点击会被吞掉，而且落空不报错
+            # （右侧面板还停在上张卡上），第二次点击时重绘已结束。
+            Jiyang_click_row(Hwnd, row)
+            Clicked_here = True
+
+            # 点开之后、读右侧数字之前，在原地再认一次这一行是什么卡。
+            Now = Jiyang_row_type(screenshot_window(Hwnd), row)
+            if Now != card_name:
+                # 复核不一致时按复核到的类型继续，不再整屏重新识别。
+                # 认不出卡就跳过这一行，总比把这张卡整行丢掉强。
+                log_info("第 {n} 屏 {old}→{new} 按复核结果记".format(n=screen + 1, old=card_name, new=Now or "认不出"))
+                if Now is None:
                     continue
+                card_name = Now
+                card_pic = Pic_of.get(Now, card_pic)
 
-                # 连点两次：重绘那一瞬的点击会被吞掉，而且落空不报错
-                # （右侧面板还停在上张卡上），第二次点击时重绘已结束。
-                Jiyang_click_row(Hwnd, row)
-                Clicked_here = True
+            Value = Jiyang_read_panel(Hwnd)
+            if Value is None:
+                # 只有「读不出」才进入兜底；表外数字是明确读到了但不属于这张模板。
+                Fallback.setdefault(
+                    card_name,
+                    {"name": card_name, "value": None, "scrolls": Scrolls, "row": row, "pic": card_pic},
+                )
+                log_info("第 {n} 屏 {name} 收益读不出，跳过".format(n=screen + 1, name=card_name))
+                continue
 
-                # 点开之后、读右侧数字之前，在原地再认一次这一行是什么卡。
-                Now = Jiyang_row_type(screenshot_window(Hwnd), row)
-                if Now != card_name:
-                    if Redone < JIEJIE_RECHECK_TRIES:
-                        log_info("第{n}屏 {old}→{new} 重新识别".format(n=screen + 1, old=card_name, new=Now or "认不出"))
-                        Redo = True
-                        break
-                    # 复核次数用完还不一致：按复核到的类型继续，
-                    # 总比把这张卡整行丢掉强。认不出卡就跳过这一行。
-                    log_info("第{n}屏 {old}→{new} 按复核结果记".format(n=screen + 1, old=card_name, new=Now or "认不出"))
-                    if Now is None:
-                        continue
-                    card_name = Now
-                    card_pic = Pic_of.get(Now, card_pic)
+            card_type = jiejie_card_type(card_name)
+            if Value not in jiejie_card_yields(card_name):
+                if card_type:
+                    Out_of_table[card_type] = max(Out_of_table.get(card_type, -1), Value)
+                log_info("第 {n} 屏 {name} 收益 {v} 不在允许范围，按未识别处理".format(
+                    n=screen + 1, name=card_name, v=Value))
+                continue
 
-                Value = Jiyang_read_panel(Hwnd)
-                if Value is None:
-                    # 只有「读不出」才进入兜底；表外数字是明确读到了但不属于这张模板。
-                    Fallback.setdefault(
-                        card_name,
-                        {"name": card_name, "value": None, "scrolls": Scrolls, "row": row, "pic": card_pic},
-                    )
-                    log_info("第 {n} 屏 {name} 收益读不出，跳过".format(n=screen + 1, name=card_name))
-                    continue
+            item = f"{card_type}{Value}"
+            # 同一收益项来自多张模板时保留后发现的候选：离列表底部更近，
+            # 回滚步数更少。不同收益项各记各的，最终按顺序裁决。
+            Best[item] = {
+                "name": card_name,
+                "value": Value,
+                "scrolls": Scrolls,
+                "row": row,
+                "pic": card_pic,
+            }
 
-                card_type = jiejie_card_type(card_name)
-                if Value not in jiejie_card_yields(card_name):
-                    if card_type:
-                        Out_of_table[card_type] = max(Out_of_table.get(card_type, -1), Value)
-                    log_info("第 {n} 屏 {name} 收益 {v} 不在允许范围，按未识别处理".format(
-                        n=screen + 1, name=card_name, v=Value))
-                    continue
+            # 报一下同类型目前最高，方便对着日志判断这张卡有没有希望胜出。
+            Top = Jiyang_type_best(Best, card_name)
+            if Top is None:
+                log_info("第 {n} 屏 {name} 收益 {v}".format(n=screen + 1, name=card_name, v=Value))
+            else:
+                log_info("第 {n} 屏 {name} 收益 {v} 最高{top}".format(
+                    n=screen + 1, name=card_name, v=Value, top=Top["value"]))
 
-                item = f"{card_type}{Value}"
-                # 同一收益项来自多张模板时保留后发现的候选：离列表底部更近，
-                # 回滚步数更少。不同收益项各记各的，最终按顺序裁决。
-                Best[item] = {
-                    "name": card_name,
-                    "value": Value,
-                    "scrolls": Scrolls,
-                    "row": row,
-                    "pic": card_pic,
-                }
-
-                # 报一下同类型目前最高，方便对着日志判断这张卡有没有希望胜出。
-                Top = Jiyang_type_best(Best, card_name)
-                if Top is None:
-                    log_info("第 {n} 屏 {name} 收益 {v}".format(n=screen + 1, name=card_name, v=Value))
-                else:
-                    log_info("第{n}屏 {name} 收益 {v} 最高{top}".format(
-                        n=screen + 1, name=card_name, v=Value, top=Top["value"]))
-
-                if priority_items[0] in Best:
-                    log_info("{item} 已拿到顺序第 1 项，收工".format(item=priority_items[0]))
-                    Stop = True
-                    break
-
-            if Stop:
+            if priority_items[0] in Best:
+                log_info("{item} 已拿到顺序第 1 项，收工".format(item=priority_items[0]))
+                Stop = True
                 break
-            if not Redo:
-                break
-            # 这一屏还在刷，重新截一张再认一遍。重识别期间点过的行会重新匹配，
-            # 但 Best / Fallback 里已经记下的结果不受影响。
-            Redone += 1
-            Img = screenshot_window(Hwnd)
 
         if Stop:
             break
