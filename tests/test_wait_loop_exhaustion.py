@@ -974,7 +974,9 @@ def test_jiyang_last_fuwei_hit_continues_same_loop(monkeypatch):
         Task_Jiejieyangcheng, "Jiyang", lambda *args: pytest.fail("不应递归调用 Jiyang")
     )
 
-    assert real_jiyang("寄养结界", "hwnd", ()) == 1
+    result = real_jiyang("寄养结界", "hwnd", ())
+    assert result.outcome is Outcome.DONE
+    assert result.detail == "寄养任务完成"
     assert fuwei_checks == 10
 
 
@@ -1317,14 +1319,16 @@ def test_jiyang_ncard_fallback_clicks_ncard_box_after_ten_damo_misses(monkeypatc
         Task_Jiejieyangcheng, "Jiyang", lambda *args: pytest.fail("不应递归调用 Jiyang")
     )
 
-    assert real_jiyang("寄养结界", "hwnd", ()) == 1
+    result = real_jiyang("寄养结界", "hwnd", ())
+    assert result.outcome is Outcome.DONE
+    assert result.detail == "寄养任务完成"
     assert damo_calls == 10
     assert fallback_calls == 1
     assert clicks == [ncard_box]
 
 
-def test_jiyang_ncard_fallback_failure_returns_zero(monkeypatch):
-    """寄养结界：奉为达摩没有，N 卡兜底也没有 → 返回 0。"""
+def test_jiyang_ncard_fallback_failure_returns_failed_result(monkeypatch):
+    """寄养结界：奉为达摩没有，N 卡兜底也没有 → 返回失败结果。"""
     clicks = []
 
     _patch_jiejieyangcheng_main(
@@ -1339,7 +1343,9 @@ def test_jiyang_ncard_fallback_failure_returns_zero(monkeypatch):
     real_jiyang = Task_Jiejieyangcheng.Jiyang
     monkeypatch.setattr(Task_Jiejieyangcheng, "Jiyang", lambda *args: "不该走到这")
 
-    assert real_jiyang("寄养结界", "hwnd", ()) == 0
+    result = real_jiyang("寄养结界", "hwnd", ())
+    assert result.outcome is Outcome.FAILED
+    assert result.detail == "奉为达摩查找超时"
     assert clicks == []
 
 
@@ -1370,7 +1376,9 @@ def test_jiyang_has_shelter_slot_icon_checked_without_click(monkeypatch):
         Task_Jiejieyangcheng, "Jiyang", lambda *args: pytest.fail("不应递归调用 Jiyang")
     )
 
-    assert real_jiyang("寄养结界", "hwnd", ()) == 1
+    result = real_jiyang("寄养结界", "hwnd", ())
+    assert result.outcome is Outcome.DONE
+    assert result.detail == "寄养任务完成"
     assert "./pic/guild/有寄养位.png" not in find_click_paths
     assert clicks == [([[0, 0], [1, 1]], 1)]
 
@@ -1421,7 +1429,9 @@ def test_jiyang_missing_shelter_slot_icon_continues_loop_with_ncard_flag(monkeyp
         Task_Jiejieyangcheng, "Jiyang", lambda *args: pytest.fail("不应递归调用 Jiyang")
     )
 
-    assert real_jiyang("寄养结界", "hwnd", (), True) == 0
+    result = real_jiyang("寄养结界", "hwnd", (), True)
+    assert result.outcome is Outcome.FAILED
+    assert result.detail == "N卡列表查找超时"
     assert find_click_paths == [
         "./pic/guild/式神育成.png",
         "./pic/guild/寄养入口.png",
@@ -1465,7 +1475,9 @@ def test_jiyang_loop_uses_single_thirty_round_budget_across_state_transitions(mo
         Task_Jiejieyangcheng, "Jiyang", lambda *args: pytest.fail("不应递归调用 Jiyang")
     )
 
-    assert real_jiyang("寄养结界", "hwnd", ()) == 0
+    result = real_jiyang("寄养结界", "hwnd", ())
+    assert result.outcome is Outcome.FAILED
+    assert result.detail == "状态机轮次耗尽"
     assert waits.count(1) == 30
     assert shelter_checks == 8
     assert scan_list_calls == 7
@@ -1502,7 +1514,7 @@ def test_yucheng_passes_ncard_flag_to_jiyang_after_damo_search_failed(monkeypatc
 
     def fake_jiyang(*args):
         jiyang_calls.append(args)
-        return 1
+        return Result(Outcome.DONE, "寄养任务完成")
 
     _patch_jiejieyangcheng_main(monkeypatch, find_click, find_match)
     monkeypatch.setattr(Task_Jiejieyangcheng, "pick_damo_candidate", pick_damo)
@@ -1567,7 +1579,9 @@ def test_jiyang_ncard_flag_skips_damo_and_keeps_flag_in_loop(monkeypatch):
         Task_Jiejieyangcheng, "Jiyang", lambda *args: pytest.fail("不应递归调用 Jiyang")
     )
 
-    assert real_jiyang("寄养结界", "hwnd", (), True) == 1
+    result = real_jiyang("寄养结界", "hwnd", (), True)
+    assert result.outcome is Outcome.DONE
+    assert result.detail == "寄养任务完成"
     assert damo_calls == 0
     assert fallback_calls == 0
     assert scan_calls == 1
@@ -1615,7 +1629,9 @@ def test_jiyang_ncard_flag_filter_button_missing_logs_real_reason(monkeypatch):
         Task_Jiejieyangcheng, "Jiyang", lambda *args: jiyang_calls.append(args) or "不该走到这"
     )
 
-    assert real_jiyang("寄养结界", "hwnd", (), True) == 0
+    result = real_jiyang("寄养结界", "hwnd", (), True)
+    assert result.outcome is Outcome.FAILED
+    assert result.detail == "未检测到筛选按钮"
     assert click_paths == ["./pic/guild/全部.png"]
     assert scan_calls == 0
     assert jiyang_calls == []
@@ -1655,7 +1671,9 @@ def test_jiyang_ncard_flag_n_icon_missing_logs_real_reason(monkeypatch):
         Task_Jiejieyangcheng, "Jiyang", lambda *args: jiyang_calls.append(args) or "不该走到这"
     )
 
-    assert real_jiyang("寄养结界", "hwnd", (), True) == 0
+    result = real_jiyang("寄养结界", "hwnd", (), True)
+    assert result.outcome is Outcome.FAILED
+    assert result.detail == "未检测到N卡图标"
     assert click_paths == ["./pic/guild/全部.png", "./pic/guild/N卡.png"]
     assert scan_calls == 0
     assert jiyang_calls == []
@@ -1680,11 +1698,15 @@ def test_jiyang_logs_ncard_protection_only_when_flag_passed(monkeypatch):
         Task_Jiejieyangcheng, "Jiyang", lambda *args: pytest.fail("不应递归调用 Jiyang")
     )
 
-    assert real_jiyang("寄养结界", "hwnd", (), True) == 1
+    result = real_jiyang("寄养结界", "hwnd", (), True)
+    assert result.outcome is Outcome.DONE
+    assert result.detail == "寄养任务完成"
     assert logs.count("N卡保护已开启 跳过奉为达摩直接找N卡") == 1
 
     logs.clear()
-    assert real_jiyang("寄养结界", "hwnd", ()) == 1
+    result = real_jiyang("寄养结界", "hwnd", ())
+    assert result.outcome is Outcome.DONE
+    assert result.detail == "寄养任务完成"
     assert not any("N卡保护" in message for message in logs)
 
 
@@ -2379,3 +2401,148 @@ def test_outer_state_machine_exhausted_after_one_step(
     assert host_calls == expected_hosts
     assert len(waits) == expected_wait_count
     assert steps[-1] == "状态机轮次耗尽"
+
+
+def test_jiyang_entry_timeout_returns_failed_result(monkeypatch):
+    """寄养结界：进入育成界面等待耗尽 → 返回带原因的失败结果。"""
+    _patch_jiejieyangcheng_main(
+        monkeypatch, lambda *args: False, lambda *args: (None, 0.1)
+    )
+    real_jiyang = Task_Jiejieyangcheng.Jiyang
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "Jiyang", lambda *args: pytest.fail("不应递归调用 Jiyang")
+    )
+
+    result = real_jiyang("结界界面", "hwnd", ())
+
+    assert result.outcome is Outcome.FAILED
+    assert result.detail == "进入育成界面超时"
+
+
+def test_jiyang_no_available_card_returns_failed_result(monkeypatch):
+    """寄养列表没有符合优先级的结界卡 → 返回失败结果。"""
+    _patch_jiejieyangcheng_main(
+        monkeypatch, lambda *args: True, lambda *args: (None, 0.1)
+    )
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "Jiyang_scan_list", lambda hwnd, priority_cards: None
+    )
+
+    result = Task_Jiejieyangcheng.Jiyang("育成界面", "hwnd", ())
+
+    assert result.outcome is Outcome.FAILED
+    assert result.detail == "四个优先级都没有可用结界卡"
+
+
+def test_jiyang_refresh_failure_returns_failed_result(monkeypatch):
+    """寄养列表回滚复核失败且刷新失败 → 返回失败结果。"""
+    _patch_jiejieyangcheng_main(
+        monkeypatch, lambda *args: True, lambda *args: (None, 0.1)
+    )
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng,
+        "Jiyang_scan_list",
+        lambda hwnd, priority_cards: {"name": "六星太鼓", "value": "67"},
+    )
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Jiyang_goto", lambda *args: False)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Jiyang_refresh", lambda *args: False)
+
+    result = Task_Jiejieyangcheng.Jiyang("寄养列表", "hwnd", ())
+
+    assert result.outcome is Outcome.FAILED
+    assert result.detail == "刷新列表失败，放弃本次寄养"
+
+
+def test_jiyang_rescan_no_card_returns_failed_result(monkeypatch):
+    """寄养列表刷新重扫后仍没有可用结界卡 → 返回失败结果。"""
+    _patch_jiejieyangcheng_main(
+        monkeypatch, lambda *args: True, lambda *args: (None, 0.1)
+    )
+    scan_calls = 0
+
+    def scan(hwnd, priority_cards):
+        nonlocal scan_calls
+        scan_calls += 1
+        if scan_calls == 1:
+            return {"name": "六星太鼓", "value": "67"}
+        return None
+
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Jiyang_scan_list", scan)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Jiyang_goto", lambda *args: False)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Jiyang_refresh", lambda *args: True)
+
+    result = Task_Jiejieyangcheng.Jiyang("寄养列表", "hwnd", ())
+
+    assert result.outcome is Outcome.FAILED
+    assert result.detail == "重扫后仍没有可用结界卡"
+    assert scan_calls == 2
+
+
+def test_jiyang_rescan_unlocatable_returns_failed_result(monkeypatch):
+    """寄养列表刷新重扫后仍无法定位 → 返回失败结果。"""
+    _patch_jiejieyangcheng_main(
+        monkeypatch, lambda *args: True, lambda *args: (None, 0.1)
+    )
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng,
+        "Jiyang_scan_list",
+        lambda hwnd, priority_cards: {"name": "六星太鼓", "value": "67"},
+    )
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Jiyang_goto", lambda *args: False)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Jiyang_refresh", lambda *args: True)
+
+    result = Task_Jiejieyangcheng.Jiyang("寄养列表", "hwnd", ())
+
+    assert result.outcome is Outcome.FAILED
+    assert result.detail == "重扫后仍无法定位，放弃本次寄养"
+
+
+def test_jiyang_enter_shelter_click_failure_returns_failed_result(monkeypatch):
+    """寄养列表点击进入结界失败 → 返回失败结果。"""
+    _patch_jiejieyangcheng_main(
+        monkeypatch,
+        lambda hwnd, path, *args, **kwargs: not path.endswith("进入结界.png"),
+        lambda *args: (None, 0.1),
+    )
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng,
+        "Jiyang_scan_list",
+        lambda hwnd, priority_cards: {"name": "六星太鼓", "value": "67"},
+    )
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Jiyang_goto", lambda *args: True)
+
+    result = Task_Jiejieyangcheng.Jiyang("寄养列表", "hwnd", ())
+
+    assert result.outcome is Outcome.FAILED
+    assert result.detail == "点击进入结界失败"
+
+
+@pytest.mark.parametrize(
+    "jiyang_detail, expected_detail",
+    [
+        ("进入育成界面超时", "寄养失败：进入育成界面超时"),
+        ("", "寄养失败：未知原因"),
+    ],
+)
+def test_yucheng_jiyang_failure_propagates_detail(
+    monkeypatch, jiyang_detail, expected_detail
+):
+    """育成收到寄养失败结果 → 保留真实失败原因，空原因时给默认说明。"""
+
+    def find_click(hwnd, path, *args, **kwargs):
+        return not path.endswith("满级达摩.png")
+
+    _patch_jiejieyangcheng_main(monkeypatch, find_click, lambda *args: (None, 0.1))
+    jiyang_calls = []
+
+    def fake_jiyang(*args):
+        jiyang_calls.append(args)
+        return Result(Outcome.FAILED, jiyang_detail)
+
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Jiyang", fake_jiyang)
+
+    result = Task_Jiejieyangcheng.Yucheng("育成界面", "hwnd", ())
+
+    assert result.outcome is Outcome.FAILED
+    assert result.detail == expected_detail
+    assert len(jiyang_calls) == 1

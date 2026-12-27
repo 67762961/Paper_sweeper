@@ -745,9 +745,9 @@ def Yucheng(current_state, Hwnd, priority_cards=None) -> Result:
                 if Find:
                     # 四档优先级在 Jiyang 内部一趟扫完再统一裁决，
                     # 所以这里只调一次，不再按优先级逐个重扫全表。
-                    Finish = Jiyang("寄养列表", Hwnd, priority_cards, Ncard_Mode)
+                    jiyang_result = Jiyang("寄养列表", Hwnd, priority_cards, Ncard_Mode)
 
-                    if Finish:
+                    if jiyang_result.outcome is Outcome.DONE:
                         log_step("结束育成")
                         wait_and_dismiss(1)
                         press_esc(Hwnd)
@@ -756,7 +756,10 @@ def Yucheng(current_state, Hwnd, priority_cards=None) -> Result:
                     else:
                         log_step("跳转异常退出界面")
                         wait_and_dismiss(1)
-                        return Result(Outcome.FAILED, "寄养失败")
+                        return Result(
+                            Outcome.FAILED,
+                            "寄养失败：" + (jiyang_result.detail or "未知原因"),
+                        )
                 else:
                     log_step("结束育成")
                     wait_and_dismiss(1)
@@ -1219,7 +1222,7 @@ def Jiyang_refresh(Hwnd):
     return True
 
 
-def Jiyang(current_state, Hwnd, priority_cards, Ncard_Mode=False):
+def Jiyang(current_state, Hwnd, priority_cards, Ncard_Mode=False) -> Result:
     log_step("从{First_state}开始寄养任务".format(First_state=current_state))
     if Ncard_Mode:
         log_info("N卡保护已开启 跳过奉为达摩直接找N卡")
@@ -1239,7 +1242,7 @@ def Jiyang(current_state, Hwnd, priority_cards, Ncard_Mode=False):
                 if not Find:
                     log_step("跳转异常退出界面")
                     wait_and_dismiss(1)
-                    return 0
+                    return Result(Outcome.FAILED, "进入育成界面超时")
 
             case "育成界面":
                 Find = find_and_click_window(Hwnd, "./pic/guild/寄养入口.png", 0.05, "检测到寄养空位", "已经有寄养")
@@ -1248,7 +1251,7 @@ def Jiyang(current_state, Hwnd, priority_cards, Ncard_Mode=False):
                     current_state = "寄养列表"
                 else:
                     log_step("寄养任务完成")
-                    return 1
+                    return Result(Outcome.DONE, "寄养任务完成")
 
             case "寄养列表":
                 # 整个流程只进一次列表，进来时列表本来就是从顶部开始的，
@@ -1258,7 +1261,7 @@ def Jiyang(current_state, Hwnd, priority_cards, Ncard_Mode=False):
                 Selected = Jiyang_scan_list(Hwnd, priority_cards)
                 if Selected is None:
                     log_info("四个优先级都没有可用结界卡")
-                    return 0
+                    return Result(Outcome.FAILED, "四个优先级都没有可用结界卡")
 
                 # 回滚到选中那一行并进入。回滚后必须复核类型与数字，
                 # 因为扫描期间列表可能被好友改动（撤掉结界卡 / 新加入）。
@@ -1269,14 +1272,14 @@ def Jiyang(current_state, Hwnd, priority_cards, Ncard_Mode=False):
                     log_info("回滚复核失败，刷新列表后重扫一次")
                     if not Jiyang_refresh(Hwnd):
                         log_info("刷新列表失败，放弃本次寄养")
-                        return 0
+                        return Result(Outcome.FAILED, "刷新列表失败，放弃本次寄养")
                     Selected = Jiyang_scan_list(Hwnd, priority_cards)
                     if Selected is None:
                         log_info("重扫后仍没有可用结界卡")
-                        return 0
+                        return Result(Outcome.FAILED, "重扫后仍没有可用结界卡")
                     if not Jiyang_goto(Hwnd, Selected, priority_cards):
                         log_info("重扫后仍无法定位，放弃本次寄养")
-                        return 0
+                        return Result(Outcome.FAILED, "重扫后仍无法定位，放弃本次寄养")
 
                 log_info("选中 {name} 收益 {value}".format(name=Selected["name"], value=Selected["value"]))
                 if find_and_click_window(Hwnd, "./pic/guild/进入结界.png", 0.05, "点击进入结界", "点击进入结界异常"):
@@ -1286,7 +1289,7 @@ def Jiyang(current_state, Hwnd, priority_cards, Ncard_Mode=False):
                 else:
                     log_step("跳转异常退出界面")
                     wait_and_dismiss(1)
-                    return 0
+                    return Result(Outcome.FAILED, "点击进入结界失败")
 
             case "寄养结界":
                 # 有寄养位只看图标，不点击也不等
@@ -1306,16 +1309,16 @@ def Jiyang(current_state, Hwnd, priority_cards, Ncard_Mode=False):
                         # 已进 N 卡保护：筛选按钮是「全部」态，直接点开下拉切 N 卡列表，不再绕素材列表
                         if not find_and_click_window(Hwnd, "./pic/guild/全部.png", 0.05, "点开筛选菜单", "未检测到筛选按钮"):
                             log_step("未检测到筛选按钮 跳转异常退出界面")
-                            return 0
+                            return Result(Outcome.FAILED, "未检测到筛选按钮")
                         wait_and_dismiss(0.5)
                         if not find_and_click_window(Hwnd, NCARD_ICON_PIC, NCARD_ICON_THRESHOLD, "切换到N卡列表", "未检测到N卡图标"):
                             log_step("未检测到N卡图标 跳转异常退出界面")
-                            return 0
+                            return Result(Outcome.FAILED, "未检测到N卡图标")
                         wait_and_dismiss(0.5)
                         Range, Info = scan_ncard_list(Hwnd)
                         if not Range:
                             log_step("奉为达摩查找超时 跳转异常退出界面")
-                            return 0
+                            return Result(Outcome.FAILED, "N卡列表查找超时")
                         log_info("放上去一个{stars}星N卡".format(stars=Info["stars"]))
                     else:
                         # 进入素材列表
@@ -1341,7 +1344,7 @@ def Jiyang(current_state, Hwnd, priority_cards, Ncard_Mode=False):
                             Range, Info = pick_ncard_fallback(Hwnd)
                             if not Range:
                                 log_step("奉为达摩查找超时 跳转异常退出界面")
-                                return 0
+                                return Result(Outcome.FAILED, "奉为达摩查找超时")
                             log_info("放上去一个{stars}星N卡".format(stars=Info["stars"]))
                     move_to_range(Hwnd, Range)
                     click(Hwnd, Range, 1)
@@ -1354,4 +1357,4 @@ def Jiyang(current_state, Hwnd, priority_cards, Ncard_Mode=False):
                     continue
 
     log_step("状态机轮次耗尽")
-    return 0
+    return Result(Outcome.FAILED, "状态机轮次耗尽")
