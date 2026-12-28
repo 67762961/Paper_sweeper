@@ -325,57 +325,75 @@ def Jiyangjiangli(Hwnd) -> Result:
 
 
 def Tilishihe(Hwnd) -> Result:
+    def BackToJiejie():
+        """失败后确认回到结界界面：不在就按一次 Esc 再看。"""
+        Find, _Matchs = find_match_in_window(Hwnd, "./pic/guild/式神育成.png", 0.05, 0)
+        if not Find:
+            press_esc(Hwnd)
+            wait_and_dismiss(1)
+            Find, _Matchs = find_match_in_window(Hwnd, "./pic/guild/式神育成.png", 0.05, 0)
+        return bool(Find)
+
     wait_and_dismiss(0.5)
     # 检测体力食盒
-    for i in range(1):
-        if not find_and_click_window(Hwnd, "./pic/guild/体力食盒.png", 0.05, "检测到体力食盒", "未检测到体力食盒溢出"):
-            break
+    if not find_and_click_window(Hwnd, "./pic/guild/体力食盒.png", 0.05, "检测到体力食盒", "未检测到体力食盒溢出"):
+        return Result(Outcome.SKIP, "未检测到体力食盒")
 
-        find_and_click_window(Hwnd, "./pic/guild/取出.png", 0.05, "取出体力食盒", "取出体力食盒异常")
+    if not find_and_click_window(Hwnd, "./pic/guild/取出.png", 0.05, "取出体力食盒", "取出体力食盒异常"):
+        if not BackToJiejie():
+            return Result(Outcome.FAILED, "取出体力食盒异常，未能回到结界界面")
+        return Result(Outcome.FAILED, "取出体力食盒异常")
+
+    wait_and_dismiss(1)
+    Find, Matchs = find_match_in_window(Hwnd, "./pic/common/获得奖励.png", 0.05, 0)
+    if Find:
+        log_info("体力食盒领取成功", score=Matchs)
+        press_esc(Hwnd)
         wait_and_dismiss(1)
-        Find, Matchs = find_match_in_window(Hwnd, "./pic/common/获得奖励.png", 0.05, 0)
-        if Find:
-            log_info("体力食盒领取成功", score=Matchs)
-            press_esc(Hwnd)
-            wait_and_dismiss(1)
-            press_esc(Hwnd)
-            wait_and_dismiss(1)
-            return Result(Outcome.DONE, "体力食盒领取成功")
-        else:
-            log_info("体力食盒领取失败", score=Matchs)
-            press_esc(Hwnd)
-            wait_and_dismiss(1)
-            return Result(Outcome.FAILED, "体力食盒领取失败")
-    return Result(Outcome.SKIP, "未检测到体力食盒")
+        press_esc(Hwnd)
+        wait_and_dismiss(1)
+        return Result(Outcome.DONE, "体力食盒领取成功")
+    log_info("体力食盒领取失败", score=Matchs)
+    if not BackToJiejie():
+        return Result(Outcome.FAILED, "体力食盒领取失败，未能回到结界界面")
+    return Result(Outcome.FAILED, "体力食盒领取失败")
 
 
 def Jinyanjiuhu(Hwnd) -> Result:
-    # 提取函数
-    def Tiqu(Range, Matchs) -> Result:
+    def Tiqu(HitLog) -> Result:
+        """酒壶页里点提取。
+
+        不检查点击返回值，只看页面情况并打不同日志供反查：
+        进页面没看到提取按钮 → Esc 回结界界面后 FAILED；点完提取按钮还在 → 提取上限 SKIP；
+        提取按钮消失（出现确定） → 未到上限，点确定后 DONE，主流程据此跑第二次育成。
+        """
+        Range, Matchs = find_match_in_window(Hwnd, "./pic/guild/提取.png", 0.05, 0)
+        if not Range:
+            log_info("未检测到提取按钮", score=Matchs)
+            # 主流程不消费 FAILED，不按 Esc 会把后续步骤留在酒壶页上执行
+            press_esc(Hwnd)
+            wait_and_dismiss(1)
+            return Result(Outcome.FAILED, "未检测到提取按钮")
+
+        find_and_click_window(Hwnd, "./pic/guild/提取.png", 0.05, HitLog, HitLog + "失败")
+        Range, Matchs = find_match_in_window(Hwnd, "./pic/guild/提取.png", 0.05, 0)
         if Range:
             press_esc(Hwnd)
             wait_and_dismiss(1)
             log_info("经验酒壶提取上限", score=Matchs)
             return Result(Outcome.SKIP, "经验酒壶提取上限")
-        else:
-            log_info("经验酒壶提取未到上限", score=Matchs)
-            find_and_click_window(Hwnd, "./pic/guild/确定.png", 0.05, "育成有满级式神 强行提取", "经验酒壶提取成功")
-            return Result(Outcome.DONE, "经验酒壶提取流程完成")
+        log_info("经验酒壶提取未到上限", score=Matchs)
+        find_and_click_window(Hwnd, "./pic/guild/确定.png", 0.05, "育成有满级式神 强行提取", "经验酒壶提取成功")
+        return Result(Outcome.DONE, "经验酒壶提取流程完成")
 
     wait_and_dismiss(1)
     # 满经验酒壶情况
     if find_and_click_window(Hwnd, "./pic/guild/经验酒壶满.png", 0.05, "检测到经验酒壶满", "经验酒壶未满"):
-        find_and_click_window(Hwnd, "./pic/guild/提取.png", 0.05, "提取满的经验酒壶", "提取满的经验酒壶失败")
-        Range, Matchs = find_match_in_window(Hwnd, "./pic/guild/提取.png", 0.05, 0)
-        return Tiqu(Range, Matchs)
-    else:
-        # 不满经验酒壶情况
-        if find_and_click_window(Hwnd, "./pic/guild/经验酒壶.png", 0.05, "检测到有经验酒壶", "未检测到经验酒壶"):
-            find_and_click_window(Hwnd, "./pic/guild/提取.png", 0.05, "提取经验酒壶", "提取经验酒壶失败")
-            Range, Matchs = find_match_in_window(Hwnd, "./pic/guild/提取.png", 0.05, 0)
-            return Tiqu(Range, Matchs)
-        else:
-            return Result(Outcome.FAILED, "未检测到经验酒壶")
+        return Tiqu("提取满的经验酒壶")
+    # 不满经验酒壶情况
+    if find_and_click_window(Hwnd, "./pic/guild/经验酒壶.png", 0.05, "检测到有经验酒壶", "未检测到经验酒壶"):
+        return Tiqu("提取经验酒壶")
+    return Result(Outcome.SKIP, "未检测到经验酒壶")
 
 
 # ===== 结界卡奖励 Jiejiekajiangli =====
@@ -734,7 +752,9 @@ def Yucheng(current_state, Hwnd, priority_items=None, Ncard_Mode=None) -> Result
                 if Find:
                     log_info("检测到有空位", score=Matchs)
                     Range, Info = None, None
+                    Search_Damo = False
                     if not Ncard_Mode.enabled:
+                        Search_Damo = True
                         # 进入素材列表
                         if find_and_click_window(Hwnd, "./pic/guild/全部.png", 0.05, "进入全部式神列表", "正处在素材列表中"):
                             wait_and_dismiss(0.5)
@@ -766,8 +786,13 @@ def Yucheng(current_state, Hwnd, priority_items=None, Ncard_Mode=None) -> Result
                             Range, Info = pick_ncard_fallback(Hwnd)
                             Ncard_List = bool(Range)
                         if not Range:
-                            log_step("奉为达摩和N卡都找不到 跳转异常退出界面")
-                            return Result(Outcome.FAILED, "奉为达摩和N卡都找不到")
+                            # 这一轮找过奉为达摩才说「都找不到」；
+                            # N 卡模式下直接扫列表失败只报 N 卡超时
+                            if Search_Damo:
+                                log_step("奉为达摩和N卡都找不到 跳转异常退出界面")
+                                return Result(Outcome.FAILED, "奉为达摩和N卡都找不到")
+                            log_step("N卡列表查找超时 跳转异常退出界面")
+                            return Result(Outcome.FAILED, "N卡列表查找超时")
                         log_info("放上去一个{stars}星N卡".format(stars=Info["stars"]))
                     move_to_range(Hwnd, Range)
                     click(Hwnd, Range, 1)

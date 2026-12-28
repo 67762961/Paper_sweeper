@@ -119,7 +119,7 @@ flowchart LR
 │   ├── hunt/                      狩猎战（麒麟/阴界之门）
 │   ├── thirty/                    寮三十与真蛇
 │   └── team/                      编队预设（部分由 team_preset 动态拼接）
-├── tests/                         pytest 用例（1039 个，纯逻辑不碰窗口）
+├── tests/                         pytest 用例（1047 个，纯逻辑不碰窗口）
 ├── logs/<YYYY-MM>/<YYYY-MM-DD>/run_<时间>_<kind>_<name>/   一次运行的统一运行包
 │   ├── run.log                    日志（GUI 控制台仍同步显示）
 │   ├── run.json                   结果、检查项、错误、图片数等机器可读数据
@@ -654,8 +654,10 @@ TaskRow.config_button（ui/widgets.py）
 
 **主流程成败与整体重试**（`app/Task_Jiejieyangcheng.py`）：
 
-- 「结界界面」分支里两次 `Yucheng`（第一次育成+寄养，经验酒壶提取 `DONE` 后的第二次）返回 `FAILED` 都转「异常退出」；育成里奉为达摩 10 轮找不到会先转 N 卡模式兜底，只有奉为达摩和 N 卡都找不到才算失败（`Result(Outcome.FAILED, "奉为达摩和N卡都找不到")`）。
+- 「结界界面」分支里两次 `Yucheng`（第一次育成+寄养，经验酒壶提取 `DONE` 后的第二次）返回 `FAILED` 都转「异常退出」；育成里 `Ncard_Mode.enabled` 为假时会先找奉为达摩 10 轮，没找到转 N 卡兜底仍失败才报 `Result(Outcome.FAILED, "奉为达摩和N卡都找不到")`；`Ncard_Mode.enabled` 已为真（不再找奉为达摩）或已切到 N 卡列表直扫 `scan_ncard_list` 失败时只报 `Result(Outcome.FAILED, "N卡列表查找超时")`。
 - 第 7 步 `Jiejieka` 是最后一步，`DONE` / `SKIP` / `FAILED` 都不阻塞：`FAILED` 只记 `log_info("放置结界卡失败 …")`，随后照常走「结束」由 `itface_host` 回庭院并按回庭院结果返回 1/0。
+- 第 6 步体力食盒 `Tilishihe`（主流程不消费其返回值）：未检测到食盒 `SKIP`；点 `取出.png` 失败或看不到 `获得奖励.png` → `FAILED`（失败时用 `式神育成.png` 复核是否回到结界界面，不在就按一次 Esc 再看，仍不在则 detail 注明「未能回到结界界面」）；领取成功 `DONE`。
+- 经验酒壶 `Jinyanjiuhu`：不检查点击返回值，只按页面情况分类并打不同日志供反查——`经验酒壶满` / `经验酒壶` 都没检测到 → `SKIP("未检测到经验酒壶")`；点进去没看到 `提取.png` → 记日志、按 Esc 回结界界面后 `FAILED("未检测到提取按钮")`；点 `提取` 后 `提取.png` 仍在 → 打「提取上限」日志、Esc、`SKIP("经验酒壶提取上限")`；`提取.png` 消失 → 打「未到上限」日志、点 `确定`、`DONE("经验酒壶提取流程完成")`。主流程只有 `DONE`（真正提取了、未到上限）才跑第二次 `Yucheng`。
 - `MainTask_Jiejieyangcheng` 的 `work(Account)` 在 `Jiejieyangcheng("庭院界面", Hwnd, Account)` 返回 0 时打一条 `log_step("结界养成失败 从庭院重新再跑一次")`，用同一个窗口再从「庭院界面」整体跑一次，第二次结果作为最终成败。`TaskStopped` 照常上抛不触发重试；只重试一次。
 
 **相关测试**：`tests/test_jiejie_settings.py`、`tests/test_jiejie_dialog.py`、`tests/test_jiejie_yield_scan.py`、`tests/test_wait_loop_exhaustion.py`。

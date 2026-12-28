@@ -633,35 +633,143 @@ def test_tilishihe_outcomes(monkeypatch, mode, expected):
     assert result.outcome is expected
 
 
+def _patch_tilishihe_scene(
+    monkeypatch,
+    *,
+    box=True,
+    take=True,
+    reward=False,
+    in_jiejie=False,
+    jiejie_after_esc=False,
+):
+    """把 Tilishihe 的底层原语换成可编排的假画面，返回 trace。"""
+    state = {"in_jiejie": in_jiejie}
+    trace = {"esc": 0, "match": []}
+
+    def find_click(hwnd, path, *args, **kwargs):
+        if path.endswith("体力食盒.png"):
+            return box
+        if path.endswith("取出.png"):
+            return take
+        return False
+
+    def find_match(hwnd, path, *args, **kwargs):
+        name = path.rsplit("/", 1)[-1]
+        trace["match"].append(name)
+        if name == "获得奖励.png":
+            return ([0, 0, 1, 1], 0.01) if reward else (None, 0.3)
+        if name == "式神育成.png":
+            return ([0, 0, 1, 1], 0.01) if state["in_jiejie"] else (None, 0.3)
+        return (None, 0.3)
+
+    def press_esc(hwnd):
+        trace["esc"] += 1
+        state["in_jiejie"] = jiejie_after_esc
+
+    monkeypatch.setattr(Task_Jiejieyangcheng, "find_and_click_window", find_click)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "find_match_in_window", find_match)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "press_esc", press_esc)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "wait_and_dismiss", lambda *args: None)
+    return trace
+
+
+def test_tilishihe_take_click_missing_returns_failed(monkeypatch):
+    trace = _patch_tilishihe_scene(monkeypatch, take=False, in_jiejie=True)
+
+    result = Task_Jiejieyangcheng.Tilishihe("hwnd")
+
+    assert result.outcome is Outcome.FAILED
+    assert result.detail == "取出体力食盒异常"
+    assert trace["match"] == ["式神育成.png"]
+    assert trace["esc"] == 0
+
+
+def test_tilishihe_take_click_missing_recovers_by_esc(monkeypatch):
+    trace = _patch_tilishihe_scene(monkeypatch, take=False, jiejie_after_esc=True)
+
+    result = Task_Jiejieyangcheng.Tilishihe("hwnd")
+
+    assert result.outcome is Outcome.FAILED
+    assert result.detail == "取出体力食盒异常"
+    assert trace["match"] == ["式神育成.png", "式神育成.png"]
+    assert trace["esc"] == 1
+
+
+def test_tilishihe_take_click_missing_recovery_failure_says_so(monkeypatch):
+    trace = _patch_tilishihe_scene(monkeypatch, take=False)
+
+    result = Task_Jiejieyangcheng.Tilishihe("hwnd")
+
+    assert result.outcome is Outcome.FAILED
+    assert "未能回到结界界面" in result.detail
+    assert trace["esc"] == 1
+
+
+def test_tilishihe_reward_missing_recovers_by_esc(monkeypatch):
+    trace = _patch_tilishihe_scene(monkeypatch, jiejie_after_esc=True)
+
+    result = Task_Jiejieyangcheng.Tilishihe("hwnd")
+
+    assert result.outcome is Outcome.FAILED
+    assert result.detail == "体力食盒领取失败"
+    assert trace["match"] == ["获得奖励.png", "式神育成.png", "式神育成.png"]
+    assert trace["esc"] == 1
+
+
+def test_tilishihe_reward_missing_recovery_failure_says_so(monkeypatch):
+    trace = _patch_tilishihe_scene(monkeypatch)
+
+    result = Task_Jiejieyangcheng.Tilishihe("hwnd")
+
+    assert result.outcome is Outcome.FAILED
+    assert "未能回到结界界面" in result.detail
+    assert trace["match"] == ["获得奖励.png", "式神育成.png", "式神育成.png"]
+    assert trace["esc"] == 1
+
+
 @pytest.mark.parametrize(
-    "mode, expected",
+    "mode, expected, expected_detail",
     [
-        ("cap", Outcome.SKIP),
-        ("done", Outcome.DONE),
-        ("no_jug", Outcome.FAILED),
+        ("cap", Outcome.SKIP, "经验酒壶提取上限"),
+        ("done", Outcome.DONE, "经验酒壶提取流程完成"),
+        ("no_jug", Outcome.SKIP, "未检测到经验酒壶"),
+        ("no_extract", Outcome.FAILED, "未检测到提取按钮"),
     ],
 )
-def test_jinyanjiuhu_outcomes(monkeypatch, mode, expected):
+def test_jinyanjiuhu_outcomes(monkeypatch, mode, expected, expected_detail):
+    extract_matches = {"count": 0}
+    esc_calls = []
+
     def find_click(hwnd, path, *args, **kwargs):
         if path.endswith("经验酒壶满.png"):
             return mode == "cap"
         if path.endswith("经验酒壶.png"):
-            return mode == "done"
+            return mode in ("done", "no_extract")
         return path.endswith(("提取.png", "确定.png"))
 
     def find_match(hwnd, path, *args, **kwargs):
-        if path.endswith("提取.png") and mode == "cap":
-            return ([0, 0, 1, 1], 0.99)
+        if path.endswith("提取.png"):
+            extract_matches["count"] += 1
+            if mode == "cap":
+                return ([0, 0, 1, 1], 0.99)
+            if mode == "done" and extract_matches["count"] == 1:
+                return ([0, 0, 1, 1], 0.99)
+            return (None, 0.1)
         return (None, 0.1)
 
     monkeypatch.setattr(Task_Jiejieyangcheng, "wait_and_dismiss", lambda *args: None)
     monkeypatch.setattr(Task_Jiejieyangcheng, "find_and_click_window", find_click)
     monkeypatch.setattr(Task_Jiejieyangcheng, "find_match_in_window", find_match)
-    monkeypatch.setattr(Task_Jiejieyangcheng, "press_esc", lambda *args: None)
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "press_esc", lambda *args: esc_calls.append("esc")
+    )
 
     result = Task_Jiejieyangcheng.Jinyanjiuhu("hwnd")
 
     assert result.outcome is expected
+    assert result.detail == expected_detail
+    # 上限和「没看到提取按钮」都要按 Esc 离开酒壶页；其余分支不需要
+    assert len(esc_calls) == (1 if mode in ("cap", "no_extract") else 0)
 
 
 def _patch_worksalary_scene(
@@ -1335,6 +1443,70 @@ def test_yucheng_ncard_fallback_failure_returns_timeout(monkeypatch):
     assert result.outcome is Outcome.FAILED
     assert result.detail == "奉为达摩和N卡都找不到"
     assert clicks == []
+
+
+def test_yucheng_ncard_mode_fallback_failure_reports_ncard_timeout(monkeypatch):
+    """育成：共享状态已开启 N 卡模式时不再找奉为达摩，N 卡找不到只报「N卡列表查找超时」。"""
+    damo_calls = 0
+
+    def find_click(hwnd, path, *args, **kwargs):
+        return not path.endswith("满级达摩.png")
+
+    _patch_jiejieyangcheng_main(
+        monkeypatch, find_click, lambda *args, **kwargs: ([0, 0, 1, 1], 0.99)
+    )
+
+    def pick_damo(hwnd):
+        nonlocal damo_calls
+        damo_calls += 1
+        return (None, None)
+
+    monkeypatch.setattr(Task_Jiejieyangcheng, "pick_damo_candidate", pick_damo)
+    ncard_state = Task_Jiejieyangcheng.NcardState(enabled=True)
+
+    result = Task_Jiejieyangcheng.Yucheng("育成界面", "hwnd", (), ncard_state)
+
+    assert result.outcome is Outcome.FAILED
+    assert result.detail == "N卡列表查找超时"
+    assert damo_calls == 0
+
+
+def test_yucheng_ncard_list_rescan_failure_reports_ncard_timeout(monkeypatch):
+    """育成：已切到 N 卡列表后，后续空位直扫 scan_ncard_list 失败报「N卡列表查找超时」。"""
+    ncard_box = [[30, 700], [92, 738]]
+    state = {"placed": 0}
+    scan_calls = 0
+
+    def find_click(hwnd, path, *args, **kwargs):
+        return not path.endswith("满级达摩.png")
+
+    def find_match(hwnd, path, *args, **kwargs):
+        if path.endswith("放入式神.png") and state["placed"] >= 2:
+            return (None, 0.1)
+        return ([0, 0, 1, 1], 0.99)
+
+    def pick_ncard(hwnd):
+        state["placed"] += 1
+        return (ncard_box, {"stars": 2})
+
+    def scan_ncard(hwnd):
+        nonlocal scan_calls
+        scan_calls += 1
+        return (None, None)
+
+    _patch_jiejieyangcheng_main(monkeypatch, find_click, find_match)
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "pick_damo_candidate", lambda hwnd: (None, None)
+    )
+    monkeypatch.setattr(Task_Jiejieyangcheng, "pick_ncard_fallback", pick_ncard)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "scan_ncard_list", scan_ncard)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "click", lambda hwnd, loc, wait: 1)
+
+    result = Task_Jiejieyangcheng.Yucheng("育成界面", "hwnd", ())
+
+    assert result.outcome is Outcome.FAILED
+    assert result.detail == "N卡列表查找超时"
+    assert scan_calls == 1
 
 
 def test_jiyang_ncard_fallback_clicks_ncard_box_after_ten_damo_misses(monkeypatch):
