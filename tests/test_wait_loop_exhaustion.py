@@ -1248,14 +1248,69 @@ def test_yucheng_ncard_protection_skips_damo_and_rescans_ncard_list(monkeypatch)
     monkeypatch.setattr(
         Task_Jiejieyangcheng, "click", lambda hwnd, loc, wait: clicks.append(loc) or 1
     )
+    ncard_state = Task_Jiejieyangcheng.NcardState()
 
-    result = Task_Jiejieyangcheng.Yucheng("育成界面", "hwnd", ())
+    result = Task_Jiejieyangcheng.Yucheng("育成界面", "hwnd", (), ncard_state)
 
     assert result.outcome is Outcome.DONE
     assert damo_calls == 10  # 只在第一次空位找过达摩
     assert fallback_calls == 1  # 只在第一次从素材切到 N 卡
     assert scan_calls == 1  # 第二个空位直接扫 N 卡列表
     assert clicks == [ncard_box, ncard_box]
+    assert ncard_state.enabled is True
+
+
+def test_yucheng_accepts_shared_ncard_state_already_enabled(monkeypatch):
+    """已开启共享 N 卡状态时从「全部」筛选切到 N 卡；同轮第二个空位直接扫当前列表。"""
+    ncard_box = [[30, 700], [92, 738]]
+    clicks = []
+    clicked_paths = []
+    state = {"placed": 0}
+    damo_calls = 0
+    scan_calls = 0
+
+    def find_click(hwnd, path, *args, **kwargs):
+        if path.endswith(("满级达摩.png", "寄养入口.png")):
+            return False
+        clicked_paths.append(path)
+        return True
+
+    def find_match(hwnd, path, *args, **kwargs):
+        if path.endswith("放入式神.png") and state["placed"] >= 2:
+            return (None, 0.1)
+        if path.endswith("素材按钮.png"):
+            return (None, 0.343)
+        return ([0, 0, 1, 1], 0.99)
+
+    def pick_damo(hwnd):
+        nonlocal damo_calls
+        damo_calls += 1
+        return (None, None)
+
+    def pick_ncard(hwnd):
+        nonlocal scan_calls
+        scan_calls += 1
+        state["placed"] += 1
+        return (ncard_box, {"stars": 2})
+
+    real_fallback = Task_Jiejieyangcheng.pick_ncard_fallback
+    _patch_jiejieyangcheng_main(monkeypatch, find_click, find_match)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "pick_damo_candidate", pick_damo)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "pick_ncard_fallback", real_fallback)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "pick_ncard_candidate", pick_ncard)
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "click", lambda hwnd, loc, wait: clicks.append(loc) or 1
+    )
+    ncard_state = Task_Jiejieyangcheng.NcardState(enabled=True)
+
+    result = Task_Jiejieyangcheng.Yucheng("育成界面", "hwnd", (), ncard_state)
+
+    assert result.outcome is Outcome.DONE
+    assert damo_calls == 0
+    assert scan_calls == 2
+    assert clicks == [ncard_box, ncard_box]
+    assert clicked_paths == ["./pic/guild/全部.png", Task_Jiejieyangcheng.NCARD_ICON_PIC]
+    assert ncard_state.enabled is True
 
 
 def test_yucheng_ncard_fallback_failure_returns_timeout(monkeypatch):
@@ -1317,13 +1372,15 @@ def test_jiyang_ncard_fallback_clicks_ncard_box_after_ten_damo_misses(monkeypatc
     monkeypatch.setattr(
         Task_Jiejieyangcheng, "Jiyang", lambda *args: pytest.fail("不应递归调用 Jiyang")
     )
+    ncard_state = Task_Jiejieyangcheng.NcardState()
 
-    result = real_jiyang("寄养结界", "hwnd", ())
+    result = real_jiyang("寄养结界", "hwnd", (), ncard_state)
     assert result.outcome is Outcome.DONE
     assert result.detail == "寄养任务完成"
     assert damo_calls == 10
     assert fallback_calls == 1
     assert clicks == [ncard_box]
+    assert ncard_state.enabled is True
 
 
 def test_jiyang_ncard_fallback_failure_returns_failed_result(monkeypatch):
@@ -1483,7 +1540,7 @@ def test_jiyang_loop_uses_single_thirty_round_budget_across_state_transitions(mo
 
 
 def test_yucheng_passes_ncard_flag_to_jiyang_after_damo_search_failed(monkeypatch):
-    """育成第一次空位 10 轮没找到奉为达摩 → Ncard_Mode=True 传给寄养的 Jiyang。"""
+    """育成第一次空位 10 轮没找到奉为达摩 → 共享 NcardState 已开启并传给 Jiyang。"""
     ncard_box = [[30, 700], [92, 738]]
     clicks = []
     state = {"placed": 0}
@@ -1530,7 +1587,8 @@ def test_yucheng_passes_ncard_flag_to_jiyang_after_damo_search_failed(monkeypatc
     assert clicks == [ncard_box]
     assert len(jiyang_calls) == 1
     assert jiyang_calls[0][0] == "寄养列表"
-    assert jiyang_calls[0][3] is True
+    assert isinstance(jiyang_calls[0][3], Task_Jiejieyangcheng.NcardState)
+    assert jiyang_calls[0][3].enabled is True
 
 
 def test_jiyang_ncard_flag_skips_damo_and_keeps_flag_in_loop(monkeypatch):
@@ -1761,6 +1819,46 @@ def test_jiejieyangcheng_second_yucheng_timeout_stops_immediately(monkeypatch):
     assert trace["calls"].count("Jinyanjiuhu") == 1
     assert "Jiejieka" not in trace["calls"]
     assert trace["host_calls"] == ["hwnd"]
+
+
+def test_jiejieyangcheng_shares_ncard_state_between_two_yucheng_calls(monkeypatch):
+    """同一次结界养成两次 Yucheng 共用 N 卡状态；再次运行重新从关闭开始。"""
+    _patch_jiejieyangcheng_main(
+        monkeypatch, lambda *args: True, lambda *args: (None, 0.1)
+    )
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "Jinyanjiuhu", lambda hwnd: Result(Outcome.DONE)
+    )
+    states = []
+
+    def fake_yucheng(*args):
+        state = args[3]
+        states.append(state)
+        if len(states) == 1:
+            assert state.enabled is False
+            state.enabled = True
+        else:
+            assert state.enabled is True
+        return Result(Outcome.DONE)
+
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Yucheng", fake_yucheng)
+
+    result = Task_Jiejieyangcheng.Jiejieyangcheng("结界界面", "hwnd", None)
+
+    assert result == 1
+    assert len(states) == 2
+    assert isinstance(states[0], Task_Jiejieyangcheng.NcardState)
+    assert states[0] is states[1]
+    assert states[0].enabled is True
+
+    first_state = states[0]
+    states.clear()
+    result = Task_Jiejieyangcheng.Jiejieyangcheng("结界界面", "hwnd", None)
+
+    assert result == 1
+    assert len(states) == 2
+    assert states[0] is states[1]
+    assert states[0] is not first_state
 
 
 @pytest.mark.parametrize(

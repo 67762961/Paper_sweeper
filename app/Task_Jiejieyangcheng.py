@@ -55,6 +55,20 @@ class Result:
     detail: str = ""
 
 
+@dataclass
+class NcardState:
+    """同一次结界养成内共享的 N 卡保护状态。"""
+
+    enabled: bool = False
+
+
+def _ncard_state(value):
+    """把旧 bool 参数或新的 NcardState 统一成 NcardState。"""
+    if isinstance(value, NcardState):
+        return value
+    return NcardState(bool(value))
+
+
 def MainTask_Jiejieyangcheng():
     """
     结界养成主任务
@@ -119,6 +133,8 @@ def Jiejieyangcheng(current_state, Hwnd, Account=None):
     for start in range(0, len(priority_items), 3):
         log_info("寄养 " + "→".join(priority_items[start:start + 3]))
 
+    # 同一账号本次结界养成里，两次育成和寄养共用一份 N 卡保护状态。
+    ncard_state = NcardState()
     log_step("从{First_state}开始".format(First_state=current_state))
     for step in range(30):
         match current_state:
@@ -159,7 +175,7 @@ def Jiejieyangcheng(current_state, Hwnd, Account=None):
                 # 领取结界卡奖励（没看到奖励时会顺手点运行中，第 7 步仍会复核）
                 Jiejiekajiangli(Hwnd)
 
-                yucheng_result = Yucheng("结界界面", Hwnd, priority_items)
+                yucheng_result = Yucheng("结界界面", Hwnd, priority_items, ncard_state)
                 if yucheng_result.outcome is Outcome.FAILED:
                     log_step("育成超时 跳转异常退出界面")
                     current_state = "异常退出"
@@ -170,7 +186,7 @@ def Jiejieyangcheng(current_state, Hwnd, Account=None):
 
                 # 经验酒壶 领取后育成
                 if Jinyanjiuhu(Hwnd).outcome is Outcome.DONE:
-                    yucheng_result = Yucheng("结界界面", Hwnd, priority_items)
+                    yucheng_result = Yucheng("结界界面", Hwnd, priority_items, ncard_state)
                     if yucheng_result.outcome is Outcome.FAILED:
                         log_step("育成超时 跳转异常退出界面")
                         current_state = "异常退出"
@@ -637,10 +653,23 @@ def scan_ncard_list(hwnd):
 def pick_ncard_fallback(hwnd):
     """素材列表 10 轮没找到合格奉为达摩 → 切到 N 卡列表，翻 10 轮找 2 星未满的 N 卡
 
-    进入方式：点左下角筛选按钮（素材态）打开下拉 → 点 N 图标 → 等 0.5 秒。
+    进入方式：点左下角筛选按钮打开下拉 → 点 N 图标 → 等 0.5 秒。
+    首次从素材列表进入时筛选按钮显示「素材」；已开启 N 卡保护后重新进入育成时显示「全部」，
+    两种起点都要能打开筛选菜单。
     :return: (Range, info)；没有合格 N 卡时返回 (None, None)
     """
-    if not find_and_click_window(hwnd, "./pic/guild/素材按钮.png", 0.05, "点开筛选菜单", "未检测到筛选按钮"):
+    Filter_Pic = None
+    Filter_Score = None
+    for Pic in ("./pic/guild/素材按钮.png", "./pic/guild/全部.png"):
+        Range, Matchs = find_match_in_window(hwnd, Pic, 0.05, 0)
+        if Range:
+            Filter_Pic = Pic
+            Filter_Score = Matchs
+            break
+    if Filter_Pic is None:
+        log_info("未检测到筛选按钮", score=Filter_Score)
+        return None, None
+    if not find_and_click_window(hwnd, Filter_Pic, 0.05, "点开筛选菜单", "未检测到筛选按钮"):
         return None, None
     wait_and_dismiss(0.5)
     if not find_and_click_window(hwnd, NCARD_ICON_PIC, NCARD_ICON_THRESHOLD, "切换到N卡列表", "未检测到N卡图标"):
@@ -649,20 +678,21 @@ def pick_ncard_fallback(hwnd):
     return scan_ncard_list(hwnd)
 
 
-def Yucheng(current_state, Hwnd, priority_items=None) -> Result:
+def Yucheng(current_state, Hwnd, priority_items=None, Ncard_Mode=None) -> Result:
     """
     结界育成
     :param current_state:   起始界面状态
     :param Hwnd:            窗口句柄
     :param priority_items:  寄养 12 项完整顺序；None 表示用默认顺序
+    :param Ncard_Mode:      共享的 N 卡保护状态；None/False 关闭，True 开启
     """
     if priority_items is None:
         priority_items = normalize_jiejie_priority(None)
+    Ncard_Mode = _ncard_state(Ncard_Mode)
     wait_and_dismiss(1)
     # 进入结界育成
     log_step("从{First_state}开始育成任务".format(First_state=current_state))
     # 奉为达摩 10 轮找不到就进 N 卡保护：之后有空位直接找 N 卡，不再回头找奉为达摩
-    Ncard_Mode = False
     Ncard_List = False
     for step in range(30):
         match current_state:
@@ -700,7 +730,7 @@ def Yucheng(current_state, Hwnd, priority_items=None) -> Result:
                 if Find:
                     log_info("检测到有空位", score=Matchs)
                     Range, Info = None, None
-                    if not Ncard_Mode:
+                    if not Ncard_Mode.enabled:
                         # 进入素材列表
                         if find_and_click_window(Hwnd, "./pic/guild/全部.png", 0.05, "进入全部式神列表", "正处在素材列表中"):
                             wait_and_dismiss(0.5)
@@ -721,7 +751,7 @@ def Yucheng(current_state, Hwnd, priority_items=None) -> Result:
                             log_info("放上去一个{stars}星奉为达摩".format(stars=Info["stars"]))
                         else:
                             # 10 轮翻完都没有合格奉为达摩 → 进 N 卡保护，后面不再找达摩
-                            Ncard_Mode = True
+                            Ncard_Mode.enabled = True
 
                     if not Range:
                         # N 卡保护：第一次从素材列表点筛选切到 N 卡列表；
@@ -1168,9 +1198,10 @@ def Jiyang_refresh(Hwnd):
     return True
 
 
-def Jiyang(current_state, Hwnd, priority_items, Ncard_Mode=False) -> Result:
+def Jiyang(current_state, Hwnd, priority_items, Ncard_Mode=None) -> Result:
+    Ncard_Mode = _ncard_state(Ncard_Mode)
     log_step("从{First_state}开始寄养任务".format(First_state=current_state))
-    if Ncard_Mode:
+    if Ncard_Mode.enabled:
         log_info("N卡保护已开启 跳过奉为达摩直接找N卡")
     for step in range(30):
         wait_and_dismiss(1)
@@ -1257,7 +1288,7 @@ def Jiyang(current_state, Hwnd, priority_items, Ncard_Mode=False) -> Result:
                 else:
                     log_info("有寄养位", score=Matchs)
                     Range, Info = None, None
-                    if Ncard_Mode:
+                    if Ncard_Mode.enabled:
                         # 已进 N 卡保护：筛选按钮是「全部」态，直接点开下拉切 N 卡列表，不再绕素材列表
                         if not find_and_click_window(Hwnd, "./pic/guild/全部.png", 0.05, "点开筛选菜单", "未检测到筛选按钮"):
                             log_step("未检测到筛选按钮 跳转异常退出界面")
@@ -1292,7 +1323,8 @@ def Jiyang(current_state, Hwnd, priority_items, Ncard_Mode=False) -> Result:
                             log_info("放上去一个{stars}星奉为达摩".format(stars=Info["stars"]))
 
                         if not Range:
-                            # 这里 10 轮没找到奉为达摩 → 直接切 N 卡列表兜底
+                            # 10 轮没找到奉为达摩 → 打开共享的 N 卡保护，直接切 N 卡列表兜底
+                            Ncard_Mode.enabled = True
                             Range, Info = pick_ncard_fallback(Hwnd)
                             if not Range:
                                 log_step("奉为达摩查找超时 跳转异常退出界面")

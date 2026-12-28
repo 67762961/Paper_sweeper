@@ -171,16 +171,18 @@ def test_pick_ncard_fallback_clicks_su_then_n_icon_and_scans(monkeypatch):
     assert scans == 2
     assert trace["scrolls"] == 1
     # 翻页锚点用两颗亮勾玉，不再用「育」字角标
-    assert trace["matched"] == ["./pic/guild/翻页锚点.png"]
+    assert trace["matched"] == ["./pic/guild/素材按钮.png", "./pic/guild/翻页锚点.png"]
 
 
 def test_pick_ncard_fallback_returns_none_when_filter_button_missing(monkeypatch):
-    """左下角筛选按钮找不到（下拉打不开）→ 直接返回 None，不去找 N 图标。"""
+    """左下角筛选按钮（素材、全部）都找不到 → 直接返回 None，不去找 N 图标。"""
     trace = _patch_fallback_io(monkeypatch)
-    monkeypatch.setattr(
-        Task, "find_and_click_window",
-        lambda hwnd, path, *a, **k: trace["clicked"].append(path) or False,
-    )
+
+    def fake_find_match(hwnd, path, *args, **kwargs):
+        trace["matched"].append(path)
+        return (None, 0.343)
+
+    monkeypatch.setattr(Task, "find_match_in_window", fake_find_match)
     scans = 0
 
     def pick(hwnd):
@@ -192,8 +194,35 @@ def test_pick_ncard_fallback_returns_none_when_filter_button_missing(monkeypatch
 
     assert Task.pick_ncard_fallback("hwnd") == (None, None)
     assert scans == 0
-    assert trace["clicked"][0].endswith("素材按钮.png")
-    assert len(trace["clicked"]) == 1
+    assert trace["clicked"] == []
+    assert trace["matched"] == ["./pic/guild/素材按钮.png", "./pic/guild/全部.png"]
+
+
+def test_pick_ncard_fallback_clicks_all_when_filter_is_all(monkeypatch):
+    """已开启 N 卡保护后重新进入育成：筛选按钮是「全部」，也能切到 N 卡列表。"""
+    trace = _patch_fallback_io(monkeypatch)
+
+    def fake_find_match(hwnd, path, *args, **kwargs):
+        trace["matched"].append(path)
+        if path.endswith("素材按钮.png"):
+            return (None, 0.343)
+        return ([0, 0, 1, 1], 0.99)
+
+    monkeypatch.setattr(Task, "find_match_in_window", fake_find_match)
+    picked_box = [[30, 700], [92, 738]]
+    scans = 0
+
+    def pick(hwnd):
+        nonlocal scans
+        scans += 1
+        return (picked_box, {"stars": 2})
+
+    monkeypatch.setattr(Task, "pick_ncard_candidate", pick)
+
+    assert Task.pick_ncard_fallback("hwnd") == (picked_box, {"stars": 2})
+    assert trace["clicked"] == ["./pic/guild/全部.png", Task.NCARD_ICON_PIC]
+    assert trace["matched"] == ["./pic/guild/素材按钮.png", "./pic/guild/全部.png"]
+    assert scans == 1
 
 
 def test_pick_ncard_fallback_returns_none_when_n_icon_missing(monkeypatch):
