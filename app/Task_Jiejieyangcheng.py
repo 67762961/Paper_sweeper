@@ -73,11 +73,16 @@ def MainTask_Jiejieyangcheng():
     """
     结界养成主任务
     """
-    run_accounts_task(
-        "结界养成",
-        ready_after(6),
-        work=lambda Account: Jiejieyangcheng("庭院界面", ensure_window(Account), Account),
-    )
+    def work(Account):
+        # 偶发卡顿可能让整趟失败，失败一次就从庭院重新整体再跑一次；
+        # 第二次仍失败才交给 run_accounts_task 记失败。TaskStopped 是异常，不会触发重试。
+        Hwnd = ensure_window(Account)
+        if Jiejieyangcheng("庭院界面", Hwnd, Account):
+            return True
+        log_step("结界养成失败 从庭院重新再跑一次")
+        return bool(Jiejieyangcheng("庭院界面", Hwnd, Account))
+
+    run_accounts_task("结界养成", ready_after(6), work=work)
 
 
 # 寄养列表每次滚动的档位（scroll_wheel 的单位是「滚轮格」，一屏约 4 行）。
@@ -195,14 +200,13 @@ def Jiejieyangcheng(current_state, Hwnd, Account=None):
                 # 领取体力食盒
                 Tilishihe(Hwnd)
 
-                # 放置结界卡：运行中由 Jiejieka 开头复核并返回 SKIP
+                # 放置结界卡：运行中由 Jiejieka 开头复核并返回 SKIP。
+                # 它是最后一步，失败也不阻塞整趟，照常走「结束」回庭院。
                 jieka_result = Jiejieka(Hwnd, card_order)
                 if jieka_result.outcome is Outcome.FAILED:
-                    log_step("跳转异常退出界面")
-                    current_state = "异常退出"
-                else:
-                    log_step("跳转结束")
-                    current_state = "结束"
+                    log_info("放置结界卡失败 " + (jieka_result.detail or "未知原因"))
+                log_step("跳转结束")
+                current_state = "结束"
 
             case "结束":
                 return 1 if itface_host(Hwnd) else 0
@@ -762,8 +766,8 @@ def Yucheng(current_state, Hwnd, priority_items=None, Ncard_Mode=None) -> Result
                             Range, Info = pick_ncard_fallback(Hwnd)
                             Ncard_List = bool(Range)
                         if not Range:
-                            log_step("奉为达摩查找超时 跳转异常退出界面")
-                            return Result(Outcome.FAILED, "奉为达摩查找超时")
+                            log_step("奉为达摩和N卡都找不到 跳转异常退出界面")
+                            return Result(Outcome.FAILED, "奉为达摩和N卡都找不到")
                         log_info("放上去一个{stars}星N卡".format(stars=Info["stars"]))
                     move_to_range(Hwnd, Range)
                     click(Hwnd, Range, 1)
@@ -1300,7 +1304,7 @@ def Jiyang(current_state, Hwnd, priority_items, Ncard_Mode=None) -> Result:
                         wait_and_dismiss(0.5)
                         Range, Info = scan_ncard_list(Hwnd)
                         if not Range:
-                            log_step("奉为达摩查找超时 跳转异常退出界面")
+                            log_step("N卡列表查找超时 跳转异常退出界面")
                             return Result(Outcome.FAILED, "N卡列表查找超时")
                         log_info("放上去一个{stars}星N卡".format(stars=Info["stars"]))
                     else:
@@ -1327,8 +1331,8 @@ def Jiyang(current_state, Hwnd, priority_items, Ncard_Mode=None) -> Result:
                             Ncard_Mode.enabled = True
                             Range, Info = pick_ncard_fallback(Hwnd)
                             if not Range:
-                                log_step("奉为达摩查找超时 跳转异常退出界面")
-                                return Result(Outcome.FAILED, "奉为达摩查找超时")
+                                log_step("奉为达摩和N卡都找不到 跳转异常退出界面")
+                                return Result(Outcome.FAILED, "奉为达摩和N卡都找不到")
                             log_info("放上去一个{stars}星N卡".format(stars=Info["stars"]))
                     move_to_range(Hwnd, Range)
                     click(Hwnd, Range, 1)

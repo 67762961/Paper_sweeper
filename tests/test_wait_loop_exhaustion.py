@@ -1314,7 +1314,7 @@ def test_yucheng_accepts_shared_ncard_state_already_enabled(monkeypatch):
 
 
 def test_yucheng_ncard_fallback_failure_returns_timeout(monkeypatch):
-    """育成：奉为达摩没有，N 卡兜底也没有 → FAILED「奉为达摩查找超时」。"""
+    """育成：奉为达摩没有，N 卡兜底也没有 → FAILED「奉为达摩和N卡都找不到」。"""
     clicks = []
 
     def find_click(hwnd, path, *args, **kwargs):
@@ -1333,7 +1333,7 @@ def test_yucheng_ncard_fallback_failure_returns_timeout(monkeypatch):
     result = Task_Jiejieyangcheng.Yucheng("育成界面", "hwnd", ())
 
     assert result.outcome is Outcome.FAILED
-    assert result.detail == "奉为达摩查找超时"
+    assert result.detail == "奉为达摩和N卡都找不到"
     assert clicks == []
 
 
@@ -1401,7 +1401,7 @@ def test_jiyang_ncard_fallback_failure_returns_failed_result(monkeypatch):
 
     result = real_jiyang("寄养结界", "hwnd", ())
     assert result.outcome is Outcome.FAILED
-    assert result.detail == "奉为达摩查找超时"
+    assert result.detail == "奉为达摩和N卡都找不到"
     assert clicks == []
 
 
@@ -1862,13 +1862,13 @@ def test_jiejieyangcheng_shares_ncard_state_between_two_yucheng_calls(monkeypatc
 
 
 @pytest.mark.parametrize(
-    "jieka_outcome, expected",
-    [(Outcome.DONE, 1), (Outcome.SKIP, 1), (Outcome.FAILED, 0)],
+    "jieka_outcome",
+    [Outcome.DONE, Outcome.SKIP, Outcome.FAILED],
 )
-def test_jiejieyangcheng_calls_jiejieka_after_reward_and_uses_its_outcome(
-    monkeypatch, jieka_outcome, expected
+def test_jiejieyangcheng_calls_jiejieka_after_reward_and_finishes_normally(
+    monkeypatch, jieka_outcome
 ):
-    """第 1 步已领到奖励后第 7 步仍要放卡；SKIP/DONE 通过，FAILED 整趟失败。"""
+    """第 1 步已领到奖励后第 7 步仍要放卡；放卡是最后一步，DONE/SKIP/FAILED 都走结束回庭院。"""
     trace = _patch_jiejieyangcheng_main(
         monkeypatch, lambda *args: True, lambda *args: (None, 0.1)
     )
@@ -1888,7 +1888,7 @@ def test_jiejieyangcheng_calls_jiejieka_after_reward_and_uses_its_outcome(
 
     result = Task_Jiejieyangcheng.Jiejieyangcheng("结界界面", "hwnd", None)
 
-    assert result == expected
+    assert result == 1
     assert trace["calls"] == [
         "Jiyangjiangli",
         "Jiejiekajiangli",
@@ -1900,6 +1900,44 @@ def test_jiejieyangcheng_calls_jiejieka_after_reward_and_uses_its_outcome(
         "Jiejieka",
     ]
     assert trace["host_calls"] == ["hwnd"]
+
+
+@pytest.mark.parametrize(
+    "outcomes, expected_result, expected_runs",
+    [([1], True, 1), ([0, 1], True, 2), ([0, 0], False, 2)],
+)
+def test_maintask_jiejieyangcheng_retries_once_on_failure(
+    monkeypatch, outcomes, expected_result, expected_runs
+):
+    """整体失败一次就从庭院重新再跑一次；首次成功不重试，第二次仍失败才判失败。"""
+    starts = []
+    steps = []
+    results = iter(outcomes)
+
+    def fake_jiejie(current_state, hwnd, account):
+        starts.append((current_state, hwnd, account))
+        return next(results)
+
+    work_results = []
+
+    def fake_run_accounts_task(name, ready, work, window=None, write_back=True):
+        assert name == "结界养成"
+        work_results.append(work("master"))
+
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "run_accounts_task", fake_run_accounts_task
+    )
+    monkeypatch.setattr(Task_Jiejieyangcheng, "ensure_window", lambda account: "hwnd")
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Jiejieyangcheng", fake_jiejie)
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "log_step", lambda text, *args, **kwargs: steps.append(text)
+    )
+
+    Task_Jiejieyangcheng.MainTask_Jiejieyangcheng()
+    assert work_results == [expected_result]
+    assert starts == [("庭院界面", "hwnd", "master")] * expected_runs
+    retry_logs = [text for text in steps if "从庭院重新再跑一次" in text]
+    assert len(retry_logs) == (1 if expected_runs == 2 else 0)
 
 
 def test_jiejieyangcheng_courtyard_enters_guild_and_jiejie(monkeypatch):
