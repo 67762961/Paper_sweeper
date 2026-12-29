@@ -25,12 +25,13 @@ PIC_DIR_NAME = "pic"
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".bmp", ".webp"}
 
 # 不参与检查的目录
-# .dsh-scratch 是本地收容所（备份源码、一次性脚本），里面会有历史版本的 ./pic 引用，
-# 扫描它会报出大量"引用了不存在的图片"，属于噪音。
+# .agent-scratch / .dsh-scratch 是本地收容所（备份源码、一次性脚本），里面会有历史版本的
+# ./pic 引用，扫描它会报出大量"引用了不存在的图片"，属于噪音。
 # tests 里的 ./pic/... 是构造出来的测试数据，不是真实模板引用。
 SKIP_DIRS = {
     ".venv",
     ".git",
+    ".agent-scratch",
     ".dsh-scratch",
     "__pycache__",
     "build",

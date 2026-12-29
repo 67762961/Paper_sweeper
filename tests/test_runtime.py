@@ -93,7 +93,7 @@ def iter_source_files():
 
     dev/ 里是个人调试脚本（不入库），不参与这条约定检查。
     """
-    skip = {".venv", ".git", "__pycache__", ".dsh-scratch", "build", "dist", "logs", "config", "state", "dev"}
+    skip = {".venv", ".git", "__pycache__", ".agent-scratch", ".dsh-scratch", "build", "dist", "logs", "config", "state", "dev"}
     for root, dirs, files in os.walk(PROJECT_ROOT):
         dirs[:] = [d for d in dirs if d not in skip]
         for name in files:

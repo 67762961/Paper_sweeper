@@ -4,7 +4,7 @@
 工具本身是"检查别人"的，一旦它自己误判，就会给出误导性的结论。
 这里覆盖两类曾经出过的问题：
 
-1. 收容所（.dsh-scratch/）里的历史源码被当成项目代码扫描，
+1. 收容所（.agent-scratch/、旧名 .dsh-scratch/）里的历史源码被当成项目代码扫描，
    报出大量"引用了不存在的图片"——属于噪音，必须跳过。
 2. pic/ 下的说明文档（README.md）被当成模板图，报成"未被引用"——它不是图片。
 """
@@ -24,7 +24,8 @@ import check_pics  # noqa: E402
 
 
 def test_skip_dirs_contains_scratch():
-    assert ".dsh-scratch" in check_pics.SKIP_DIRS, "收容所必须跳过，否则备份里的旧路径会污染检查结果"
+    for name in (".agent-scratch", ".dsh-scratch"):
+        assert name in check_pics.SKIP_DIRS, f"收容所 {name} 必须跳过，否则备份里的旧路径会污染检查结果"
 
 
 def test_skip_dirs_contains_common_noise():
@@ -59,6 +60,7 @@ def test_iter_source_files_skips_scratch(project_root):
     assert files, "至少应扫到项目源码"
     for path in files:
         rel = os.path.relpath(path, project_root).replace("\\", "/")
+        assert not rel.startswith(".agent-scratch/"), f"收容所文件被扫描: {rel}"
         assert not rel.startswith(".dsh-scratch/"), f"收容所文件被扫描: {rel}"
         assert "/__pycache__/" not in rel
 
