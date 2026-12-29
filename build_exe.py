@@ -10,7 +10,7 @@
 说明：
 - 打包配置来自项目根目录的 GUI.spec（onefile、无控制台窗口），通过 --distpath 指定输出位置。
 - PyInstaller 的中间产物（分析结果、依赖拷贝）默认写到源码树的 build/ 目录，
-  会污染根目录；本脚本通过 --workpath 统一改写到收容所 .dsh-scratch/build-tmp/pyinstaller/，
+  会污染根目录；本脚本通过 --workpath 统一改写到收容所 .agent-scratch/build-tmp/pyinstaller/，
   该目录已被 .gitignore 忽略，可随时整体删除。
 - pic/ 与 config/ 属于运行期外部资源，不打进 exe；exe 需要和它们放在同一目录下运行。
 - ui/window.py 会 import runtime，因此打包前若缺少 runtime.py 会自动生成最小版本（stop_thread = False）。
@@ -40,7 +40,7 @@ RUNTIME_PY = "runtime.py"
 LEGACY_CONFIG_PY = "config.py"
 
 # 构建中间产物目录：放到收容所里，避免 PyInstaller 在源码树里建 build/
-SCRATCH_DIR = os.path.join(PROJECT_ROOT, ".dsh-scratch", "build-tmp", "pyinstaller")
+SCRATCH_DIR = os.path.join(PROJECT_ROOT, ".agent-scratch", "build-tmp", "pyinstaller")
 WORK_PATH = os.path.join(SCRATCH_DIR, "work")
 DIST_PATH = os.path.join(SCRATCH_DIR, "dist")
 
@@ -226,7 +226,7 @@ def main():
     parser.add_argument(
         "--fresh",
         action="store_true",
-        help="先清空构建缓存（.dsh-scratch/build-tmp）与历史遗留的 build/、dist/，做全新构建",
+        help="先清空构建缓存（.agent-scratch/build-tmp）与历史遗留的 build/、dist/，做全新构建",
     )
     args = parser.parse_args()
 
