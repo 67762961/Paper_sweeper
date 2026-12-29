@@ -302,21 +302,22 @@ def jiejie_read_yield(img, box=None):
     if len(Lines) < 2:
         return None
 
-    # 只保留「字高接近最大字高」的行：真正的数字行字号统一，
-    # 而界面上的小图标、标点会形成矮行，先剔掉再取最后一行。
-    Heights = [sorted(g[3] for g in Line)[len(Line) // 2] for Line in Lines]
-    Top = max(Heights)
-    Digit_lines = [Line for Line, Med in zip(Lines, Heights) if Med >= Top * 0.85]
-    if len(Digit_lines) < 2:
-        return None
-
-    # 最后一行就是收益行（上一行是「式神经验 +NNNNN」，字号相同但数值不是收益）
-    Run = _digit_rightmost_run(Digit_lines[-1])
-    if not Run:
-        return None
-
+    # 只认真正能读成数字的行：面板上的装饰描边、按钮文字等噪声行
+    # 可能比数字行更高，不能再用「所有行的最大高度」当基准。
+    # 正常面板恰好两行数字：先「式神经验」，后「勾玉/体力」收益行。
     Prototypes = _digit_prototypes()
-    return _digit_read_run(Run, Prototypes)
+    Read_lines = 0
+    for Line in Lines:
+        Run = _digit_rightmost_run(Line)
+        if not Run:
+            continue
+        Value = _digit_read_run(Run, Prototypes)
+        if Value is None:
+            continue
+        Read_lines += 1
+        if Read_lines == 2:
+            return Value
+    return None
 
 
 def _long_wait_and_dismiss(seconds):

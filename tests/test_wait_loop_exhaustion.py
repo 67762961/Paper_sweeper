@@ -465,28 +465,28 @@ def test_jiejieka_slot_not_empty_returns_skip(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "mode, expected",
+    "mode, expected, expected_detail",
     [
-        ("reward", Outcome.DONE),
-        ("reward_failed", Outcome.FAILED),
-        ("running", Outcome.DONE),
-        ("none", Outcome.SKIP),
+        ("reward", Outcome.DONE, "结界卡奖励领取成功"),
+        ("running", Outcome.DONE, "已点击结界卡运行中"),
+        ("none", Outcome.SKIP, "未检测到结界卡奖励入口"),
     ],
 )
-def test_jiejiekajiangli_outcomes(monkeypatch, mode, expected):
+def test_jiejiekajiangli_outcomes(monkeypatch, mode, expected, expected_detail):
+    """两种可点状态点到哪个都算 DONE，不再用「获得奖励」做确认；都没看到才 SKIP。"""
     clicked = []
+    matched = []
 
     def find_click(hwnd, path, *args, **kwargs):
         clicked.append(path)
         if path.endswith("/结界卡奖励.png"):
-            return mode in ("reward", "reward_failed")
+            return mode == "reward"
         if path.endswith("/结界卡运行中.png"):
             return mode == "running"
         return False
 
     def find_match(hwnd, path, *args, **kwargs):
-        if path.endswith("/获得奖励.png") and mode == "reward":
-            return ([0, 0, 1, 1], 0.99)
+        matched.append(path)
         return (None, 0.1)
 
     monkeypatch.setattr(Task_Jiejieyangcheng, "wait_and_dismiss", lambda *args: None)
@@ -496,38 +496,112 @@ def test_jiejiekajiangli_outcomes(monkeypatch, mode, expected):
     result = Task_Jiejieyangcheng.Jiejiekajiangli("hwnd")
 
     assert result.outcome is expected
+    assert result.detail == expected_detail
+    assert matched == []  # 不再等「获得奖励」确认
     assert clicked[0].endswith("/结界卡奖励.png")
-    if mode in ("reward", "reward_failed"):
+    if mode == "reward":
         assert len(clicked) == 1
     if mode in ("running", "none"):
         assert clicked[-1].endswith("/结界卡运行中.png")
+    if mode == "none":
+        assert len(clicked) == 2
 
 
-@pytest.mark.parametrize(
-    "clicked, rewarded, expected",
-    [
-        (False, False, Outcome.SKIP),
-        (True, True, Outcome.DONE),
-        (True, False, Outcome.FAILED),
-    ],
-)
-def test_jiyangjiangli_outcomes(monkeypatch, clicked, rewarded, expected):
+def _patch_jiyangjiangli_scene(
+    monkeypatch,
+    *,
+    clicked=True,
+    rewarded=False,
+    in_jiejie=False,
+    jiejie_after_esc=False,
+):
+    """把 Jiyangjiangli 的底层原语换成可编排的假画面，返回 trace。"""
+    state = {"in_jiejie": in_jiejie}
+    trace = {"esc": 0, "logs": [], "match": []}
+
     def find_click(hwnd, path, *args, **kwargs):
         return clicked and path.endswith("寄养经验.png")
 
     def find_match(hwnd, path, *args, **kwargs):
-        if path.endswith("获得奖励.png") and rewarded:
-            return ([0, 0, 1, 1], 0.99)
-        return (None, 0.1)
+        name = path.rsplit("/", 1)[-1]
+        trace["match"].append(name)
+        if name == "获得奖励.png":
+            return ([0, 0, 1, 1], 0.01) if rewarded else (None, 0.3)
+        if name == "式神育成.png":
+            return ([0, 0, 1, 1], 0.01) if state["in_jiejie"] else (None, 0.3)
+        return (None, 0.3)
 
-    monkeypatch.setattr(Task_Jiejieyangcheng, "wait_and_dismiss", lambda *args: None)
+    def press_esc(hwnd):
+        trace["esc"] += 1
+        state["in_jiejie"] = jiejie_after_esc
+
     monkeypatch.setattr(Task_Jiejieyangcheng, "find_and_click_window", find_click)
     monkeypatch.setattr(Task_Jiejieyangcheng, "find_match_in_window", find_match)
-    monkeypatch.setattr(Task_Jiejieyangcheng, "press_esc", lambda *args: None)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "press_esc", press_esc)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "wait_and_dismiss", lambda *args: None)
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng,
+        "log_info",
+        lambda message, **kwargs: trace["logs"].append(message),
+    )
+    return trace
+
+
+def test_jiyangjiangli_entry_missing_returns_skip(monkeypatch):
+    trace = _patch_jiyangjiangli_scene(monkeypatch, clicked=False)
 
     result = Task_Jiejieyangcheng.Jiyangjiangli("hwnd")
 
-    assert result.outcome is expected
+    assert result.outcome is Outcome.SKIP
+    assert result.detail == "未检测到寄养奖励"
+    assert trace["match"] == []
+    assert trace["esc"] == 0
+
+
+def test_jiyangjiangli_reward_seen_returns_done(monkeypatch):
+    trace = _patch_jiyangjiangli_scene(monkeypatch, rewarded=True)
+
+    result = Task_Jiejieyangcheng.Jiyangjiangli("hwnd")
+
+    assert result.outcome is Outcome.DONE
+    assert result.detail == "寄养奖励领取成功"
+    assert trace["logs"] == ["寄养奖励领取成功"]
+    assert trace["match"] == ["获得奖励.png"]
+    assert trace["esc"] == 1
+
+
+def test_jiyangjiangli_reward_missing_in_jiejie_fails_without_esc(monkeypatch):
+    trace = _patch_jiyangjiangli_scene(monkeypatch, in_jiejie=True)
+
+    result = Task_Jiejieyangcheng.Jiyangjiangli("hwnd")
+
+    assert result.outcome is Outcome.FAILED
+    assert result.detail == "寄养奖励领取失败"
+    assert trace["logs"] == ["寄养奖励领取失败"]
+    assert trace["match"] == ["获得奖励.png", "式神育成.png"]
+    assert trace["esc"] == 0
+
+
+def test_jiyangjiangli_reward_missing_recovers_by_esc(monkeypatch):
+    trace = _patch_jiyangjiangli_scene(monkeypatch, jiejie_after_esc=True)
+
+    result = Task_Jiejieyangcheng.Jiyangjiangli("hwnd")
+
+    assert result.outcome is Outcome.FAILED
+    assert result.detail == "寄养奖励领取失败"
+    assert trace["match"] == ["获得奖励.png", "式神育成.png", "式神育成.png"]
+    assert trace["esc"] == 1
+
+
+def test_jiyangjiangli_reward_missing_recovery_failure_says_so(monkeypatch):
+    trace = _patch_jiyangjiangli_scene(monkeypatch)
+
+    result = Task_Jiejieyangcheng.Jiyangjiangli("hwnd")
+
+    assert result.outcome is Outcome.FAILED
+    assert "未能回到结界界面" in result.detail
+    assert trace["match"] == ["获得奖励.png", "式神育成.png", "式神育成.png"]
+    assert trace["esc"] == 1
 
 
 @pytest.mark.parametrize(
@@ -559,35 +633,325 @@ def test_tilishihe_outcomes(monkeypatch, mode, expected):
     assert result.outcome is expected
 
 
+def _patch_tilishihe_scene(
+    monkeypatch,
+    *,
+    box=True,
+    take=True,
+    reward=False,
+    in_jiejie=False,
+    jiejie_after_esc=False,
+):
+    """把 Tilishihe 的底层原语换成可编排的假画面，返回 trace。"""
+    state = {"in_jiejie": in_jiejie}
+    trace = {"esc": 0, "match": []}
+
+    def find_click(hwnd, path, *args, **kwargs):
+        if path.endswith("体力食盒.png"):
+            return box
+        if path.endswith("取出.png"):
+            return take
+        return False
+
+    def find_match(hwnd, path, *args, **kwargs):
+        name = path.rsplit("/", 1)[-1]
+        trace["match"].append(name)
+        if name == "获得奖励.png":
+            return ([0, 0, 1, 1], 0.01) if reward else (None, 0.3)
+        if name == "式神育成.png":
+            return ([0, 0, 1, 1], 0.01) if state["in_jiejie"] else (None, 0.3)
+        return (None, 0.3)
+
+    def press_esc(hwnd):
+        trace["esc"] += 1
+        state["in_jiejie"] = jiejie_after_esc
+
+    monkeypatch.setattr(Task_Jiejieyangcheng, "find_and_click_window", find_click)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "find_match_in_window", find_match)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "press_esc", press_esc)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "wait_and_dismiss", lambda *args: None)
+    return trace
+
+
+def test_tilishihe_take_click_missing_returns_failed(monkeypatch):
+    trace = _patch_tilishihe_scene(monkeypatch, take=False, in_jiejie=True)
+
+    result = Task_Jiejieyangcheng.Tilishihe("hwnd")
+
+    assert result.outcome is Outcome.FAILED
+    assert result.detail == "取出体力食盒异常"
+    assert trace["match"] == ["式神育成.png"]
+    assert trace["esc"] == 0
+
+
+def test_tilishihe_take_click_missing_recovers_by_esc(monkeypatch):
+    trace = _patch_tilishihe_scene(monkeypatch, take=False, jiejie_after_esc=True)
+
+    result = Task_Jiejieyangcheng.Tilishihe("hwnd")
+
+    assert result.outcome is Outcome.FAILED
+    assert result.detail == "取出体力食盒异常"
+    assert trace["match"] == ["式神育成.png", "式神育成.png"]
+    assert trace["esc"] == 1
+
+
+def test_tilishihe_take_click_missing_recovery_failure_says_so(monkeypatch):
+    trace = _patch_tilishihe_scene(monkeypatch, take=False)
+
+    result = Task_Jiejieyangcheng.Tilishihe("hwnd")
+
+    assert result.outcome is Outcome.FAILED
+    assert "未能回到结界界面" in result.detail
+    assert trace["esc"] == 1
+
+
+def test_tilishihe_reward_missing_recovers_by_esc(monkeypatch):
+    trace = _patch_tilishihe_scene(monkeypatch, jiejie_after_esc=True)
+
+    result = Task_Jiejieyangcheng.Tilishihe("hwnd")
+
+    assert result.outcome is Outcome.FAILED
+    assert result.detail == "体力食盒领取失败"
+    assert trace["match"] == ["获得奖励.png", "式神育成.png", "式神育成.png"]
+    assert trace["esc"] == 1
+
+
+def test_tilishihe_reward_missing_recovery_failure_says_so(monkeypatch):
+    trace = _patch_tilishihe_scene(monkeypatch)
+
+    result = Task_Jiejieyangcheng.Tilishihe("hwnd")
+
+    assert result.outcome is Outcome.FAILED
+    assert "未能回到结界界面" in result.detail
+    assert trace["match"] == ["获得奖励.png", "式神育成.png", "式神育成.png"]
+    assert trace["esc"] == 1
+
+
 @pytest.mark.parametrize(
-    "mode, expected",
+    "mode, expected, expected_detail",
     [
-        ("cap", Outcome.SKIP),
-        ("done", Outcome.DONE),
-        ("no_jug", Outcome.FAILED),
+        ("cap", Outcome.SKIP, "经验酒壶提取上限"),
+        ("done", Outcome.DONE, "经验酒壶提取流程完成"),
+        ("no_jug", Outcome.SKIP, "未检测到经验酒壶"),
+        ("no_extract", Outcome.FAILED, "未检测到提取按钮"),
     ],
 )
-def test_jinyanjiuhu_outcomes(monkeypatch, mode, expected):
+def test_jinyanjiuhu_outcomes(monkeypatch, mode, expected, expected_detail):
+    extract_matches = {"count": 0}
+    esc_calls = []
+
     def find_click(hwnd, path, *args, **kwargs):
         if path.endswith("经验酒壶满.png"):
             return mode == "cap"
         if path.endswith("经验酒壶.png"):
-            return mode == "done"
+            return mode in ("done", "no_extract")
         return path.endswith(("提取.png", "确定.png"))
 
     def find_match(hwnd, path, *args, **kwargs):
-        if path.endswith("提取.png") and mode == "cap":
-            return ([0, 0, 1, 1], 0.99)
+        if path.endswith("提取.png"):
+            extract_matches["count"] += 1
+            if mode == "cap":
+                return ([0, 0, 1, 1], 0.99)
+            if mode == "done" and extract_matches["count"] == 1:
+                return ([0, 0, 1, 1], 0.99)
+            return (None, 0.1)
         return (None, 0.1)
 
     monkeypatch.setattr(Task_Jiejieyangcheng, "wait_and_dismiss", lambda *args: None)
     monkeypatch.setattr(Task_Jiejieyangcheng, "find_and_click_window", find_click)
     monkeypatch.setattr(Task_Jiejieyangcheng, "find_match_in_window", find_match)
-    monkeypatch.setattr(Task_Jiejieyangcheng, "press_esc", lambda *args: None)
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "press_esc", lambda *args: esc_calls.append("esc")
+    )
 
     result = Task_Jiejieyangcheng.Jinyanjiuhu("hwnd")
 
     assert result.outcome is expected
+    assert result.detail == expected_detail
+    # 上限和「没看到提取按钮」都要按 Esc 离开酒壶页；其余分支不需要
+    assert len(esc_calls) == (1 if mode in ("cap", "no_extract") else 0)
+
+
+def _patch_worksalary_scene(
+    monkeypatch,
+    *,
+    gold_entry=True,
+    claim_button=True,
+    gold_reward=False,
+    stamina_entry=False,
+    stamina_reward=False,
+    in_guild=False,
+    guild_after_esc=False,
+    itface_guild_ok=False,
+):
+    """把 Work_Salary 的底层原语换成可编排的假画面，返回 trace。"""
+    state = {"in_guild": in_guild}
+    trace = {"clicked": [], "esc": 0, "itface_guild": 0, "logs": []}
+
+    def find_click(hwnd, path, *args, **kwargs):
+        name = path.rsplit("/", 1)[-1]
+        trace["clicked"].append(name)
+        if name == "金币工资.png":
+            return gold_entry
+        if name == "领取.png":
+            return claim_button
+        if name == "体力工资.png":
+            return stamina_entry
+        return False
+
+    def find_match(hwnd, path, *args, **kwargs):
+        name = path.rsplit("/", 1)[-1]
+        if name == "结界.png":
+            return ([0, 0, 1, 1], 0.01) if state["in_guild"] else (None, 0.3)
+        if name == "获得奖励.png":
+            if trace["clicked"][-1] == "领取.png":
+                return ([0, 0, 1, 1], 0.01) if gold_reward else (None, 0.3)
+            if trace["clicked"][-1] == "体力工资.png":
+                return ([0, 0, 1, 1], 0.01) if stamina_reward else (None, 0.3)
+        return (None, 0.3)
+
+    def press_esc(hwnd):
+        trace["esc"] += 1
+        state["in_guild"] = guild_after_esc
+
+    def itface_guild(hwnd):
+        trace["itface_guild"] += 1
+        state["in_guild"] = bool(itface_guild_ok)
+        return 1 if itface_guild_ok else 0
+
+    monkeypatch.setattr(Task_Jiejieyangcheng, "find_and_click_window", find_click)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "find_match_in_window", find_match)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "press_esc", press_esc)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "itface_guild", itface_guild)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "wait_and_dismiss", lambda *args: None)
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng,
+        "log_info",
+        lambda message, **kwargs: trace["logs"].append(message),
+    )
+    return trace
+
+
+def test_work_salary_both_skip_returns_skip(monkeypatch):
+    trace = _patch_worksalary_scene(monkeypatch, gold_entry=False, stamina_entry=False)
+
+    result = Task_Jiejieyangcheng.Work_Salary("hwnd")
+
+    assert result.outcome is Outcome.SKIP
+    assert trace["clicked"] == ["金币工资.png", "体力工资.png"]
+    assert trace["esc"] == 0
+    assert trace["itface_guild"] == 0
+
+
+def test_work_salary_both_done_logs_gold_success(monkeypatch):
+    trace = _patch_worksalary_scene(
+        monkeypatch,
+        gold_reward=True,
+        stamina_entry=True,
+        stamina_reward=True,
+    )
+
+    result = Task_Jiejieyangcheng.Work_Salary("hwnd")
+
+    assert result.outcome is Outcome.DONE
+    assert trace["logs"] == ["领取金币工资成功", "领取体力工资成功"]
+    assert trace["esc"] == 2
+    assert trace["itface_guild"] == 0
+
+
+def test_work_salary_gold_done_stamina_skip_returns_done(monkeypatch):
+    trace = _patch_worksalary_scene(monkeypatch, gold_reward=True)
+
+    result = Task_Jiejieyangcheng.Work_Salary("hwnd")
+
+    assert result.outcome is Outcome.DONE
+    assert trace["logs"] == ["领取金币工资成功"]
+
+
+def test_work_salary_gold_claim_missing_fails_from_guild(monkeypatch):
+    trace = _patch_worksalary_scene(monkeypatch, claim_button=False, in_guild=True)
+
+    result = Task_Jiejieyangcheng.Work_Salary("hwnd")
+
+    assert result.outcome is Outcome.FAILED
+    assert trace["clicked"] == ["金币工资.png", "领取.png", "体力工资.png"]
+    assert trace["esc"] == 0
+    assert trace["itface_guild"] == 0
+
+
+def test_work_salary_gold_reward_missing_keeps_claiming_stamina(monkeypatch):
+    trace = _patch_worksalary_scene(
+        monkeypatch,
+        gold_reward=False,
+        stamina_entry=True,
+        stamina_reward=True,
+        in_guild=True,
+    )
+
+    result = Task_Jiejieyangcheng.Work_Salary("hwnd")
+
+    assert result.outcome is Outcome.FAILED
+    assert trace["logs"] == ["领取体力工资成功"]
+    assert trace["esc"] == 1
+    assert trace["itface_guild"] == 0
+
+
+def test_work_salary_recover_by_esc_then_continue(monkeypatch):
+    trace = _patch_worksalary_scene(monkeypatch, gold_reward=False, guild_after_esc=True)
+
+    result = Task_Jiejieyangcheng.Work_Salary("hwnd")
+
+    assert result.outcome is Outcome.FAILED
+    assert trace["clicked"] == ["金币工资.png", "领取.png", "体力工资.png"]
+    assert trace["esc"] == 1
+    assert trace["itface_guild"] == 0
+
+
+def test_work_salary_recover_by_itface_guild_then_continue(monkeypatch):
+    trace = _patch_worksalary_scene(
+        monkeypatch,
+        gold_reward=False,
+        stamina_entry=True,
+        stamina_reward=True,
+        itface_guild_ok=True,
+    )
+
+    result = Task_Jiejieyangcheng.Work_Salary("hwnd")
+
+    assert result.outcome is Outcome.FAILED
+    assert trace["logs"] == ["领取体力工资成功"]
+    assert trace["esc"] == 2
+    assert trace["itface_guild"] == 1
+
+
+def test_work_salary_recovery_failure_stops_before_stamina(monkeypatch):
+    trace = _patch_worksalary_scene(
+        monkeypatch, gold_reward=False, stamina_entry=True, stamina_reward=True
+    )
+
+    result = Task_Jiejieyangcheng.Work_Salary("hwnd")
+
+    assert result.outcome is Outcome.FAILED
+    assert "未能回到寮界面" in result.detail
+    assert trace["clicked"] == ["金币工资.png", "领取.png"]
+    assert trace["esc"] == 1
+    assert trace["itface_guild"] == 1
+
+
+def test_work_salary_stamina_reward_missing_fails(monkeypatch):
+    trace = _patch_worksalary_scene(
+        monkeypatch,
+        gold_reward=True,
+        stamina_entry=True,
+        stamina_reward=False,
+        guild_after_esc=True,
+    )
+
+    result = Task_Jiejieyangcheng.Work_Salary("hwnd")
+
+    assert result.outcome is Outcome.FAILED
+    assert trace["esc"] == 1
+    assert trace["itface_guild"] == 0
 
 
 def test_yucheng_last_fuwei_hit_continues_without_else(monkeypatch):
@@ -597,23 +961,25 @@ def test_yucheng_last_fuwei_hit_continues_without_else(monkeypatch):
     def find_click(hwnd, path, *args, **kwargs):
         if path.endswith("满级达摩.png"):
             return False
-        if path.endswith("放入式神.png"):
-            return not hit
         if path.endswith("寄养入口.png"):
             return False
         return True
 
     def find_match(hwnd, path, *args, **kwargs):
-        nonlocal fuwei_checks, hit
-        if path.endswith("奉为达摩.png"):
-            fuwei_checks += 1
-            if fuwei_checks == 10:
-                hit = True
-                return ([0, 0, 1, 1], 0.99)
+        if path.endswith("放入式神.png") and hit:
             return (None, 0.1)
         return ([0, 0, 1, 1], 0.99)
 
+    def pick(hwnd):
+        nonlocal fuwei_checks, hit
+        fuwei_checks += 1
+        if fuwei_checks == 10:
+            hit = True
+            return ([[0, 0], [1, 1]], {"stars": 2})
+        return (None, None)
+
     _patch_jiejieyangcheng_main(monkeypatch, find_click, find_match)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "pick_damo_candidate", pick)
 
     result = Task_Jiejieyangcheng.Yucheng("育成界面", "hwnd", ())
 
@@ -640,26 +1006,85 @@ def test_yucheng_entry_timeout_returns_failed(monkeypatch):
     assert checks == 10
 
 
-def test_jiyang_last_fuwei_hit_returns_to_recursive_flow(monkeypatch):
-    fuwei_checks = 0
-
-    def find_click(hwnd, path, *args, **kwargs):
-        nonlocal fuwei_checks
-        if path.endswith("奉为达摩.png"):
-            fuwei_checks += 1
-            return fuwei_checks == 10
-        return True
+def test_yucheng_entry_confirmed_by_all_button(monkeypatch):
+    """点了式神育成后认到「全部」按钮，才算确认进入了育成界面。"""
+    seen = []
 
     def find_match(hwnd, path, *args, **kwargs):
-        if path.endswith("育成列表框.png"):
+        seen.append(path)
+        if path.endswith(("式神育成.png", "全部.png")):
             return ([0, 0, 1, 1], 0.99)
         return (None, 0.1)
 
-    _patch_jiejieyangcheng_main(monkeypatch, find_click, find_match)
-    real_jiyang = Task_Jiejieyangcheng.Jiyang
-    monkeypatch.setattr(Task_Jiejieyangcheng, "Jiyang", lambda *args: "继续递归")
+    monkeypatch.setattr(Task_Jiejieyangcheng, "wait_and_dismiss", lambda *args: None)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "find_and_click_window", lambda *args: False)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "find_match_in_window", find_match)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "move_to_range", lambda *args: None)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "click", lambda *args: None)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "press_esc", lambda *args: None)
 
-    assert real_jiyang("寄养结界", "hwnd", ()) == "继续递归"
+    result = Task_Jiejieyangcheng.Yucheng("结界界面", "hwnd", ())
+
+    assert result.outcome is Outcome.DONE
+    assert any(path.endswith("全部.png") for path in seen)
+
+
+def test_yucheng_entry_click_not_confirmed_returns_failed(monkeypatch):
+    """点了式神育成但认不到「全部」按钮，不算进入育成界面，等满 10 次后 FAILED。"""
+    checks = 0
+    all_checks = 0
+
+    def find_match(hwnd, path, *args, **kwargs):
+        nonlocal checks, all_checks
+        if path.endswith("式神育成.png"):
+            checks += 1
+            return ([0, 0, 1, 1], 0.99)
+        if path.endswith("全部.png"):
+            all_checks += 1
+        return (None, 0.1)
+
+    monkeypatch.setattr(Task_Jiejieyangcheng, "wait_and_dismiss", lambda *args: None)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "find_and_click_window", lambda *args: False)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "find_match_in_window", find_match)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "move_to_range", lambda *args: None)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "click", lambda *args: None)
+
+    result = Task_Jiejieyangcheng.Yucheng("结界界面", "hwnd", ())
+
+    assert result.outcome is Outcome.FAILED
+    assert result.detail == "进入育成界面超时"
+    assert checks == 10
+    assert all_checks == 10
+
+
+def test_jiyang_last_fuwei_hit_continues_same_loop(monkeypatch):
+    fuwei_checks = 0
+
+    def find_click(hwnd, path, *args, **kwargs):
+        return not path.endswith("寄养入口.png")
+
+    def find_match(hwnd, path, *args, **kwargs):
+        if path.endswith(("翻页锚点.png", "有寄养位.png")):
+            return ([0, 0, 1, 1], 0.99)
+        return (None, 0.1)
+
+    def pick(hwnd):
+        nonlocal fuwei_checks
+        fuwei_checks += 1
+        if fuwei_checks == 10:
+            return ([[0, 0], [1, 1]], {"stars": 2})
+        return (None, None)
+
+    _patch_jiejieyangcheng_main(monkeypatch, find_click, find_match)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "pick_damo_candidate", pick)
+    real_jiyang = Task_Jiejieyangcheng.Jiyang
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "Jiyang", lambda *args: pytest.fail("不应递归调用 Jiyang")
+    )
+
+    result = real_jiyang("寄养结界", "hwnd", ())
+    assert result.outcome is Outcome.DONE
+    assert result.detail == "寄养任务完成"
     assert fuwei_checks == 10
 
 
@@ -678,10 +1103,9 @@ def _patch_jiejieyangcheng_main(monkeypatch, find_click, find_match):
     monkeypatch.setattr(
         Task_Jiejieyangcheng,
         "load_jiejie_settings",
-        lambda account: {"warnings": [], "card": "太鼓", "priority": "默认"},
+        lambda account: {"warnings": [], "card": "太鼓", "priority": None},
     )
     monkeypatch.setattr(Task_Jiejieyangcheng, "jiejie_card_order", lambda card: ("太鼓",))
-    monkeypatch.setattr(Task_Jiejieyangcheng, "jiejie_priority_cards", lambda priority: ())
     monkeypatch.setattr(
         Task_Jiejieyangcheng,
         "Jiyangjiangli",
@@ -708,6 +1132,8 @@ def _patch_jiejieyangcheng_main(monkeypatch, find_click, find_match):
     monkeypatch.setattr(Task_Jiejieyangcheng, "click", lambda *args: None)
     monkeypatch.setattr(Task_Jiejieyangcheng, "find_and_click_window", find_click)
     monkeypatch.setattr(Task_Jiejieyangcheng, "find_match_in_window", find_match)
+    # 奉为达摩 10 轮没找到会走 N 卡兜底；这里默认兜底也找不到，个别用例自己再覆盖
+    monkeypatch.setattr(Task_Jiejieyangcheng, "pick_ncard_fallback", lambda hwnd: (None, None))
     def fake_host(hwnd):
         host_calls.append(hwnd)
         return 1
@@ -720,15 +1146,17 @@ def test_yucheng_fuwei_wait_exhausted_goes_through_main_cleanup(monkeypatch):
     fuwei_checks = 0
 
     def find_match(hwnd, path, *args, **kwargs):
-        nonlocal fuwei_checks
-        if path.endswith("奉为达摩.png"):
-            fuwei_checks += 1
-            return (None, 0.1)
         return ([0, 0, 1, 1], 0.99)
+
+    def pick(hwnd):
+        nonlocal fuwei_checks
+        fuwei_checks += 1
+        return (None, None)
 
     trace = _patch_jiejieyangcheng_main(
         monkeypatch, lambda *args: True, find_match
     )
+    monkeypatch.setattr(Task_Jiejieyangcheng, "pick_damo_candidate", pick)
 
     result = Task_Jiejieyangcheng.Jiejieyangcheng("结界界面", "hwnd", None)
 
@@ -742,25 +1170,28 @@ def test_jiyang_fuwei_wait_exhausted_goes_through_main_cleanup(monkeypatch):
     fuwei_checks = 0
 
     def find_click(hwnd, path, *args, **kwargs):
-        nonlocal fuwei_checks
-        if path.endswith(("满级达摩.png", "放入式神.png", "奉为达摩.png")):
-            if path.endswith("奉为达摩.png"):
-                fuwei_checks += 1
+        if path.endswith(("满级达摩.png", "放入式神.png")):
             return False
         return True
 
     def find_match(hwnd, path, *args, **kwargs):
-        if path.endswith(("式神育成.png", "育成列表框.png")):
+        if path.endswith(("式神育成.png", "全部.png", "翻页锚点.png", "有寄养位.png")):
             return ([0, 0, 1, 1], 0.99)
         return (None, 0.1)
 
+    def pick(hwnd):
+        nonlocal fuwei_checks
+        fuwei_checks += 1
+        return (None, None)
+
     trace = _patch_jiejieyangcheng_main(monkeypatch, find_click, find_match)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "pick_damo_candidate", pick)
     real_jiyang = Task_Jiejieyangcheng.Jiyang
     jiyang_states = []
 
-    def jiyang_from_shelter(state, hwnd, priority_cards):
+    def jiyang_from_shelter(state, hwnd, priority_items, Ncard_Mode=False):
         jiyang_states.append(state)
-        return real_jiyang("寄养结界", hwnd, priority_cards)
+        return real_jiyang("寄养结界", hwnd, priority_items, Ncard_Mode)
 
     monkeypatch.setattr(Task_Jiejieyangcheng, "Jiyang", jiyang_from_shelter)
 
@@ -771,6 +1202,741 @@ def test_jiyang_fuwei_wait_exhausted_goes_through_main_cleanup(monkeypatch):
     assert jiyang_states == ["寄养列表"]
     assert trace["host_calls"] == ["hwnd"]
     assert not ({"Tilishihe", "Jinyanjiuhu", "Jiejieka"} & set(trace["calls"]))
+
+
+def test_yucheng_clicks_picked_damo_box(monkeypatch):
+    """育成选素材：pick_damo_candidate 返回哪张卡，就点那张卡的框。"""
+    picked_box = [[10, 20], [170, 165]]
+    clicks = []
+    state = {"placed": False}
+
+    def find_click(hwnd, path, *args, **kwargs):
+        if path.endswith("满级达摩.png"):
+            return False
+        if path.endswith("寄养入口.png"):
+            return False
+        return True
+
+    def find_match(hwnd, path, *args, **kwargs):
+        if path.endswith("放入式神.png") and state["placed"]:
+            return (None, 0.1)
+        return ([0, 0, 1, 1], 0.99)
+
+    def pick(hwnd):
+        state["placed"] = True
+        return (picked_box, {"stars": 3})
+
+    _patch_jiejieyangcheng_main(monkeypatch, find_click, find_match)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "pick_damo_candidate", pick)
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "click", lambda hwnd, loc, wait: clicks.append(loc) or 1
+    )
+
+    result = Task_Jiejieyangcheng.Yucheng("育成界面", "hwnd", ())
+
+    assert result.outcome is Outcome.DONE
+    assert clicks == [picked_box]
+
+
+def test_yucheng_empty_slot_icon_checked_without_click(monkeypatch):
+    """放入式神.png 只检测不点击：命中后不经过 find_and_click_window，没素材才失败。"""
+    find_click_paths = []
+    clicks = []
+
+    def find_click(hwnd, path, *args, **kwargs):
+        find_click_paths.append(path)
+        return False
+
+    def find_match(hwnd, path, *args, **kwargs):
+        if path.endswith("放入式神.png"):
+            return ([100, 100, 140, 140], 0.01)
+        return (None, 0.1)
+
+    _patch_jiejieyangcheng_main(monkeypatch, find_click, find_match)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "pick_damo_candidate", lambda hwnd: (None, None))
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "click", lambda hwnd, loc, wait: clicks.append(loc) or 1
+    )
+
+    result = Task_Jiejieyangcheng.Yucheng("育成界面", "hwnd", ())
+
+    assert result.outcome is Outcome.FAILED
+    assert "./pic/guild/放入式神.png" not in find_click_paths
+    assert clicks == []
+
+
+def test_yucheng_ncard_fallback_clicks_ncard_box_after_ten_damo_misses(monkeypatch):
+    """育成：奉为达摩 10 轮没合格 → 走 N 卡兜底，点的是 N 卡锚点框。"""
+    ncard_box = [[30, 700], [92, 738]]
+    clicks = []
+    state = {"placed": False}
+    damo_calls = 0
+    fallback_calls = 0
+
+    def find_click(hwnd, path, *args, **kwargs):
+        if path.endswith("满级达摩.png"):
+            return False
+        if path.endswith("寄养入口.png"):
+            return False
+        return True
+
+    def find_match(hwnd, path, *args, **kwargs):
+        if path.endswith("放入式神.png") and state["placed"]:
+            return (None, 0.1)
+        return ([0, 0, 1, 1], 0.99)
+
+    def pick_damo(hwnd):
+        nonlocal damo_calls
+        damo_calls += 1
+        return (None, None)
+
+    def pick_ncard(hwnd):
+        nonlocal fallback_calls
+        fallback_calls += 1
+        state["placed"] = True
+        return (ncard_box, {"stars": 2})
+
+    _patch_jiejieyangcheng_main(monkeypatch, find_click, find_match)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "pick_damo_candidate", pick_damo)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "pick_ncard_fallback", pick_ncard)
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "click", lambda hwnd, loc, wait: clicks.append(loc) or 1
+    )
+
+    result = Task_Jiejieyangcheng.Yucheng("育成界面", "hwnd", ())
+
+    assert result.outcome is Outcome.DONE
+    assert damo_calls == 10
+    assert fallback_calls == 1
+    assert clicks == [ncard_box]
+
+
+def test_yucheng_ncard_protection_skips_damo_and_rescans_ncard_list(monkeypatch):
+    """育成：进了 N 卡保护后又有空位 → 不再找奉为达摩，直接扫当前 N 卡列表。"""
+    ncard_box = [[30, 700], [92, 738]]
+    clicks = []
+    state = {"placed": 0}
+    damo_calls = 0
+    fallback_calls = 0
+    scan_calls = 0
+
+    def find_click(hwnd, path, *args, **kwargs):
+        if path.endswith("满级达摩.png"):
+            return False
+        if path.endswith("寄养入口.png"):
+            return False
+        return True
+
+    def find_match(hwnd, path, *args, **kwargs):
+        if path.endswith("放入式神.png") and state["placed"] >= 2:
+            return (None, 0.1)
+        return ([0, 0, 1, 1], 0.99)
+
+    def pick_damo(hwnd):
+        nonlocal damo_calls
+        damo_calls += 1
+        return (None, None)
+
+    def pick_ncard(hwnd):
+        nonlocal fallback_calls
+        fallback_calls += 1
+        state["placed"] += 1
+        return (ncard_box, {"stars": 2})
+
+    def scan_ncard(hwnd):
+        nonlocal scan_calls
+        scan_calls += 1
+        state["placed"] += 1
+        return (ncard_box, {"stars": 2})
+
+    _patch_jiejieyangcheng_main(monkeypatch, find_click, find_match)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "pick_damo_candidate", pick_damo)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "pick_ncard_fallback", pick_ncard)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "scan_ncard_list", scan_ncard)
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "click", lambda hwnd, loc, wait: clicks.append(loc) or 1
+    )
+    ncard_state = Task_Jiejieyangcheng.NcardState()
+
+    result = Task_Jiejieyangcheng.Yucheng("育成界面", "hwnd", (), ncard_state)
+
+    assert result.outcome is Outcome.DONE
+    assert damo_calls == 10  # 只在第一次空位找过达摩
+    assert fallback_calls == 1  # 只在第一次从素材切到 N 卡
+    assert scan_calls == 1  # 第二个空位直接扫 N 卡列表
+    assert clicks == [ncard_box, ncard_box]
+    assert ncard_state.enabled is True
+
+
+def test_yucheng_accepts_shared_ncard_state_already_enabled(monkeypatch):
+    """已开启共享 N 卡状态时从「全部」筛选切到 N 卡；同轮第二个空位直接扫当前列表。"""
+    ncard_box = [[30, 700], [92, 738]]
+    clicks = []
+    clicked_paths = []
+    state = {"placed": 0}
+    damo_calls = 0
+    scan_calls = 0
+
+    def find_click(hwnd, path, *args, **kwargs):
+        if path.endswith(("满级达摩.png", "寄养入口.png")):
+            return False
+        clicked_paths.append(path)
+        return True
+
+    def find_match(hwnd, path, *args, **kwargs):
+        if path.endswith("放入式神.png") and state["placed"] >= 2:
+            return (None, 0.1)
+        if path.endswith("素材按钮.png"):
+            return (None, 0.343)
+        return ([0, 0, 1, 1], 0.99)
+
+    def pick_damo(hwnd):
+        nonlocal damo_calls
+        damo_calls += 1
+        return (None, None)
+
+    def pick_ncard(hwnd):
+        nonlocal scan_calls
+        scan_calls += 1
+        state["placed"] += 1
+        return (ncard_box, {"stars": 2})
+
+    real_fallback = Task_Jiejieyangcheng.pick_ncard_fallback
+    _patch_jiejieyangcheng_main(monkeypatch, find_click, find_match)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "pick_damo_candidate", pick_damo)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "pick_ncard_fallback", real_fallback)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "pick_ncard_candidate", pick_ncard)
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "click", lambda hwnd, loc, wait: clicks.append(loc) or 1
+    )
+    ncard_state = Task_Jiejieyangcheng.NcardState(enabled=True)
+
+    result = Task_Jiejieyangcheng.Yucheng("育成界面", "hwnd", (), ncard_state)
+
+    assert result.outcome is Outcome.DONE
+    assert damo_calls == 0
+    assert scan_calls == 2
+    assert clicks == [ncard_box, ncard_box]
+    assert clicked_paths == ["./pic/guild/全部.png", Task_Jiejieyangcheng.NCARD_ICON_PIC]
+    assert ncard_state.enabled is True
+
+
+def test_yucheng_ncard_fallback_failure_returns_timeout(monkeypatch):
+    """育成：奉为达摩没有，N 卡兜底也没有 → FAILED「奉为达摩和N卡都找不到」。"""
+    clicks = []
+
+    def find_click(hwnd, path, *args, **kwargs):
+        return not path.endswith("满级达摩.png")
+
+    _patch_jiejieyangcheng_main(
+        monkeypatch, find_click, lambda *args, **kwargs: ([0, 0, 1, 1], 0.99)
+    )
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "pick_damo_candidate", lambda hwnd: (None, None)
+    )
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "click", lambda hwnd, loc, wait: clicks.append(loc) or 1
+    )
+
+    result = Task_Jiejieyangcheng.Yucheng("育成界面", "hwnd", ())
+
+    assert result.outcome is Outcome.FAILED
+    assert result.detail == "奉为达摩和N卡都找不到"
+    assert clicks == []
+
+
+def test_yucheng_ncard_mode_fallback_failure_reports_ncard_timeout(monkeypatch):
+    """育成：共享状态已开启 N 卡模式时不再找奉为达摩，N 卡找不到只报「N卡列表查找超时」。"""
+    damo_calls = 0
+
+    def find_click(hwnd, path, *args, **kwargs):
+        return not path.endswith("满级达摩.png")
+
+    _patch_jiejieyangcheng_main(
+        monkeypatch, find_click, lambda *args, **kwargs: ([0, 0, 1, 1], 0.99)
+    )
+
+    def pick_damo(hwnd):
+        nonlocal damo_calls
+        damo_calls += 1
+        return (None, None)
+
+    monkeypatch.setattr(Task_Jiejieyangcheng, "pick_damo_candidate", pick_damo)
+    ncard_state = Task_Jiejieyangcheng.NcardState(enabled=True)
+
+    result = Task_Jiejieyangcheng.Yucheng("育成界面", "hwnd", (), ncard_state)
+
+    assert result.outcome is Outcome.FAILED
+    assert result.detail == "N卡列表查找超时"
+    assert damo_calls == 0
+
+
+def test_yucheng_ncard_list_rescan_failure_reports_ncard_timeout(monkeypatch):
+    """育成：已切到 N 卡列表后，后续空位直扫 scan_ncard_list 失败报「N卡列表查找超时」。"""
+    ncard_box = [[30, 700], [92, 738]]
+    state = {"placed": 0}
+    scan_calls = 0
+
+    def find_click(hwnd, path, *args, **kwargs):
+        return not path.endswith("满级达摩.png")
+
+    def find_match(hwnd, path, *args, **kwargs):
+        if path.endswith("放入式神.png") and state["placed"] >= 2:
+            return (None, 0.1)
+        return ([0, 0, 1, 1], 0.99)
+
+    def pick_ncard(hwnd):
+        state["placed"] += 1
+        return (ncard_box, {"stars": 2})
+
+    def scan_ncard(hwnd):
+        nonlocal scan_calls
+        scan_calls += 1
+        return (None, None)
+
+    _patch_jiejieyangcheng_main(monkeypatch, find_click, find_match)
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "pick_damo_candidate", lambda hwnd: (None, None)
+    )
+    monkeypatch.setattr(Task_Jiejieyangcheng, "pick_ncard_fallback", pick_ncard)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "scan_ncard_list", scan_ncard)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "click", lambda hwnd, loc, wait: 1)
+
+    result = Task_Jiejieyangcheng.Yucheng("育成界面", "hwnd", ())
+
+    assert result.outcome is Outcome.FAILED
+    assert result.detail == "N卡列表查找超时"
+    assert scan_calls == 1
+
+
+def test_jiyang_ncard_fallback_clicks_ncard_box_after_ten_damo_misses(monkeypatch):
+    """寄养结界：奉为达摩 10 轮没合格 → 走 N 卡兜底，点的是 N 卡锚点框。"""
+    ncard_box = [[30, 700], [92, 738]]
+    clicks = []
+    damo_calls = 0
+    fallback_calls = 0
+
+    def find_click(hwnd, path, *args, **kwargs):
+        return not path.endswith("寄养入口.png")
+
+    def find_match(hwnd, path, *args, **kwargs):
+        if path.endswith(("翻页锚点.png", "有寄养位.png")):
+            return ([0, 0, 1, 1], 0.99)
+        return (None, 0.1)
+
+    def pick_damo(hwnd):
+        nonlocal damo_calls
+        damo_calls += 1
+        return (None, None)
+
+    def pick_ncard(hwnd):
+        nonlocal fallback_calls
+        fallback_calls += 1
+        return (ncard_box, {"stars": 2})
+
+    _patch_jiejieyangcheng_main(monkeypatch, find_click, find_match)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "pick_damo_candidate", pick_damo)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "pick_ncard_fallback", pick_ncard)
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "click", lambda hwnd, loc, wait: clicks.append(loc) or 1
+    )
+    real_jiyang = Task_Jiejieyangcheng.Jiyang
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "Jiyang", lambda *args: pytest.fail("不应递归调用 Jiyang")
+    )
+    ncard_state = Task_Jiejieyangcheng.NcardState()
+
+    result = real_jiyang("寄养结界", "hwnd", (), ncard_state)
+    assert result.outcome is Outcome.DONE
+    assert result.detail == "寄养任务完成"
+    assert damo_calls == 10
+    assert fallback_calls == 1
+    assert clicks == [ncard_box]
+    assert ncard_state.enabled is True
+
+
+def test_jiyang_ncard_fallback_failure_returns_failed_result(monkeypatch):
+    """寄养结界：奉为达摩没有，N 卡兜底也没有 → 返回失败结果。"""
+    clicks = []
+
+    _patch_jiejieyangcheng_main(
+        monkeypatch, lambda *args: True, lambda *args, **kwargs: ([0, 0, 1, 1], 0.99)
+    )
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "pick_damo_candidate", lambda hwnd: (None, None)
+    )
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "click", lambda hwnd, loc, wait: clicks.append(loc) or 1
+    )
+    real_jiyang = Task_Jiejieyangcheng.Jiyang
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Jiyang", lambda *args: "不该走到这")
+
+    result = real_jiyang("寄养结界", "hwnd", ())
+    assert result.outcome is Outcome.FAILED
+    assert result.detail == "奉为达摩和N卡都找不到"
+    assert clicks == []
+
+
+def test_jiyang_has_shelter_slot_icon_checked_without_click(monkeypatch):
+    """有寄养位.png 只检测不点击：命中后不经过 find_and_click_window，直接进入素材列表。"""
+    clicks = []
+    find_click_paths = []
+
+    def find_click(hwnd, path, *args, **kwargs):
+        find_click_paths.append(path)
+        return path.endswith("式神育成.png")
+
+    def find_match(hwnd, path, *args, **kwargs):
+        if path.endswith("有寄养位.png"):
+            return ([100, 100, 140, 140], 0.01)
+        return (None, 0.1)
+
+    def pick_damo(hwnd):
+        return ([[0, 0], [1, 1]], {"stars": 3})
+
+    _patch_jiejieyangcheng_main(monkeypatch, find_click, find_match)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "pick_damo_candidate", pick_damo)
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "click", lambda hwnd, loc, wait: clicks.append((loc, wait)) or 1
+    )
+    real_jiyang = Task_Jiejieyangcheng.Jiyang
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "Jiyang", lambda *args: pytest.fail("不应递归调用 Jiyang")
+    )
+
+    result = real_jiyang("寄养结界", "hwnd", ())
+    assert result.outcome is Outcome.DONE
+    assert result.detail == "寄养任务完成"
+    assert "./pic/guild/有寄养位.png" not in find_click_paths
+    assert clicks == [([[0, 0], [1, 1]], 1)]
+
+
+def test_jiyang_missing_shelter_slot_icon_continues_loop_with_ncard_flag(monkeypatch):
+    """有寄养位没检测到 → 回结界界面继续同一循环，Ncard_Mode 不会丢。"""
+    find_click_paths = []
+    shelter_checks = 0
+    scan_list_calls = 0
+    scan_ncard_calls = 0
+    damo_calls = 0
+
+    def find_click(hwnd, path, *args, **kwargs):
+        find_click_paths.append(path)
+        return True
+
+    def find_match(hwnd, path, *args, **kwargs):
+        nonlocal shelter_checks
+        if path.endswith("有寄养位.png"):
+            shelter_checks += 1
+            if shelter_checks == 1:
+                return (None, 0.1)
+            return ([0, 0, 1, 1], 0.99)
+        return (None, 0.1)
+
+    def scan_list(hwnd, priority_items, retry_budget=None):
+        nonlocal scan_list_calls
+        scan_list_calls += 1
+        return {"name": "六星太鼓", "value": "67"}
+
+    def scan_ncard(hwnd):
+        nonlocal scan_ncard_calls
+        scan_ncard_calls += 1
+        return (None, None)
+
+    def pick_damo(hwnd):
+        nonlocal damo_calls
+        damo_calls += 1
+        return (None, None)
+
+    _patch_jiejieyangcheng_main(monkeypatch, find_click, find_match)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Jiyang_scan_list", scan_list)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Jiyang_goto", lambda *args: True)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "scan_ncard_list", scan_ncard)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "pick_damo_candidate", pick_damo)
+    real_jiyang = Task_Jiejieyangcheng.Jiyang
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "Jiyang", lambda *args: pytest.fail("不应递归调用 Jiyang")
+    )
+
+    result = real_jiyang("寄养结界", "hwnd", (), True)
+    assert result.outcome is Outcome.FAILED
+    assert result.detail == "N卡列表查找超时"
+    assert find_click_paths == [
+        "./pic/guild/式神育成.png",
+        "./pic/guild/寄养入口.png",
+        "./pic/guild/进入结界.png",
+        "./pic/guild/全部.png",
+        "./pic/guild/N卡.png",
+    ]
+    assert shelter_checks == 2
+    assert scan_list_calls == 1
+    assert scan_ncard_calls == 1
+    assert damo_calls == 0
+
+
+def test_jiyang_loop_uses_single_thirty_round_budget_across_state_transitions(monkeypatch):
+    """寄养中途回结界界面不重开 30 轮：整趟共享同一个循环预算。"""
+    waits = []
+    shelter_checks = 0
+    scan_list_calls = 0
+
+    def find_click(hwnd, path, *args, **kwargs):
+        return True
+
+    def find_match(hwnd, path, *args, **kwargs):
+        nonlocal shelter_checks
+        shelter_checks += 1
+        return (None, 0.1)
+
+    def scan_list(hwnd, priority_items, retry_budget=None):
+        nonlocal scan_list_calls
+        scan_list_calls += 1
+        return {"name": "六星太鼓", "value": "67"}
+
+    _patch_jiejieyangcheng_main(monkeypatch, find_click, find_match)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Jiyang_scan_list", scan_list)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Jiyang_goto", lambda *args: True)
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "wait_and_dismiss", lambda seconds: waits.append(seconds)
+    )
+    real_jiyang = Task_Jiejieyangcheng.Jiyang
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "Jiyang", lambda *args: pytest.fail("不应递归调用 Jiyang")
+    )
+
+    result = real_jiyang("寄养结界", "hwnd", ())
+    assert result.outcome is Outcome.FAILED
+    assert result.detail == "状态机轮次耗尽"
+    assert waits.count(1) == 30
+    assert shelter_checks == 8
+    assert scan_list_calls == 7
+
+
+def test_yucheng_passes_ncard_flag_to_jiyang_after_damo_search_failed(monkeypatch):
+    """育成第一次空位 10 轮没找到奉为达摩 → 共享 NcardState 已开启并传给 Jiyang。"""
+    ncard_box = [[30, 700], [92, 738]]
+    clicks = []
+    state = {"placed": 0}
+    damo_calls = 0
+    jiyang_calls = []
+
+    def find_click(hwnd, path, *args, **kwargs):
+        if path.endswith("满级达摩.png"):
+            return False
+        if path.endswith("寄养入口.png"):
+            return True
+        return True
+
+    def find_match(hwnd, path, *args, **kwargs):
+        if path.endswith("放入式神.png") and state["placed"] >= 1:
+            return (None, 0.1)
+        return ([0, 0, 1, 1], 0.99)
+
+    def pick_damo(hwnd):
+        nonlocal damo_calls
+        damo_calls += 1
+        return (None, None)
+
+    def pick_ncard(hwnd):
+        state["placed"] += 1
+        return (ncard_box, {"stars": 2})
+
+    def fake_jiyang(*args):
+        jiyang_calls.append(args)
+        return Result(Outcome.DONE, "寄养任务完成")
+
+    _patch_jiejieyangcheng_main(monkeypatch, find_click, find_match)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "pick_damo_candidate", pick_damo)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "pick_ncard_fallback", pick_ncard)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Jiyang", fake_jiyang)
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "click", lambda hwnd, loc, wait: clicks.append(loc) or 1
+    )
+
+    result = Task_Jiejieyangcheng.Yucheng("育成界面", "hwnd", ())
+
+    assert result.outcome is Outcome.DONE
+    assert damo_calls == 10
+    assert clicks == [ncard_box]
+    assert len(jiyang_calls) == 1
+    assert jiyang_calls[0][0] == "寄养列表"
+    assert isinstance(jiyang_calls[0][3], Task_Jiejieyangcheng.NcardState)
+    assert jiyang_calls[0][3].enabled is True
+
+
+def test_jiyang_ncard_flag_skips_damo_and_keeps_flag_in_loop(monkeypatch):
+    """寄养结界带 Ncard_Mode=True：不找奉为达摩，直接 全部 → N卡 → 扫 N 卡列表；放好后继续同一循环。"""
+    ncard_box = [[30, 700], [92, 738]]
+    clicks = []
+    click_paths = []
+    damo_calls = 0
+    fallback_calls = 0
+    scan_calls = 0
+
+    def find_click(hwnd, path, *args, **kwargs):
+        click_paths.append(path)
+        return not path.endswith("寄养入口.png")
+
+    def find_match(hwnd, path, *args, **kwargs):
+        if path.endswith("有寄养位.png"):
+            return ([0, 0, 1, 1], 0.99)
+        return (None, 0.1)
+
+    def pick_damo(hwnd):
+        nonlocal damo_calls
+        damo_calls += 1
+        return (ncard_box, {"stars": 2})
+
+    def pick_ncard(hwnd):
+        nonlocal fallback_calls
+        fallback_calls += 1
+        return (ncard_box, {"stars": 2})
+
+    def scan_ncard(hwnd):
+        nonlocal scan_calls
+        scan_calls += 1
+        return (ncard_box, {"stars": 2})
+
+    _patch_jiejieyangcheng_main(monkeypatch, find_click, find_match)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "pick_damo_candidate", pick_damo)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "pick_ncard_fallback", pick_ncard)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "scan_ncard_list", scan_ncard)
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "click", lambda hwnd, loc, wait: clicks.append(loc) or 1
+    )
+    real_jiyang = Task_Jiejieyangcheng.Jiyang
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "Jiyang", lambda *args: pytest.fail("不应递归调用 Jiyang")
+    )
+
+    result = real_jiyang("寄养结界", "hwnd", (), True)
+    assert result.outcome is Outcome.DONE
+    assert result.detail == "寄养任务完成"
+    assert damo_calls == 0
+    assert fallback_calls == 0
+    assert scan_calls == 1
+    assert clicks == [ncard_box]
+    # 直接 全部 → N卡，不再经素材.png / 素材按钮.png；放好后正常点确定并回到结界界面
+    assert click_paths == [
+        "./pic/guild/全部.png",
+        "./pic/guild/N卡.png",
+        "./pic/guild/确定.png",
+        "./pic/guild/式神育成.png",
+        "./pic/guild/寄养入口.png",
+    ]
+
+
+def test_jiyang_ncard_flag_filter_button_missing_logs_real_reason(monkeypatch):
+    """Ncard_Mode=True 寄养结界：看不到筛选按钮 → 报真实原因，不点 N 卡也不搜 N 卡列表。"""
+    steps = []
+    click_paths = []
+    scan_calls = 0
+    jiyang_calls = []
+
+    def find_click(hwnd, path, *args, **kwargs):
+        click_paths.append(path)
+        return False
+
+    def find_match(hwnd, path, *args, **kwargs):
+        if path.endswith("有寄养位.png"):
+            return ([0, 0, 1, 1], 0.99)
+        return (None, 0.1)
+
+    def scan_ncard(hwnd):
+        nonlocal scan_calls
+        scan_calls += 1
+        return ([[0, 0], [1, 1]], {"stars": 2})
+
+    _patch_jiejieyangcheng_main(monkeypatch, find_click, find_match)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "scan_ncard_list", scan_ncard)
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng,
+        "log_step",
+        lambda message, *args, **kwargs: steps.append(message),
+    )
+    real_jiyang = Task_Jiejieyangcheng.Jiyang
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "Jiyang", lambda *args: jiyang_calls.append(args) or "不该走到这"
+    )
+
+    result = real_jiyang("寄养结界", "hwnd", (), True)
+    assert result.outcome is Outcome.FAILED
+    assert result.detail == "未检测到筛选按钮"
+    assert click_paths == ["./pic/guild/全部.png"]
+    assert scan_calls == 0
+    assert jiyang_calls == []
+    assert steps == ["从寄养结界开始寄养任务", "未检测到筛选按钮 跳转异常退出界面"]
+
+
+def test_jiyang_ncard_flag_n_icon_missing_logs_real_reason(monkeypatch):
+    """Ncard_Mode=True 寄养结界：找不到 N 卡图标 → 报真实原因，不搜 N 卡列表。"""
+    steps = []
+    click_paths = []
+    scan_calls = 0
+    jiyang_calls = []
+
+    def find_click(hwnd, path, *args, **kwargs):
+        click_paths.append(path)
+        return not path.endswith("N卡.png")
+
+    def find_match(hwnd, path, *args, **kwargs):
+        if path.endswith("有寄养位.png"):
+            return ([0, 0, 1, 1], 0.99)
+        return (None, 0.1)
+
+    def scan_ncard(hwnd):
+        nonlocal scan_calls
+        scan_calls += 1
+        return ([[0, 0], [1, 1]], {"stars": 2})
+
+    _patch_jiejieyangcheng_main(monkeypatch, find_click, find_match)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "scan_ncard_list", scan_ncard)
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng,
+        "log_step",
+        lambda message, *args, **kwargs: steps.append(message),
+    )
+    real_jiyang = Task_Jiejieyangcheng.Jiyang
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "Jiyang", lambda *args: jiyang_calls.append(args) or "不该走到这"
+    )
+
+    result = real_jiyang("寄养结界", "hwnd", (), True)
+    assert result.outcome is Outcome.FAILED
+    assert result.detail == "未检测到N卡图标"
+    assert click_paths == ["./pic/guild/全部.png", "./pic/guild/N卡.png"]
+    assert scan_calls == 0
+    assert jiyang_calls == []
+    assert steps == ["从寄养结界开始寄养任务", "未检测到N卡图标 跳转异常退出界面"]
+
+
+def test_jiyang_logs_ncard_protection_only_when_flag_passed(monkeypatch):
+    """Jiyang 带 Ncard_Mode=True 调用 → 入口打一条 N 卡保护日志；False 不打。"""
+    logs = []
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng,
+        "log_info",
+        lambda message, *args, **kwargs: logs.append(message),
+    )
+    _patch_jiejieyangcheng_main(
+        monkeypatch,
+        lambda hwnd, path, *args, **kwargs: not path.endswith("寄养入口.png"),
+        lambda *args: (None, 0.1),
+    )
+    real_jiyang = Task_Jiejieyangcheng.Jiyang
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "Jiyang", lambda *args: pytest.fail("不应递归调用 Jiyang")
+    )
+
+    result = real_jiyang("寄养结界", "hwnd", (), True)
+    assert result.outcome is Outcome.DONE
+    assert result.detail == "寄养任务完成"
+    assert logs.count("N卡保护已开启 跳过奉为达摩直接找N卡") == 1
+
+    logs.clear()
+    result = real_jiyang("寄养结界", "hwnd", ())
+    assert result.outcome is Outcome.DONE
+    assert result.detail == "寄养任务完成"
+    assert not any("N卡保护" in message for message in logs)
 
 
 def test_jiejieyangcheng_first_yucheng_timeout_does_not_call_followups(monkeypatch):
@@ -827,14 +1993,54 @@ def test_jiejieyangcheng_second_yucheng_timeout_stops_immediately(monkeypatch):
     assert trace["host_calls"] == ["hwnd"]
 
 
+def test_jiejieyangcheng_shares_ncard_state_between_two_yucheng_calls(monkeypatch):
+    """同一次结界养成两次 Yucheng 共用 N 卡状态；再次运行重新从关闭开始。"""
+    _patch_jiejieyangcheng_main(
+        monkeypatch, lambda *args: True, lambda *args: (None, 0.1)
+    )
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "Jinyanjiuhu", lambda hwnd: Result(Outcome.DONE)
+    )
+    states = []
+
+    def fake_yucheng(*args):
+        state = args[3]
+        states.append(state)
+        if len(states) == 1:
+            assert state.enabled is False
+            state.enabled = True
+        else:
+            assert state.enabled is True
+        return Result(Outcome.DONE)
+
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Yucheng", fake_yucheng)
+
+    result = Task_Jiejieyangcheng.Jiejieyangcheng("结界界面", "hwnd", None)
+
+    assert result == 1
+    assert len(states) == 2
+    assert isinstance(states[0], Task_Jiejieyangcheng.NcardState)
+    assert states[0] is states[1]
+    assert states[0].enabled is True
+
+    first_state = states[0]
+    states.clear()
+    result = Task_Jiejieyangcheng.Jiejieyangcheng("结界界面", "hwnd", None)
+
+    assert result == 1
+    assert len(states) == 2
+    assert states[0] is states[1]
+    assert states[0] is not first_state
+
+
 @pytest.mark.parametrize(
-    "jieka_outcome, expected",
-    [(Outcome.DONE, 1), (Outcome.SKIP, 1), (Outcome.FAILED, 0)],
+    "jieka_outcome",
+    [Outcome.DONE, Outcome.SKIP, Outcome.FAILED],
 )
-def test_jiejieyangcheng_calls_jiejieka_after_reward_and_uses_its_outcome(
-    monkeypatch, jieka_outcome, expected
+def test_jiejieyangcheng_calls_jiejieka_after_reward_and_finishes_normally(
+    monkeypatch, jieka_outcome
 ):
-    """第 1 步已领到奖励后第 7 步仍要放卡；SKIP/DONE 通过，FAILED 整趟失败。"""
+    """第 1 步已领到奖励后第 7 步仍要放卡；放卡是最后一步，DONE/SKIP/FAILED 都走结束回庭院。"""
     trace = _patch_jiejieyangcheng_main(
         monkeypatch, lambda *args: True, lambda *args: (None, 0.1)
     )
@@ -854,7 +2060,7 @@ def test_jiejieyangcheng_calls_jiejieka_after_reward_and_uses_its_outcome(
 
     result = Task_Jiejieyangcheng.Jiejieyangcheng("结界界面", "hwnd", None)
 
-    assert result == expected
+    assert result == 1
     assert trace["calls"] == [
         "Jiyangjiangli",
         "Jiejiekajiangli",
@@ -866,6 +2072,44 @@ def test_jiejieyangcheng_calls_jiejieka_after_reward_and_uses_its_outcome(
         "Jiejieka",
     ]
     assert trace["host_calls"] == ["hwnd"]
+
+
+@pytest.mark.parametrize(
+    "outcomes, expected_result, expected_runs",
+    [([1], True, 1), ([0, 1], True, 2), ([0, 0], False, 2)],
+)
+def test_maintask_jiejieyangcheng_retries_once_on_failure(
+    monkeypatch, outcomes, expected_result, expected_runs
+):
+    """整体失败一次就从庭院重新再跑一次；首次成功不重试，第二次仍失败才判失败。"""
+    starts = []
+    steps = []
+    results = iter(outcomes)
+
+    def fake_jiejie(current_state, hwnd, account):
+        starts.append((current_state, hwnd, account))
+        return next(results)
+
+    work_results = []
+
+    def fake_run_accounts_task(name, ready, work, window=None, write_back=True):
+        assert name == "结界养成"
+        work_results.append(work("master"))
+
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "run_accounts_task", fake_run_accounts_task
+    )
+    monkeypatch.setattr(Task_Jiejieyangcheng, "ensure_window", lambda account: "hwnd")
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Jiejieyangcheng", fake_jiejie)
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "log_step", lambda text, *args, **kwargs: steps.append(text)
+    )
+
+    Task_Jiejieyangcheng.MainTask_Jiejieyangcheng()
+    assert work_results == [expected_result]
+    assert starts == [("庭院界面", "hwnd", "master")] * expected_runs
+    retry_logs = [text for text in steps if "从庭院重新再跑一次" in text]
+    assert len(retry_logs) == (1 if expected_runs == 2 else 0)
 
 
 def test_jiejieyangcheng_courtyard_enters_guild_and_jiejie(monkeypatch):
@@ -912,6 +2156,50 @@ def test_jiejieyangcheng_courtyard_enters_guild_and_jiejie(monkeypatch):
     ]
     assert click_paths == ["./pic/guild/结界.png"]
     assert trace["host_calls"] == ["hwnd"]
+
+
+def test_jiejieyangcheng_worksalary_failed_does_not_block_flow(monkeypatch):
+    """工资 FAILED 不阻塞主流程：调用点不读返回值，照常点结界进结界界面。"""
+
+    def find_click(hwnd, path, *args, **kwargs):
+        return path.endswith("结界.png")
+
+    def find_match(hwnd, path, *args, **kwargs):
+        if path.endswith("式神育成.png"):
+            return ([0, 0, 1, 1], 0.99)
+        return (None, 0.1)
+
+    trace = _patch_jiejieyangcheng_main(monkeypatch, find_click, find_match)
+
+    def fake_guild(hwnd):
+        trace["calls"].append("itface_guild")
+        return 1
+
+    monkeypatch.setattr(Task_Jiejieyangcheng, "itface_guild", fake_guild)
+
+    def fake_salary(hwnd):
+        trace["calls"].append("Work_Salary")
+        return Result(Outcome.FAILED, "金币工资领取失败")
+
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Work_Salary", fake_salary)
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng,
+        "Yucheng",
+        lambda *args, **kwargs: trace["calls"].append("Yucheng") or Result(Outcome.DONE),
+    )
+
+    assert Task_Jiejieyangcheng.Jiejieyangcheng("庭院界面", "hwnd", None) == 1
+    assert trace["calls"] == [
+        "itface_guild",
+        "Work_Salary",
+        "Jiyangjiangli",
+        "Jiejiekajiangli",
+        "Yucheng",
+        "Tilishihe",
+        "Jinyanjiuhu",
+        "Tilishihe",
+        "Jiejieka",
+    ]
 
 
 def test_jiejieyangcheng_courtyard_guild_failure_exits_through_host(monkeypatch):
@@ -986,7 +2274,7 @@ def test_jiejieyangcheng_guild_wait_exhausted_exits_through_host(monkeypatch):
     assert Task_Jiejieyangcheng.Jiejieyangcheng("寮界面", "hwnd", None) == 0
     assert click_paths == ["./pic/guild/结界.png"]
     assert match_paths == ["./pic/guild/式神育成.png"] * 10
-    assert waits == [1] * 10
+    assert waits == [2] + [1] * 10
     assert trace["calls"] == ["Work_Salary"]
     assert trace["host_calls"] == ["hwnd"]
     assert presses == []
@@ -1320,7 +2608,6 @@ def _run_real_snake_outer_exhausted(monkeypatch):
         pytest.param(
             _run_jiejieyangcheng_outer_exhausted, ["hwnd"], 0, id="jiejieyangcheng"
         ),
-        pytest.param(_run_yucheng_outer_exhausted, [], 1, id="yucheng"),
         pytest.param(_run_jiyang_outer_exhausted, [], 30, id="jiyang"),
         pytest.param(
             _run_real_snake_outer_exhausted, ["h0", "h1"], 30, id="real_snake"
@@ -1339,6 +2626,18 @@ def test_outer_state_machine_exhausted_with_unknown_state(
     assert host_calls == expected_hosts
     assert len(waits) == expected_wait_count
     assert steps[-1] == "状态机轮次耗尽"
+
+
+def test_yucheng_unknown_state_returns_failed_without_exhausting(monkeypatch):
+    """Yucheng 遇到不认识的状态直接 FAILED，不再空转 30 轮报「轮次耗尽」。"""
+    result, host_calls, waits, steps = _run_yucheng_outer_exhausted(monkeypatch)
+
+    assert isinstance(result, Result)
+    assert result.outcome is Outcome.FAILED
+    assert "未知状态" in result.detail
+    assert host_calls == []
+    assert len(waits) == 1
+    assert steps[-1] == "未知状态 " + _OUTER_UNKNOWN_STATE
 
 
 def _patch_single_outer_step(monkeypatch, module):
@@ -1409,3 +2708,159 @@ def test_outer_state_machine_exhausted_after_one_step(
     assert host_calls == expected_hosts
     assert len(waits) == expected_wait_count
     assert steps[-1] == "状态机轮次耗尽"
+
+
+def test_jiyang_entry_timeout_returns_failed_result(monkeypatch):
+    """寄养结界：进入育成界面等待耗尽 → 返回带原因的失败结果。"""
+    _patch_jiejieyangcheng_main(
+        monkeypatch, lambda *args: False, lambda *args: (None, 0.1)
+    )
+    real_jiyang = Task_Jiejieyangcheng.Jiyang
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng, "Jiyang", lambda *args: pytest.fail("不应递归调用 Jiyang")
+    )
+
+    result = real_jiyang("结界界面", "hwnd", ())
+
+    assert result.outcome is Outcome.FAILED
+    assert result.detail == "进入育成界面超时"
+
+
+def test_jiyang_no_available_card_returns_failed_result(monkeypatch):
+    """寄养列表没有符合优先级的结界卡 → 返回失败结果。"""
+    _patch_jiejieyangcheng_main(
+        monkeypatch, lambda *args: True, lambda *args: (None, 0.1)
+    )
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng,
+        "Jiyang_scan_list",
+        lambda hwnd, priority_items, retry_budget=None: None,
+    )
+
+    result = Task_Jiejieyangcheng.Jiyang("育成界面", "hwnd", ())
+
+    assert result.outcome is Outcome.FAILED
+    assert result.detail == "当前寄养顺序没有可用结界卡"
+
+
+def test_jiyang_refresh_failure_returns_failed_result(monkeypatch):
+    """寄养列表回滚复核失败且刷新失败 → 返回失败结果。"""
+    _patch_jiejieyangcheng_main(
+        monkeypatch, lambda *args: True, lambda *args: (None, 0.1)
+    )
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng,
+        "Jiyang_scan_list",
+        lambda hwnd, priority_items, retry_budget=None: {
+            "name": "六星太鼓",
+            "value": "67",
+        },
+    )
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Jiyang_goto", lambda *args: False)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Jiyang_refresh", lambda *args: False)
+
+    result = Task_Jiejieyangcheng.Jiyang("寄养列表", "hwnd", ())
+
+    assert result.outcome is Outcome.FAILED
+    assert result.detail == "刷新列表失败，放弃本次寄养"
+
+
+def test_jiyang_rescan_no_card_returns_failed_result(monkeypatch):
+    """寄养列表刷新重扫后仍没有可用结界卡 → 返回失败结果。"""
+    _patch_jiejieyangcheng_main(
+        monkeypatch, lambda *args: True, lambda *args: (None, 0.1)
+    )
+    scan_calls = 0
+
+    def scan(hwnd, priority_items, retry_budget=None):
+        nonlocal scan_calls
+        scan_calls += 1
+        if scan_calls == 1:
+            return {"name": "六星太鼓", "value": "67"}
+        return None
+
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Jiyang_scan_list", scan)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Jiyang_goto", lambda *args: False)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Jiyang_refresh", lambda *args: True)
+
+    result = Task_Jiejieyangcheng.Jiyang("寄养列表", "hwnd", ())
+
+    assert result.outcome is Outcome.FAILED
+    assert result.detail == "重扫后仍没有可用结界卡"
+    assert scan_calls == 2
+
+
+def test_jiyang_rescan_unlocatable_returns_failed_result(monkeypatch):
+    """寄养列表刷新重扫后仍无法定位 → 返回失败结果。"""
+    _patch_jiejieyangcheng_main(
+        monkeypatch, lambda *args: True, lambda *args: (None, 0.1)
+    )
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng,
+        "Jiyang_scan_list",
+        lambda hwnd, priority_items, retry_budget=None: {
+            "name": "六星太鼓",
+            "value": "67",
+        },
+    )
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Jiyang_goto", lambda *args: False)
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Jiyang_refresh", lambda *args: True)
+
+    result = Task_Jiejieyangcheng.Jiyang("寄养列表", "hwnd", ())
+
+    assert result.outcome is Outcome.FAILED
+    assert result.detail == "重扫后仍无法定位，放弃本次寄养"
+
+
+def test_jiyang_enter_shelter_click_failure_returns_failed_result(monkeypatch):
+    """寄养列表点击进入结界失败 → 返回失败结果。"""
+    _patch_jiejieyangcheng_main(
+        monkeypatch,
+        lambda hwnd, path, *args, **kwargs: not path.endswith("进入结界.png"),
+        lambda *args: (None, 0.1),
+    )
+    monkeypatch.setattr(
+        Task_Jiejieyangcheng,
+        "Jiyang_scan_list",
+        lambda hwnd, priority_items, retry_budget=None: {
+            "name": "六星太鼓",
+            "value": "67",
+        },
+    )
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Jiyang_goto", lambda *args: True)
+
+    result = Task_Jiejieyangcheng.Jiyang("寄养列表", "hwnd", ())
+
+    assert result.outcome is Outcome.FAILED
+    assert result.detail == "点击进入结界失败"
+
+
+@pytest.mark.parametrize(
+    "jiyang_detail, expected_detail",
+    [
+        ("进入育成界面超时", "寄养失败：进入育成界面超时"),
+        ("", "寄养失败：未知原因"),
+    ],
+)
+def test_yucheng_jiyang_failure_propagates_detail(
+    monkeypatch, jiyang_detail, expected_detail
+):
+    """育成收到寄养失败结果 → 保留真实失败原因，空原因时给默认说明。"""
+
+    def find_click(hwnd, path, *args, **kwargs):
+        return not path.endswith("满级达摩.png")
+
+    _patch_jiejieyangcheng_main(monkeypatch, find_click, lambda *args: (None, 0.1))
+    jiyang_calls = []
+
+    def fake_jiyang(*args):
+        jiyang_calls.append(args)
+        return Result(Outcome.FAILED, jiyang_detail)
+
+    monkeypatch.setattr(Task_Jiejieyangcheng, "Jiyang", fake_jiyang)
+
+    result = Task_Jiejieyangcheng.Yucheng("育成界面", "hwnd", ())
+
+    assert result.outcome is Outcome.FAILED
+    assert result.detail == expected_detail
+    assert len(jiyang_calls) == 1

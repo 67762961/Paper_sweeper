@@ -8,7 +8,7 @@
 结界养成:
   "master":
     优先结界卡: "太鼓"                                     # 太鼓 / 斗鱼
-    寄养优先级: [六星太鼓, 六星斗鱼, 五星太鼓, 五星斗鱼]      # 4 项，越左越优先
+    寄养优先级: [太鼓76, 太鼓67, ..., 斗鱼109, 斗鱼101]     # 12 项完整顺序，越左越优先
 ```
 
 **为什么单独一层**：弹窗继承 ``MessageBoxBase``，没有 parent 会崩
@@ -46,8 +46,10 @@ DEFAULT_ACCOUNTS = ("master", "slaves")
 DEFAULT_CARD = Task_Lib.JIEJIE_DEFAULT_CARD
 DEFAULT_PRIORITY = list(Task_Lib.JIEJIE_DEFAULT_PRIORITY)
 
-# 四级优先级的完整标签（弹窗用；短标签含义不清，宽度也够）
-PRIORITY_LABELS = ("第一优先级", "第二优先级", "第三优先级", "第四优先级")
+PRIORITY_PRESETS = Task_Lib.JIEJIE_PRIORITY_PRESETS
+PRESET_OPTIONS = Task_Lib.JIEJIE_PRESET_NAMES
+CUSTOM_ORDER_LABEL = "自定义顺序…"
+PRESET_DEFAULT = "太鼓优先"
 
 
 def _new_yaml():
@@ -153,9 +155,9 @@ def _validate_one(account, card, priority):
     seen = set()
     for index, value in enumerate(priority):
         if value not in PRIORITY_OPTIONS:
-            return f"{account} 的第 {index + 1} 优先级 {value!r} 不受支持"
+            return f"{account} 的第 {index + 1} 项 {value!r} 不受支持"
         if value in seen:
-            return f"{account} 的第 {index + 1} 优先级 {value!r} 与更靠前的项重复"
+            return f"{account} 的第 {index + 1} 项 {value!r} 与更靠前的项重复"
         seen.add(value)
     return None
 

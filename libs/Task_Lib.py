@@ -170,23 +170,107 @@ def check_lasttime(account, times_name):
 
 JIEJIE_SECTION = "结界养成"
 JIEJIE_KEY_CARD = "优先结界卡"       # 太鼓 / 斗鱼
-JIEJIE_KEY_PRIORITY = "寄养优先级"   # 4 项，越靠左越优先
+JIEJIE_KEY_PRIORITY = "寄养优先级"   # 12 项完整顺序，越靠左越优先
 
 JIEJIE_CARD_OPTIONS = ("太鼓", "斗鱼")
-JIEJIE_PRIORITY_OPTIONS = ("六星太鼓", "六星斗鱼", "五星太鼓", "五星斗鱼")
-JIEJIE_PRIORITY_COUNT = 4
 
-# 默认值 = 本次改动之前写死的行为，老配置缺段缺键时零迁移
-JIEJIE_DEFAULT_CARD = "太鼓"
-JIEJIE_DEFAULT_PRIORITY = ("六星太鼓", "六星斗鱼", "五星太鼓", "五星斗鱼")
-
-# 配置值就是模板文件名（pic/guild/ 下的同名图片），不另设显示名
-JIEJIE_PRIORITY_PICS = {
-    "六星太鼓": "./pic/guild/六星太鼓.png",
-    "六星斗鱼": "./pic/guild/六星斗鱼.png",
-    "五星太鼓": "./pic/guild/五星太鼓.png",
-    "五星斗鱼": "./pic/guild/五星斗鱼.png",
+# 唯一数据源：模板名 -> (类型, 该卡面允许的收益值)
+# 六星斗鱼 143/126 来自 2026-12 日志统计，其余口径见 PLAN.md。
+JIEJIE_CARD_TABLE = {
+    "六星太鼓": ("太鼓", (76, 67)),
+    "五星太鼓": ("太鼓", (67, 59)),
+    "四星太鼓": ("太鼓", (59, 50)),
+    "三星太鼓": ("太鼓", (50, 42)),
+    "六星斗鱼": ("斗鱼", (151, 143, 134, 126, 118)),
+    "五星斗鱼": ("斗鱼", (134, 126, 118, 109, 101)),
 }
+JIEJIE_TEMPLATES = tuple(JIEJIE_CARD_TABLE)
+JIEJIE_TEMPLATE_PICS = {
+    name: f"./pic/guild/{name}.png" for name in JIEJIE_TEMPLATES
+}
+
+# 旧四档名只用于识别并迁移旧配置；新配置不再保存档位名
+JIEJIE_LEGACY_PRIORITY_OPTIONS = ("六星太鼓", "六星斗鱼", "五星太鼓", "五星斗鱼")
+
+
+def _jiejie_build_yield_options():
+    """按「类型内收益从高到低」生成 12 个顺序项 ID（太鼓在前）"""
+    options = []
+    for card_type, yields in JIEJIE_CARD_TABLE.values():
+        for value in yields:
+            item = f"{card_type}{value}"
+            if item not in options:
+                options.append(item)
+    return tuple(options)
+
+
+JIEJIE_YIELD_OPTIONS = _jiejie_build_yield_options()
+JIEJIE_PRIORITY_COUNT = len(JIEJIE_YIELD_OPTIONS)
+# 兼容旧命名：现在同样是 12 个收益项 ID
+JIEJIE_PRIORITY_OPTIONS = JIEJIE_YIELD_OPTIONS
+
+
+def jiejie_item_type(item):
+    """取顺序项的类型：``斗鱼134`` → ``斗鱼``；非法项返回空串"""
+    if not isinstance(item, str) or item not in JIEJIE_YIELD_OPTIONS:
+        return ""
+    for card_type in JIEJIE_CARD_OPTIONS:
+        if item.startswith(card_type):
+            return card_type
+    return ""
+
+
+def jiejie_item_value(item):
+    """取顺序项的收益数字：``斗鱼134`` → 134；非法项返回 None"""
+    card_type = jiejie_item_type(item)
+    if not card_type:
+        return None
+    try:
+        return int(item[len(card_type):])
+    except ValueError:
+        return None
+
+
+def jiejie_card_type(card_name):
+    """模板名 → 类型：``六星太鼓`` → ``太鼓``；未知模板返回空串"""
+    entry = JIEJIE_CARD_TABLE.get(str(card_name))
+    return entry[0] if entry else ""
+
+
+def jiejie_card_yields(card_name):
+    """模板名 → 允许的收益元组；未知模板返回空元组"""
+    entry = JIEJIE_CARD_TABLE.get(str(card_name))
+    return entry[1] if entry else ()
+
+
+def jiejie_item_templates(item):
+    """一个收益项可由哪些模板产出（按模板表顺序）"""
+    if item not in JIEJIE_YIELD_OPTIONS:
+        return ()
+    card_type = jiejie_item_type(item)
+    value = jiejie_item_value(item)
+    return tuple(
+        name
+        for name, (template_type, yields) in JIEJIE_CARD_TABLE.items()
+        if template_type == card_type and value in yields
+    )
+
+
+def _jiejie_preset(first_type):
+    first = [item for item in JIEJIE_YIELD_OPTIONS if jiejie_item_type(item) == first_type]
+    rest = [item for item in JIEJIE_YIELD_OPTIONS if jiejie_item_type(item) != first_type]
+    return tuple(first + rest)
+
+
+JIEJIE_PRIORITY_PRESETS = {
+    "太鼓优先": _jiejie_preset("太鼓"),
+    "斗鱼优先": _jiejie_preset("斗鱼"),
+}
+JIEJIE_PRESET_NAMES = tuple(JIEJIE_PRIORITY_PRESETS)
+JIEJIE_DEFAULT_PRIORITY = JIEJIE_PRIORITY_PRESETS["太鼓优先"]
+
+# 默认值：优先放置太鼓，寄养按 太鼓优先 的 12 项顺序
+JIEJIE_DEFAULT_CARD = "太鼓"
 
 # 结界卡池的列表页签（放置结界卡时按优先顺序点开）
 JIEJIE_CARD_LIST_PICS = {
@@ -194,41 +278,16 @@ JIEJIE_CARD_LIST_PICS = {
     "斗鱼": "./pic/guild/斗鱼列表.png",
 }
 
-# 各档位的已知封顶收益（6 小时寄养，含 1.4 倍加成）
-# 太鼓六星满时率 9 勾/时 → 76；斗鱼六星满时率 18 体/时 → 151。
-# 扫到封顶值就说明本档不可能更好，可以提前结束这一档的剩余扫描。
-#
-# 键是「档位」（六星太鼓/五星斗鱼），不是「类型」（太鼓/斗鱼）：
-# 同一类型里六星与五星的上限并不相同——六星斗鱼能到 151，五星斗鱼最高
-# 只到 134；太鼓这边六星 67~76、五星 59~67。若按类型记，「五星斗鱼读到
-# 134」永远够不到斗鱼的 151，这一档的剩余行会被白点一遍。
-JIEJIE_YIELD_CAP = {
-    "六星太鼓": 76,
-    "五星太鼓": 67,
-    "六星斗鱼": 151,
-    "五星斗鱼": 134,
-}
 
-
-def jiejie_yield_cap(priority_name):
-    """取某个档位的收益上限：``六星太鼓`` → 76
-
-    :param priority_name: ``寄养优先级`` 的一项（六星太鼓 / 六星斗鱼 / 五星太鼓 / 五星斗鱼）
-    :return:              上限值；无法识别时返回 None（调用方按「没有上限」处理）
-    """
-    return JIEJIE_YIELD_CAP.get(str(priority_name))
-
-
-def jiejie_card_type(priority_name):
-    """从档位名取出类型：``六星太鼓`` → ``太鼓``
-
-    :param priority_name: ``寄养优先级`` 的一项（六星太鼓 / 六星斗鱼 / 五星太鼓 / 五星斗鱼）
-    :return:              类型名；无法识别时返回空串（调用方按「没有封顶」处理）
-    """
-    for name in JIEJIE_CARD_OPTIONS:
-        if name in str(priority_name):
+def jiejie_priority_preset(priority):
+    """完整顺序恰好等于某个预设时返回预设名，否则返回 None"""
+    if not isinstance(priority, (list, tuple)):
+        return None
+    values = tuple(priority)
+    for name, preset in JIEJIE_PRIORITY_PRESETS.items():
+        if values == preset:
             return name
-    return ""
+    return None
 
 
 def normalize_jiejie_card(value, warnings=None):
@@ -251,43 +310,48 @@ def normalize_jiejie_card(value, warnings=None):
 
 
 def normalize_jiejie_priority(values, warnings=None):
-    """把「寄养优先级」修成恰好 4 项、互不相同、都在枚举内
+    """把「寄养优先级」修成 12 个收益项的一个完整排列
 
-    规则：**先出现者保留**——后出现的重复项换成池中第一个还没被占用的值；
-    非法值视同缺位，同样按 ``JIEJIE_PRIORITY_OPTIONS`` 的顺序补。
-    输出永远是那 4 个卡名的一个排列。
-
-    弹窗的「撞车自动改派」也走这个函数：第 N 级抢了第 M 级（M > N）的值时，
-    第 M 级作为较后者被改派，效果正好是需求里的「后面的让位」。
-
-    :param values:   配置里的原始值（列表 / 元组 / 其它任意值）
-    :param warnings: 可选列表，回落原因会追加进去
-    :return:         长度恒为 4 的新列表
+    - ``None`` / 缺失：静默返回默认「太鼓优先」。
+    - 旧四档列表（元素全在旧 4 个档位名里）：按首项类型迁移到太鼓优先/斗鱼优先并提示。
+    - 新列表：保留合法项并去重，非法项与重复项丢弃，再按默认顺序补齐缺失项。
     """
     if values is None:
-        items = []
-    elif isinstance(values, (list, tuple)):
-        items = list(values)
-    else:
+        return list(JIEJIE_DEFAULT_PRIORITY)
+    if not isinstance(values, (list, tuple)):
         if warnings is not None:
             warnings.append(
                 f"「{JIEJIE_KEY_PRIORITY}」不是列表，已按默认值执行"
             )
-        items = []
+        return list(JIEJIE_DEFAULT_PRIORITY)
+    items = list(values)
+    if not items:
+        if warnings is not None:
+            warnings.append(
+                f"「{JIEJIE_KEY_PRIORITY}」为空，已按默认值执行"
+            )
+        return list(JIEJIE_DEFAULT_PRIORITY)
 
-    if items and len(items) != JIEJIE_PRIORITY_COUNT and warnings is not None:
+    # 旧四档配置迁移：旧列表无法与新 12 项逐项等价，按首项类型选预设。
+    if all(isinstance(item, str) and item in JIEJIE_LEGACY_PRIORITY_OPTIONS for item in items):
+        first_type = "太鼓" if "太鼓" in items[0] else "斗鱼"
+        preset_name = f"{first_type}优先"
+        if warnings is not None:
+            warnings.append(
+                f"旧四档「{JIEJIE_KEY_PRIORITY}」已按首项类型迁移为「{preset_name}」"
+            )
+        return list(JIEJIE_PRIORITY_PRESETS[preset_name])
+
+    if len(items) != JIEJIE_PRIORITY_COUNT and warnings is not None:
         warnings.append(
             f"「{JIEJIE_KEY_PRIORITY}」应为 {JIEJIE_PRIORITY_COUNT} 项，"
-            f"实际 {len(items)} 项，已按 {JIEJIE_PRIORITY_COUNT} 项执行"
+            f"实际 {len(items)} 项，已按 {JIEJIE_PRIORITY_COUNT} 项补齐"
         )
 
-    result = [None] * JIEJIE_PRIORITY_COUNT
+    result = []
     taken = set()
-    for index in range(JIEJIE_PRIORITY_COUNT):
-        if index >= len(items):
-            continue
-        value = items[index]
-        if not isinstance(value, str) or value not in JIEJIE_PRIORITY_OPTIONS:
+    for index, value in enumerate(items):
+        if not isinstance(value, str) or value not in JIEJIE_YIELD_OPTIONS:
             if warnings is not None:
                 warnings.append(
                     f"寄养优先级第 {index + 1} 项 {value!r} 不受支持，已按顺序补默认值"
@@ -296,17 +360,16 @@ def normalize_jiejie_priority(values, warnings=None):
         if value in taken:
             if warnings is not None:
                 warnings.append(
-                    f"寄养优先级第 {index + 1} 项 {value!r} 与更靠前的项重复，已换成一个未占用的值"
+                    f"寄养优先级第 {index + 1} 项 {value!r} 与更靠前的项重复，已忽略"
                 )
             continue
-        result[index] = value
+        result.append(value)
         taken.add(value)
 
-    # 空位按池序补齐：空位数恒等于池中剩余项数（4 个选项、4 个位置）
-    pool = [option for option in JIEJIE_PRIORITY_OPTIONS if option not in taken]
-    for index in range(JIEJIE_PRIORITY_COUNT):
-        if result[index] is None:
-            result[index] = pool.pop(0)
+    for option in JIEJIE_DEFAULT_PRIORITY:
+        if option not in taken:
+            result.append(option)
+            taken.add(option)
     return result
 
 
@@ -321,18 +384,6 @@ def jiejie_card_order(card):
     return (first, rest[0])
 
 
-def jiejie_priority_cards(priority):
-    """把寄养优先级转成 ((卡名, 模板路径), ...)，顺序即尝试顺序
-
-    :param priority: 4 项配置值（会被归一化，非法/重复自动修正）
-    :return:         元组，每项 ``(卡名, "./pic/guild/<卡名>.png")``
-    """
-    return tuple(
-        (name, JIEJIE_PRIORITY_PICS[name])
-        for name in normalize_jiejie_priority(priority)
-    )
-
-
 def load_jiejie_settings(account=None, path=None):
     """读取某账号的结界养成配置；任何异常都回落默认值，绝不抛
 
@@ -343,6 +394,7 @@ def load_jiejie_settings(account=None, path=None):
                     None 表示不区分账号，直接取默认值
     :param path:    配置文件路径，默认 ``config/Setting.yml``
     :return:        ``{"card": str, "priority": list[str], "warnings": [str]}``
+                    其中 ``priority`` 恒为 12 个收益项 ID 的完整排列
     """
     warnings = []
     try:

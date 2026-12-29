@@ -121,6 +121,17 @@ def test_long_experience_number_does_not_leak():
     assert Device_Lib.jiejie_read_yield(panel) == 42
 
 
+def test_tall_decoration_and_button_text_do_not_hide_yield():
+    """装饰描边可能比数字更高，按钮文字也可能在下方；不能按最大行高筛。"""
+    panel = _make_panel(exp_value=13440, yield_value=42)
+    # 模拟真实截图里的高装饰描边：孤立字形比 24px 的数字更高
+    panel[300:338, 350:372] = 60
+    # 模拟收益行下方的「进入结界」按钮文字：三个 22px 高的字形
+    for x in (430, 452, 474):
+        panel[350:372, x:x + 12] = 60
+    assert Device_Lib.jiejie_read_yield(panel) == 42
+
+
 # ------------------------------------------------------------ 认不出时
 
 

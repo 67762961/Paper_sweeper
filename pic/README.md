@@ -10,7 +10,7 @@ pic/
 ├── common/            # 公用元素：跨多个任务使用的通用界面元素（确定、关闭、获得奖励等）（8 张）
 ├── courtyard/         # 庭院：主界面本身与庭院上的功能入口（逢魔、麒麟、宴会等）（15 张）
 ├── signin/            # 登录收菜：邮件、每日一签、福袋、纸人、免费礼包、友情点（24 张）
-├── guild/             # 结界养成：阴阳寮工资、寄养、结界卡、式神育成、食盒酒壶（52 张）
+├── guild/             # 结界养成：阴阳寮工资、寄养、结界卡、式神育成、食盒酒壶（57 张）
 ├── breakthrough/      # 结界突破（9 张）
 ├── digui/             # 地域鬼王（14 张）
 ├── fengmo/            # 逢魔之时（13 张）
@@ -31,7 +31,7 @@ pic/
 | `确定.png` | 确认按钮 | `Step_Lib`、`Task_JiejieFight`、`Task_Shouliezhan`、`Task_SignIn`、`Task_Thirty` |
 | `获得奖励.png` | 奖励获得弹窗 | `Task_Fengmo`、`Task_Jiejieyangcheng`、`Task_SignIn` |
 | `退出标志1.png` | 界面退出标志 | `Step_Lib` |
-| `退出标志2.png` | 界面退出标志 | `Step_Lib`、`Task_Jiejieyangcheng` |
+| `退出标志2.png` | 界面退出标志 | `Step_Lib` |
 | `适龄提示标.png` | 适龄提示 | `Step_Lib` |
 
 ## `courtyard/`（15 张）
@@ -87,23 +87,27 @@ pic/
 | `邮件.png` | 邮件入口 | `Task_SignIn` |
 | `邮箱.png` | 邮箱界面 | `Task_SignIn` |
 
-## `guild/`（52 张）
+## `guild/`（57 张）
 
 结界养成：阴阳寮工资、寄养、结界卡、式神育成、食盒酒壶
 
 | 图片 | 用途 | 引用模块 |
 | ---- | ---- | ---- |
-| `五星太鼓.png` | 太鼓结界卡 | `Task_Lib` |
-| `五星斗鱼.png` | 斗鱼结界卡 | `Task_Lib` |
+| `N卡.png` | N 卡列表图标 | `Task_Jiejieyangcheng` |
+| `N卡星级条.png` | N 卡星级条（两颗亮勾玉锚点） | `Task_Jiejieyangcheng` |
+| `三星太鼓.png` | 太鼓结界卡 | （动态拼接） |
+| `五星太鼓.png` | 太鼓结界卡 | （动态拼接） |
+| `五星斗鱼.png` | 斗鱼结界卡 | （动态拼接） |
 | `体力工资.png` | 体力工资 | `Task_Jiejieyangcheng` |
 | `体力食盒.png` | 体力食盒 | `Task_Jiejieyangcheng` |
 | `全部.png` | 全部列表 | `Task_Jiejieyangcheng` |
-| `六星太鼓.png` | 太鼓结界卡 | `Task_Lib` |
-| `六星斗鱼.png` | 斗鱼结界卡 | `Task_Lib` |
-| `关闭弹窗.png` | 关闭按钮（×） | `Task_Jiejieyangcheng` |
+| `六星太鼓.png` | 太鼓结界卡 | （动态拼接） |
+| `六星斗鱼.png` | 斗鱼结界卡 | （动态拼接） |
+| `关闭弹窗.png` | 关闭按钮（×） | `Step_Lib` |
 | `取出.png` | 取出按钮 | `Task_Jiejieyangcheng` |
+| `四星太鼓.png` | 太鼓结界卡 | （动态拼接） |
 | `太鼓列表.png` | 太鼓列表 | `Task_Lib` |
-| `奉为达摩.png` | 达摩素材 | `Task_Jiejieyangcheng` |
+| `奉为达摩_脸.png` | 达摩素材 | `Task_Jiejieyangcheng` |
 | `好友.png` | 好友界面 | `Task_Jiejieyangcheng` |
 | `寄养入口.png` | 庭院功能入口 | `Task_Jiejieyangcheng` |
 | `寄养列表.png` | 寄养 | `Task_Jiejieyangcheng` |
@@ -129,15 +133,16 @@ pic/
 | `激活.png` | 激活 | `Task_Jiejieyangcheng` |
 | `确定.png` | 确认按钮 | `Task_Jiejieyangcheng` |
 | `素材.png` | 素材列表 | `Task_Jiejieyangcheng` |
+| `素材按钮.png` | 左下角筛选按钮（素材态） | `Task_Jiejieyangcheng` |
 | `经验酒壶.png` | 经验酒壶 | `Task_Jiejieyangcheng` |
 | `经验酒壶满.png` | 经验酒壶 | `Task_Jiejieyangcheng` |
-| `结界.png` |  | `Task_Jiejieyangcheng` |
+| `结界.png` |  | `Step_Lib`、`Task_Jiejieyangcheng` |
 | `结界卡.png` | 结界卡 | `Task_Jiejieyangcheng` |
 | `结界卡列表.png` | 结界卡 | `Task_Jiejieyangcheng` |
 | `结界卡奖励.png` | 结界卡 | `Task_Jiejieyangcheng` |
 | `结界卡槽.png` | 结界卡 | `Task_Jiejieyangcheng` |
 | `结界卡运行中.png` | 结界卡 | `Task_Jiejieyangcheng` |
-| `育成列表框.png` | 育成列表框 | `Task_Jiejieyangcheng` |
+| `翻页锚点.png` | 列表底部六边形上半部分（翻页锚点） | `Task_Jiejieyangcheng` |
 | `跨区.png` | 跨区 | `Task_Jiejieyangcheng` |
 | `进入结界.png` | 进入结界 | `Task_Jiejieyangcheng` |
 | `邀请.png` | 邀请 | `Task_Jiejieyangcheng` |
@@ -302,7 +307,7 @@ pic/
 
 ---
 
-**共 211 张模板图，10 个目录。**
+**共 216 张模板图，10 个目录。**
 
 ## 维护说明
 

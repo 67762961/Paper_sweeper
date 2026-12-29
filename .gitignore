@@ -46,3 +46,4 @@ tests/test_示例_*.py
 
 # ---- 会话临时产物收容所（不属于项目，可随时整体删除）----
 .dsh-scratch
+.agent-scratch/
