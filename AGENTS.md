@@ -30,7 +30,7 @@
 |---|---|---|
 | 运行日志与报告 | `logs/<YYYY-MM>/<YYYY-MM-DD>/run_<时间>_<kind>_<name>/`（run.log / run.json / index.tsv / index.md / 截图） | `libs.Run_Lib.RunSession` |
 | 崩溃日志 | `logs/app_crash.log` | `GUI.py` |
-| 打包中间产物 | `.dsh-scratch/build-tmp/pyinstaller/` | `build_exe.py --workpath` |
+| 打包中间产物 | `.agent-scratch/build-tmp/pyinstaller/` | `build_exe.py --workpath` |
 | 打包产物 | 根目录 `GUI.exe` | `build_exe.py`（**唯一允许留在根目录的产物**，必须与 `pic/`、`config/` 同级才能运行） |
 | 静态配置 | `config/Setting.yml` | 用户手改 |
 | 运行期状态 | `state/`（Last_times.yml / Gui_state.yml / gui.json） | 程序读写 |

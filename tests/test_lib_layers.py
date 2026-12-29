@@ -77,7 +77,7 @@ SOURCE_FILES = ("GUI.py", "build_exe.py", "paths.py")
 
 
 def _iter_source_files():
-    """遍历仓库内的 Python 源码与文档（不含 .venv / .dsh-scratch 等）。"""
+    """遍历仓库内的 Python 源码与文档（不含 .venv / .agent-scratch 等）。"""
     for name in SOURCE_DIRS:
         folder = PROJECT_ROOT / name
         if not folder.is_dir():

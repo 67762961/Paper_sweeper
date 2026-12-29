@@ -211,7 +211,7 @@ python build_exe.py            # 打包，产物为项目根目录的 GUI.exe
 python build_exe.py --fresh    # 先清空构建缓存与历史遗留的 build/、dist/，做全新构建
 ```
 
-PyInstaller 的中间产物写在 `.dsh-scratch/build-tmp/pyinstaller/`（已被忽略），
+PyInstaller 的中间产物写在 `.agent-scratch/build-tmp/pyinstaller/`（已被忽略），
 不会在源码树里生成 `build/`。
 
 脚本会依次检查 Python 版本（需 3.11+）与 PyInstaller 是否安装、核对 `GUI.spec` 与 `GUI.py`，
@@ -575,7 +575,7 @@ python -m pytest --lf                         # 只重跑上次失败的
 - **入口编排**：单账号任务用 `Task_Lib.run_accounts_task`，双账号协作（寮三十）用 `Task_Lib.run_shared_task`；不要在任务模块里手写时间窗/遍历账号/冷却判断这套流程；日志统一走 `libs/Log_Lib.py`，不要用裸 `print` / `logging.*`
 - **模板图**：目录用英文、文件名用中文；改动后必须跑 `tools/check_pics.py`，新增/改名后再跑 `tools/gen_pic_readme.py` 刷新索引
 - **行尾**：仓库统一 CRLF（见 `.gitattributes`），用编辑器保存时注意别改成 LF，否则会产生整文件 diff
-- **临时产物**：中间脚本、备份、诊断报告写到 `.dsh-scratch/`（已被 `.gitignore` 忽略），不要散落在项目根目录
+- **临时产物**：中间脚本、备份、诊断报告写到 `.agent-scratch/`（已被 `.gitignore` 忽略），不要散落在项目根目录
 
 更细的调用链与实施约束见 [ARCHITECTURE.md](./ARCHITECTURE.md)，提交前的完整约定见 [AGENTS.md](./AGENTS.md)。
 
@@ -656,9 +656,9 @@ Paper_sweeper/
 └── ARCHITECTURE.md        # 架构与任务地图（开发向）
 ```
 
-> `runtime.py`、`config/`、`state/`、`logs/`、`GUI.exe`、`.dsh-scratch/` 均为运行期产物或本地目录，
+> `runtime.py`、`config/`、`state/`、`logs/`、`GUI.exe`、`.agent-scratch/` 均为运行期产物或本地目录，
 > 已被 `.gitignore` 忽略，故不列在上方结构里。打包中间产物已从源码树移到
-> `.dsh-scratch/build-tmp/pyinstaller/`，不再产生根目录 `build/`。
+> `.agent-scratch/build-tmp/pyinstaller/`，不再产生根目录 `build/`。
 >
 > **`config/` 与 `state/` 的区别**：前者是**用户手改**的静态配置，后者是**程序读写**的运行期状态。
 > 删除 `state/` 即恢复初始状态（所有任务视为从未完成、开关全开、偏好回默认）。

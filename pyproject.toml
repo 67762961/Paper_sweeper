@@ -50,7 +50,7 @@ testpaths = ["tests"]
 python_files = ["test_*.py"]
 addopts = "-q --strict-markers"
 # 项目源码在仓库根下的 app/ 与 libs/ 包中，测试通过 conftest.py 把仓库根加进 sys.path
-norecursedirs = [".venv", "build", "dist", ".dsh-scratch", "pic", "config", "logs"]
+norecursedirs = [".venv", "build", "dist", ".agent-scratch", ".dsh-scratch", "pic", "config", "logs"]
 
 [tool.setuptools]
 # 本仓库不是要 pip install 的库：源码直接从仓库根导入 app/ 与 libs/ 运行。

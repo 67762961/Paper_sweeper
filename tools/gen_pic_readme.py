@@ -8,7 +8,8 @@ import os
 import re
 import collections
 
-PROJ = r"D:\WORKS\Python\Paper_sweeper"
+# 项目根目录 = 本文件的上上级
+PROJ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PIC = os.path.join(PROJ, "pic")
 FILES = ["libs/Basic_Lib.py", "libs/Device_Lib.py", "libs/Step_Lib.py", "libs/Task_Lib.py",
          "app/Task_SignIn.py", "app/Task_Fengmo.py", "app/Task_Digui.py",

@@ -131,7 +131,7 @@ flowchart LR
 ```
 
 > 打包中间产物不再落在源码树：`build_exe.py` 用 `--workpath` 把它写到
-> `.dsh-scratch/build-tmp/pyinstaller/`（已忽略，可随时整体删除）。
+> `.agent-scratch/build-tmp/pyinstaller/`（已忽略，可随时整体删除）。
 
 ## 4. 数据 / 控制流向
 
@@ -680,7 +680,7 @@ TaskRow.config_button（ui/widgets.py）
    - N 卡保护：`Jiejieyangcheng` 每次调用创建一份共享的 `NcardState()`，传给同一次结界养成的两次 `Yucheng`；`Yucheng` 第一次空位里奉为达摩 10 轮没合格就置 `Ncard_Mode.enabled = True`，之后**每次**检测到空位都直接找 N 卡，不再回头找奉为达摩。`Ncard_List` 是 `Yucheng` 单次调用的局部 UI 筛选缓存，记录本次调用是否已通过 `pick_ncard_fallback` 切到 N 卡——切过之后左下角按钮显示「N」，所以只有第一次空位走 `pick_ncard_fallback`（按当前筛选按钮是「素材」还是「全部」选对应模板 → 打开下拉 → 点 N 图标），后续空位直接 `scan_ncard_list(hwnd)` 扫当前 N 卡列表；它内部同样翻 10 轮（滚轮 -3）。所有素材列表翻页锚点统一用 `pic/guild/翻页锚点.png`（62×24，只保留列表底部六边形的上半部分——整块模板时随机落点到下半会失去翻页效果，`TM_SQDIFF_NORMED < 0.05`，实测列表态 0.004~0.017）。
    - N 卡保护共享与透传：`Yucheng(current_state, Hwnd, priority_items=None, Ncard_Mode=None)` 和 `Jiyang(current_state, Hwnd, priority_items, Ncard_Mode=None)` 的第 4 个参数可以接收共享的 `NcardState`，也兼容旧的 `True`/`False`（`None`/`False` 默认关闭）。`Jiejieyangcheng` 每次调用创建一份 `NcardState()`，传给同一次养成的两次 `Yucheng`，`Yucheng` 再把它传给 `Jiyang`；`Jiyang` 正常分支 10 轮没找到奉为达摩时也会置 `Ncard_Mode.enabled = True`。`Ncard_Mode.enabled` 为真时 `Jiyang` 入口打一条 `log_info("N卡保护已开启 跳过奉为达摩直接找N卡")`（每次 Jiyang 调用只在入口打一次）。寄养结界里 `if Ncard_Mode.enabled:` 不再先点 `全部.png` 再点 `素材.png` 进素材列表，而是直接点筛选按钮 `全部.png`（全部态）打开下拉 → 点 `N卡.png` → 等 0.5 秒 → `scan_ncard_list`；筛选按钮没找到打 `未检测到筛选按钮 跳转异常退出界面` 并返回 `Result(Outcome.FAILED, "未检测到筛选按钮")`、N 卡图标没找到打 `未检测到N卡图标 跳转异常退出界面` 并返回 `Result(Outcome.FAILED, "未检测到N卡图标")`（不误报达摩/N卡找不到）；N 卡列表翻 10 轮没合格卡返回 `Result(Outcome.FAILED, "N卡列表查找超时")`。未开保护时保持原有「全部 → 素材 → 奉为达摩 10 轮 → 没找到再 `pick_ncard_fallback`」兜底。`Yucheng` 的「育成界面」对 `放入式神.png`、寄养结界对 `有寄养位.png` 都只用 `find_match_in_window` 检测、不点击也不等 1 秒，命中打 `log_info(…, score=…)`；前者没命中记「育成池已经放满」后转寄养任务，后者没命中按「结界已被占用」Esc 退出并把状态切回结界界面，继续同一个 30 轮循环；放置成功后也切回结界界面继续同一循环。共享状态只在本次 `Jiejieyangcheng` 调用（同一账号）内有效，不跨账号、不落盘，下一次调用重新从关闭开始。整个寄养阶段共用入口的 `for step in range(30)`，回结界界面不重置轮次。
 
-「寄」标卡（寄养中整卡变暗，右下角橙色「寄」）没单独做角标判断：它的脸模板分 0.242 过不了 0.15，自然落选。真机三张截图的判定结果见 `tests/test_jiejie_damo_pick.py` 的合成用例与 `.dsh-scratch/20261226-jiejie-l3-refine/` 下的原型标注图；N 卡锚点/槽占比/育标像素的量测脚本是 `.dsh-scratch/20261226-jiejie-l3-refine/session-logs/n_list_twolit_probe.py`、`n_list_roi_verify.py`。
+「寄」标卡（寄养中整卡变暗，右下角橙色「寄」）没单独做角标判断：它的脸模板分 0.242 过不了 0.15，自然落选。真机三张截图的判定结果见 `tests/test_jiejie_damo_pick.py` 的合成用例与 `.agent-scratch/20261226-jiejie-l3-refine/` 下的原型标注图；N 卡锚点/槽占比/育标像素的量测脚本是 `.agent-scratch/20261226-jiejie-l3-refine/session-logs/n_list_twolit_probe.py`、`n_list_roi_verify.py`。
 
 ## 6. 配置体系
 
@@ -950,7 +950,7 @@ GUI 崩溃日志：`logs/app_crash.log` 由 `GUI.py` 的 `sys.excepthook` 通过
 ├── state/Last_times.yml                                       任务冷却状态（本地）
 ├── state/Gui_state.yml                                        任务开关（本地）
 ├── state/gui.json                                             界面偏好（本地）
-├── .dsh-scratch/build-tmp/pyinstaller/                         PyInstaller 中间产物
+├── .agent-scratch/build-tmp/pyinstaller/                         PyInstaller 中间产物
 ├── GUI.exe                                                     打包产物（直接在根目录，默认忽略）
 └── __pycache__/                                                字节码缓存
 ```
@@ -1089,7 +1089,7 @@ python tools/realtest.py dev/cases/template_probe.py --account master --debug-sh
    - `ui/widgets.CONFIG_READY_KEYS` 加上该 key、`ui/widgets.CONFIG_TOOLTIPS` 加上该任务自己的提示语（两者键集合必须一致），让齿轮 tooltip 不再写「暂未开放」；
    - 弹窗类给一个 `SAVED_MESSAGE` 类属性，否则保存后控制台仍会报上一个任务的文案；
    - 涉及写 `Setting.yml` 时按 §5.8 的「三个坑」自己读写，不要直接复用 `Basic_Lib.read_config` / `Basic_Lib.write_config`。
-7. `config/`、`logs/`、`.dsh-scratch/`、`GUI.exe`、`dev/` 下的调试脚本默认不入库；需要跟踪的新源码与文档请在 `.gitignore` 中显式排除忽略。根目录只允许放源码、子目录与工程配置（见 `AGENTS.md` 的「根目录白名单」）。
+7. `config/`、`logs/`、`.agent-scratch/`、`GUI.exe`、`dev/` 下的调试脚本默认不入库；需要跟踪的新源码与文档请在 `.gitignore` 中显式排除忽略。根目录只允许放源码、子目录与工程配置（见 `AGENTS.md` 的「根目录白名单」）。
 7. 修改 `libs/` 各层公共匹配/点击/界面函数前，确认所有 `Task_*` 调用方语义不变，尤其是返回值 `1/0` 与 `Range/Matchs` 约定。
 8. 新增界面依赖（如 Fluent 组件库）时，必须同步 `requirements.txt` 与 `GUI.spec` 的 `hiddenimports`，并用 `python build_exe.py` 验证打包产物可启动。
 9. 本项目通过公开 UI 自动化交互，不修改游戏文件；文档与注释避免暗示注入、外挂或协议破解能力。
